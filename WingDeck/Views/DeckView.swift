@@ -30,13 +30,11 @@ struct DeckView: View {
     @Environment(\.openSettings) private var openSettings
     let runner: ActionRunner
 
-    @AppStorage("selectedPage") private var page: DeckPage = .system
-    /// Versatz der Seiten, solange ein Finger zieht.
-    @State private var dragOffset: CGFloat = 0
-    /// Richtung der laufenden Geste: erst waagerecht erkannt, dann folgen die Seiten dem Finger.
-    @State private var dragIsHorizontal: Bool?
-
-    private static let pageSpring = Animation.spring(response: 0.38, dampingFraction: 0.86)
+    private let pager = PagerModel.shared
+    private var page: DeckPage {
+        get { pager.page }
+        nonmutating set { pager.page = newValue }
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -63,7 +61,6 @@ struct DeckView: View {
         GeometryReader { proxy in
             let width = proxy.size.width
             let pages = DeckPage.allCases
-            let index = pages.firstIndex(of: page) ?? 0
 
             HStack(spacing: 0) {
                 ForEach(pages) { candidate in
@@ -72,33 +69,20 @@ struct DeckView: View {
                 }
             }
             .frame(width: width, alignment: .leading)
-            .offset(x: -CGFloat(index) * width + dragOffset)
-            .animation(Self.pageSpring, value: page)
+            // Nur dieser Modifier liest den Versatz: Ziehen zeichnet die Seiten nicht neu.
+            .modifier(PagerOffset(pager: pager, width: width))
             .contentShape(Rectangle())
             // Slider und Farbwähler fangen ihr eigenes Ziehen ab, bevor es hier ankommt.
             .gesture(
-                DragGesture(minimumDistance: 12)
-                    .onChanged { value in
-                        if dragIsHorizontal == nil {
-                            // Nur eindeutig waagerechte Gesten blättern, diagonale nicht.
-                            dragIsHorizontal = abs(value.translation.width) > 1.5 * abs(value.translation.height)
-                        }
-                        guard dragIsHorizontal == true else { return }
-                        dragOffset = PagerMath.dragOffset(value.translation.width, index: index, count: pages.count)
-                    }
+                DragGesture(minimumDistance: 6)
+                    .onChanged { value in pager.drag(translation: value.translation) }
                     .onEnded { value in
-                        defer { dragIsHorizontal = nil }
-                        guard dragIsHorizontal == true else { return }
-                        let target = PagerMath.target(index: index, count: pages.count,
-                                                      translation: value.translation.width,
-                                                      predicted: value.predictedEndTranslation.width,
-                                                      width: width)
-                        withAnimation(Self.pageSpring) {
-                            page = pages[target]
-                            dragOffset = 0
-                        }
+                        pager.dragEnded(translation: value.translation.width,
+                                        predicted: value.predictedEndTranslation.width)
                     }
             )
+            .onAppear { pager.width = width }
+            .onChange(of: width) { pager.width = width }
         }
         .clipped()
     }
@@ -180,5 +164,18 @@ struct DeckView: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+}
+
+/// Verschiebt den Seitenstreifen; liest als Einziges den Versatz, damit Gesten flüssig bleiben.
+private struct PagerOffset: ViewModifier {
+    let pager: PagerModel
+    let width: CGFloat
+
+    func body(content: Content) -> some View {
+        let index = DeckPage.allCases.firstIndex(of: pager.page) ?? 0
+        content
+            .offset(x: -CGFloat(index) * width + pager.offset)
+            .animation(PagerModel.spring, value: pager.page)
     }
 }

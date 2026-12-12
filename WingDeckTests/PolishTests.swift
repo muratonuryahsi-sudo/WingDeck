@@ -21,25 +21,6 @@ struct DeckPageNavigationTests {
     }
 }
 
-struct SwipeDetectorTests {
-    @Test func horizontalesWischenLoestEinmalAus() {
-        var detector = SwipeDetector(threshold: 60)
-        detector.begin()
-        #expect(detector.add(dx: -30, dy: 2) == nil)
-        #expect(detector.add(dx: -40, dy: 3) == 1)   // nach links wischen = nächste Seite
-        #expect(detector.add(dx: -80, dy: 0) == nil) // pro Geste nur einmal
-        detector.begin()
-        #expect(detector.add(dx: 70, dy: 0) == -1)
-    }
-
-    @Test func vertikalesScrollenIgnoriert() {
-        var detector = SwipeDetector(threshold: 60)
-        detector.begin()
-        #expect(detector.add(dx: 50, dy: 80) == nil)
-        #expect(detector.add(dx: 30, dy: 90) == nil)
-    }
-}
-
 struct PagerMathTests {
     @Test func zielNachStreckeOderSchwung() {
         // Breite 400: ab 100 pt Strecke oder 200 pt Schwung weiter.
@@ -54,5 +35,12 @@ struct PagerMathTests {
         #expect(PagerMath.dragOffset(100, index: 0, count: 4) == 30)
         #expect(PagerMath.dragOffset(-100, index: 3, count: 4) == -30)
         #expect(PagerMath.dragOffset(-100, index: 0, count: 4) == -100)
+    }
+
+    @Test func richtungWirdErstNachEinigenPunktenEntschieden() {
+        #expect(PagerMath.isHorizontal(dx: 3, dy: 2) == nil)
+        #expect(PagerMath.isHorizontal(dx: -20, dy: 5) == true)
+        #expect(PagerMath.isHorizontal(dx: 18, dy: 20) == true)    // leicht schräg zählt noch
+        #expect(PagerMath.isHorizontal(dx: 5, dy: -30) == false)   // Liste scrollen
     }
 }

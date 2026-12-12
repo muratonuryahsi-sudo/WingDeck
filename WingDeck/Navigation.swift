@@ -2,14 +2,15 @@
 //  Navigation.swift
 //  WingDeck
 //
-//  Seitenwechsel per Zwei-Finger-Wischen und globale Tastenkürzel.
+//  Blättern per Ziehen und Scroll-Gesten, globale Tastenkürzel.
 //
 
 import AppKit
+import SwiftUI
 import Carbon.HIToolbox
 
 extension DeckPage {
-    /// Gespeicherte Auswahl; DeckView liest denselben Schlüssel per @AppStorage.
+    /// Schlüssel der gespeicherten Auswahl.
     static let storageKey = "selectedPage"
 
     /// Seite 1…n aus der Leiste, z. B. für ⌃⌥⌘1.
@@ -26,35 +27,10 @@ extension DeckPage {
         return pages[min(max(index + step, 0), pages.count - 1)]
     }
 
+    /// Gewählte Seite; läuft über das gemeinsame Pager-Modell, damit jeder Wechsel gleitet.
     static var current: DeckPage {
-        get { UserDefaults.standard.string(forKey: storageKey).flatMap(DeckPage.init(rawValue:)) ?? .system }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: storageKey) }
-    }
-}
-
-/// Erkennt eine horizontale Zwei-Finger-Wischgeste aus Scroll-Ereignissen.
-/// Vertikales Scrollen (Listen) bleibt unberührt.
-nonisolated struct SwipeDetector {
-    var threshold: Double = 60
-    private var dx = 0.0
-    private var dy = 0.0
-    private var fired = false
-
-    init(threshold: Double = 60) { self.threshold = threshold }
-
-    mutating func begin() {
-        dx = 0; dy = 0; fired = false
-    }
-
-    /// Liefert +1 (nächste Seite) oder -1 (vorige), höchstens einmal pro Geste.
-    mutating func add(dx deltaX: Double, dy deltaY: Double) -> Int? {
-        guard !fired else { return nil }
-        dx += deltaX
-        dy += deltaY
-        guard abs(dx) >= threshold, abs(dx) > 2 * abs(dy) else { return nil }
-        fired = true
-        // Finger nach links (negatives Delta bei natürlicher Scrollrichtung) = weiter.
-        return dx < 0 ? 1 : -1
+        get { PagerModel.shared.page }
+        set { PagerModel.shared.page = newValue }
     }
 }
 
@@ -70,6 +46,14 @@ nonisolated enum PagerMath {
         return min(max(index + step, 0), count - 1)
     }
 
+    /// Richtung einer Geste nach den ersten Millimetern: nil = noch offen, true = waagerecht (blättern),
+    /// false = senkrecht (Liste scrollen). Leicht zugunsten von waagerecht, weil Finger selten exakt
+    /// waagerecht wischen; klar senkrechte Bewegungen bleiben beim Scrollen.
+    static func isHorizontal(dx: Double, dy: Double, minimumDistance: Double = 6) -> Bool? {
+        guard (dx * dx + dy * dy).squareRoot() >= minimumDistance else { return nil }
+        return abs(dx) >= 0.8 * abs(dy)
+    }
+
     /// Versatz beim Ziehen; über die erste/letzte Seite hinaus nur gedämpft (Gummiband).
     static func dragOffset(_ translation: Double, index: Int, count: Int) -> Double {
         let pastStart = index == 0 && translation > 0
@@ -78,29 +62,132 @@ nonisolated enum PagerMath {
     }
 }
 
-/// Lauscht auf Scroll-Ereignisse im Deck-Fenster und blättert die Seiten.
+/// Gemeinsamer Zustand des Blätterns: gewählte Seite und Versatz während einer Geste.
+/// Ziehen mit der Maus/dem Finger (DragGesture) und Scroll-Gesten (Trackpad, Sidecar) laufen beide
+/// hierüber, damit sich jede Geste gleich anfühlt.
+@Observable
+final class PagerModel {
+    static let shared = PagerModel()
+    static let spring = Animation.spring(response: 0.36, dampingFraction: 0.86)
+
+    var page: DeckPage {
+        didSet { UserDefaults.standard.set(page.rawValue, forKey: DeckPage.storageKey) }
+    }
+    /// Versatz der Seiten, solange eine waagerechte Geste läuft.
+    private(set) var offset: CGFloat = 0
+
+    @ObservationIgnored var width: CGFloat = 0
+    @ObservationIgnored private var horizontal: Bool?
+    @ObservationIgnored private var scrolled = CGSize.zero
+    @ObservationIgnored private var lastScrollDX: CGFloat = 0
+    @ObservationIgnored private(set) var swallowsMomentum = false
+
+    init() {
+        page = UserDefaults.standard.string(forKey: DeckPage.storageKey).flatMap(DeckPage.init(rawValue:)) ?? .system
+    }
+
+    // MARK: Geste
+
+    func begin() {
+        horizontal = nil
+        scrolled = .zero
+        lastScrollDX = 0
+        swallowsMomentum = false
+    }
+
+    /// Zwischenstand der Geste (Gesamtweg seit Beginn). Gibt true zurück, solange die Geste
+    /// dem Blättern gehört oder noch unentschieden ist.
+    @discardableResult
+    func move(translation: CGSize) -> Bool {
+        if horizontal == nil {
+            horizontal = PagerMath.isHorizontal(dx: translation.width, dy: translation.height)
+        }
+        guard let horizontal else { return true }
+        guard horizontal else { return false }
+        let index = DeckPage.allCases.firstIndex(of: page) ?? 0
+        offset = PagerMath.dragOffset(translation.width, index: index, count: DeckPage.allCases.count)
+        return true
+    }
+
+    /// Ende der Geste: zur Zielseite federn oder zurück.
+    @discardableResult
+    func end(translation: CGFloat, predicted: CGFloat) -> Bool {
+        defer { horizontal = nil }
+        guard horizontal == true else {
+            if offset != 0 { withAnimation(Self.spring) { offset = 0 } }
+            return false
+        }
+        let pages = DeckPage.allCases
+        let index = pages.firstIndex(of: page) ?? 0
+        let target = PagerMath.target(index: index, count: pages.count,
+                                      translation: translation, predicted: predicted, width: width)
+        withAnimation(Self.spring) {
+            page = pages[target]
+            offset = 0
+        }
+        return true
+    }
+
+    // MARK: Ziehen (DragGesture liefert den Gesamtweg)
+
+    @ObservationIgnored private var dragging = false
+
+    func drag(translation: CGSize) {
+        if !dragging { begin(); dragging = true }
+        move(translation: translation)
+    }
+
+    func dragEnded(translation: CGFloat, predicted: CGFloat) {
+        dragging = false
+        end(translation: translation, predicted: predicted)
+    }
+
+    // MARK: Scroll-Gesten (Zwischenschritte statt Gesamtweg)
+
+    func scroll(dx: CGFloat, dy: CGFloat) -> Bool {
+        scrolled.width += dx
+        scrolled.height += dy
+        lastScrollDX = dx
+        return move(translation: scrolled)
+    }
+
+    func scrollEnded() -> Bool {
+        // Schwung aus dem letzten Schritt hochrechnen (ein Schritt ≈ ein Bildschirm-Frame).
+        let consumed = end(translation: scrolled.width, predicted: scrolled.width + lastScrollDX * 12)
+        swallowsMomentum = consumed
+        return consumed
+    }
+}
+
+/// Lauscht auf Scroll-Gesten im Deck-Fenster. Waagerechte Gesten bewegen die Seiten und werden
+/// verschluckt, damit die Listen darunter nicht gleichzeitig nach oben/unten wandern.
 final class SwipePager {
     private var monitor: Any?
-    private var detector = SwipeDetector()
 
     func install(on window: NSWindow) {
         monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self, weak window] event in
             guard let self, event.window === window else { return event }
-            self.handle(event)
-            return event
+            return self.handle(event) ? nil : event
         }
     }
 
-    private func handle(_ event: NSEvent) {
+    /// true = Ereignis gehört dem Blättern.
+    private func handle(_ event: NSEvent) -> Bool {
         // Nur echte Gesten (Trackpad, Sidecar), keine Mausrad-Klicks.
-        guard event.hasPreciseScrollingDeltas else { return }
-        if event.phase == .began { detector.begin() }
-        guard event.phase == .changed || event.phase == .began else { return }
-        var dx = Double(event.scrollingDeltaX)
-        if !event.isDirectionInvertedFromDevice { dx = -dx }
-        if let step = detector.add(dx: dx, dy: Double(event.scrollingDeltaY)) {
-            DeckPage.current = DeckPage.current.moved(by: step)
+        guard event.hasPreciseScrollingDeltas else { return false }
+        let pager = PagerModel.shared
+        if event.momentumPhase != [] { return pager.swallowsMomentum }
+        if event.phase.contains(.began) { pager.begin() }
+        if event.phase.contains(.began) || event.phase.contains(.changed) {
+            var dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
+            // Fingerrichtung: bei „natürlichem“ Scrollen entsprechen die Deltas schon der Bewegung.
+            if !event.isDirectionInvertedFromDevice { dx = -dx; dy = -dy }
+            return pager.scroll(dx: dx, dy: dy)
         }
+        if event.phase.contains(.ended) || event.phase.contains(.cancelled) {
+            return pager.scrollEnded()
+        }
+        return false
     }
 }
 

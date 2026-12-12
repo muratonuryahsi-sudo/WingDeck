@@ -10,6 +10,8 @@ import SwiftUI
 struct UsagePageView: View {
     @Environment(UsageStore.self) private var store
     let orientation: Orientation
+    /// Nur die sichtbare Seite lädt; der Pager hält alle Seiten gleichzeitig bereit.
+    var isActive = true
 
     var body: some View {
         // Countdown jede Minute neu zeichnen, auch ohne neue Daten.
@@ -38,7 +40,9 @@ struct UsagePageView: View {
                 }
             }
         }
-        .task { await store.refresh(force: false) }
+        .task(id: isActive) {
+            if isActive { await store.refresh(force: false) }
+        }
     }
 }
 

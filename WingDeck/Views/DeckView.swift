@@ -80,7 +80,8 @@ struct DeckView: View {
                 DragGesture(minimumDistance: 12)
                     .onChanged { value in
                         if dragIsHorizontal == nil {
-                            dragIsHorizontal = abs(value.translation.width) > abs(value.translation.height)
+                            // Nur eindeutig waagerechte Gesten blättern, diagonale nicht.
+                            dragIsHorizontal = abs(value.translation.width) > 1.5 * abs(value.translation.height)
                         }
                         guard dragIsHorizontal == true else { return }
                         dragOffset = PagerMath.dragOffset(value.translation.width, index: index, count: pages.count)
@@ -107,8 +108,8 @@ struct DeckView: View {
         switch page {
         case .system: SystemPageView(orientation: orientation)
         case .actions: ActionsPageView(orientation: orientation, runner: runner)
-        case .light: LightPageView(orientation: orientation)
-        case .usage: UsagePageView(orientation: orientation)
+        case .light: LightPageView(orientation: orientation, isActive: self.page == .light)
+        case .usage: UsagePageView(orientation: orientation, isActive: self.page == .usage)
         }
     }
 

@@ -10,6 +10,8 @@ import SwiftUI
 struct LightPageView: View {
     @Environment(LightController.self) private var light
     let orientation: Orientation
+    /// Nur die sichtbare Seite lädt; der Pager hält alle Seiten gleichzeitig bereit.
+    var isActive = true
 
     @State private var search = ""
     @State private var showScenes = false
@@ -46,7 +48,9 @@ struct LightPageView: View {
                 }
             }
         }
-        .task { await light.load() }
+        .task(id: isActive) {
+            if isActive { await light.load() }
+        }
     }
 
     // MARK: - Ein/Aus, Helligkeit, Weißton

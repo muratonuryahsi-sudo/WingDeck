@@ -30,7 +30,11 @@ struct DeckView: View {
     @Environment(\.openSettings) private var openSettings
     let runner: ActionRunner
 
-    @AppStorage("selectedPage") private var page: DeckPage = .system
+    private let pager = PagerModel.shared
+    private var page: DeckPage {
+        get { pager.page }
+        nonmutating set { pager.page = newValue }
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -39,23 +43,7 @@ struct DeckView: View {
             VStack(alignment: .leading, spacing: 20) {
                 header(orientation: orientation)
 
-                Group {
-                    switch page {
-                    case .system: SystemPageView(orientation: orientation)
-                    case .actions: ActionsPageView(orientation: orientation, runner: runner)
-                    case .light: LightPageView(orientation: orientation)
-                    case .usage: UsagePageView(orientation: orientation)
-                    }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .contentShape(Rectangle())
-                // Ein-Finger-Wischen blättert; Slider und Farbwähler fangen ihr Ziehen selbst ab.
-                .gesture(DragGesture(minimumDistance: 30).onEnded { value in
-                    if let step = SwipeDetector.step(forDrag: value.translation.width,
-                                                     height: value.translation.height) {
-                        withAnimation(.easeOut(duration: 0.2)) { page = page.moved(by: step) }
-                    }
-                })
+                pager(orientation: orientation)
 
                 tabBar
             }
@@ -64,6 +52,49 @@ struct DeckView: View {
         }
         .background(.black)
         .foregroundStyle(.white)
+    }
+
+    // MARK: - Seiten
+
+    /// Alle Seiten nebeneinander; der Ausschnitt gleitet wie auf dem iPhone-Homescreen.
+    private func pager(orientation: Orientation) -> some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let pages = DeckPage.allCases
+
+            HStack(spacing: 0) {
+                ForEach(pages) { candidate in
+                    pageView(candidate, orientation: orientation)
+                        .frame(width: width, height: proxy.size.height, alignment: .top)
+                }
+            }
+            .frame(width: width, alignment: .leading)
+            // Nur dieser Modifier liest den Versatz: Ziehen zeichnet die Seiten nicht neu.
+            .modifier(PagerOffset(pager: pager, width: width))
+            .contentShape(Rectangle())
+            // Slider und Farbwähler fangen ihr eigenes Ziehen ab, bevor es hier ankommt.
+            .gesture(
+                DragGesture(minimumDistance: 6)
+                    .onChanged { value in pager.drag(translation: value.translation) }
+                    .onEnded { value in
+                        pager.dragEnded(translation: value.translation.width,
+                                        predicted: value.predictedEndTranslation.width)
+                    }
+            )
+            .onAppear { pager.width = width }
+            .onChange(of: width) { pager.width = width }
+        }
+        .clipped()
+    }
+
+    @ViewBuilder
+    private func pageView(_ page: DeckPage, orientation: Orientation) -> some View {
+        switch page {
+        case .system: SystemPageView(orientation: orientation)
+        case .actions: ActionsPageView(orientation: orientation, runner: runner)
+        case .light: LightPageView(orientation: orientation, isActive: self.page == .light)
+        case .usage: UsagePageView(orientation: orientation, isActive: self.page == .usage)
+        }
     }
 
     private func header(orientation: Orientation) -> some View {
@@ -133,5 +164,18 @@ struct DeckView: View {
                 .buttonStyle(.plain)
             }
         }
+    }
+}
+
+/// Verschiebt den Seitenstreifen; liest als Einziges den Versatz, damit Gesten flüssig bleiben.
+private struct PagerOffset: ViewModifier {
+    let pager: PagerModel
+    let width: CGFloat
+
+    func body(content: Content) -> some View {
+        let index = DeckPage.allCases.firstIndex(of: pager.page) ?? 0
+        content
+            .offset(x: -CGFloat(index) * width + pager.offset)
+            .animation(PagerModel.spring, value: pager.page)
     }
 }

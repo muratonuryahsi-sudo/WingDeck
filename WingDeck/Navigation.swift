@@ -58,12 +58,23 @@ nonisolated struct SwipeDetector {
     }
 }
 
-extension SwipeDetector {
-    /// Ein-Finger-Wischen (Ziehen) über die Seite: +1 nächste, -1 vorige Seite.
-    /// Nur deutlich horizontale, ausreichend lange Bewegungen zählen.
-    static func step(forDrag width: Double, height: Double, threshold: Double = 80) -> Int? {
-        guard abs(width) >= threshold, abs(width) > 2 * abs(height) else { return nil }
-        return width < 0 ? 1 : -1
+/// Rechenregeln für das Blättern wie auf dem iPhone-Homescreen.
+nonisolated enum PagerMath {
+    /// Zielseite nach dem Loslassen: Weiter, wenn ein Viertel der Breite gezogen wurde oder der
+    /// Schwung (vorhergesagtes Ende) mehr als eine halbe Breite trägt. Höchstens eine Seite pro Geste.
+    static func target(index: Int, count: Int, translation: Double, predicted: Double, width: Double) -> Int {
+        guard width > 0, count > 0 else { return index }
+        var step = 0
+        if translation < -width * 0.25 || predicted < -width * 0.5 { step = 1 }
+        if translation > width * 0.25 || predicted > width * 0.5 { step = -1 }
+        return min(max(index + step, 0), count - 1)
+    }
+
+    /// Versatz beim Ziehen; über die erste/letzte Seite hinaus nur gedämpft (Gummiband).
+    static func dragOffset(_ translation: Double, index: Int, count: Int) -> Double {
+        let pastStart = index == 0 && translation > 0
+        let pastEnd = index == count - 1 && translation < 0
+        return pastStart || pastEnd ? translation * 0.3 : translation
     }
 }
 

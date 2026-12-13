@@ -27,12 +27,67 @@ final class PullRequestStore {
     /// Laufende Abrufe je PR (Stand `updatedAt`), damit nichts doppelt startet und Altes nichts überschreibt.
     @ObservationIgnored private var commentRequests: [String: Date] = [:]
 
+    /// Lesestand je PR-ID; `nil`, solange noch nie voll geladen wurde.
+    private(set) var seen: [String: PRSeenState]?
+    @ObservationIgnored private let defaults: UserDefaults
+    nonisolated static let seenKey = "pullRequests.seen"
+
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var demoReferenceDate: Date?
     /// Stand, zu dem zuletzt erfolgreich voll geladen wurde.
     @ObservationIgnored private var signature: PullRequestSignature?
     /// Zeitpunkt der letzten erfolgreichen Vollabfrage; `nil` nach einem Fehler.
     @ObservationIgnored private var lastFullRefreshAt: Date?
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        seen = defaults.data(forKey: Self.seenKey)
+            .flatMap { try? JSONDecoder().decode([String: PRSeenState].self, from: $0) }
+    }
+
+    /// Neues an diesem PR seit dem letzten Lesen.
+    func unread(for pr: PullRequest) -> PRUnread? {
+        guard let seen else { return nil }
+        return PRUnread.compute(pr: pr, seen: seen[pr.id])
+    }
+
+    var unreadCount: Int {
+        prs.count { unread(for: $0) != nil }
+    }
+
+    func markRead(_ pr: PullRequest) {
+        guard seen != nil, seen?[pr.id] != PRSeenState(pr) else { return }
+        seen?[pr.id] = PRSeenState(pr)
+        saveSeen()
+    }
+
+    func markAllRead() {
+        seen = Dictionary(prs.map { ($0.id, PRSeenState($0)) }, uniquingKeysWith: { first, _ in first })
+        saveSeen()
+    }
+
+    /// Übernimmt eine erfolgreich geladene Liste und pflegt den Lesestand.
+    func apply(_ loaded: [PullRequest]) {
+        if prs != loaded {
+            prs = loaded
+        }
+        if let current = seen {
+            let open = Set(loaded.map(\.id))
+            let pruned = current.filter { open.contains($0.key) }
+            if pruned.count != current.count {
+                seen = pruned
+                saveSeen()
+            }
+        } else {
+            // Erster Start: Vorhandenes gilt als gelesen.
+            markAllRead()
+        }
+    }
+
+    private func saveSeen() {
+        guard !isDemoMode, let seen, let data = try? JSONEncoder().encode(seen) else { return }
+        defaults.set(data, forKey: Self.seenKey)
+    }
 
     /// GraphQL-Abfrage für alle offenen PRs des angemeldeten Kontos.
     nonisolated static let graphQLQuery = """
@@ -47,10 +102,11 @@ final class PullRequestStore {
               nodes {
                 number title url isDraft createdAt updatedAt additions deletions changedFiles
                 author { login }
-                headRefName baseRefName
+                headRefName headRefOid baseRefName
+                comments { totalCount } reviews { totalCount }
                 mergeable mergeStateStatus reviewDecision viewerCanUpdate
                 reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } } } }
-                commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 30) { nodes { ... on CheckRun { name conclusion status } ... on StatusContext { context state } } } } } } }
+                commits(last: 1) { totalCount nodes { commit { statusCheckRollup { state contexts(first: 30) { nodes { ... on CheckRun { name conclusion status } ... on StatusContext { context state } } } } } } }
               }
             }
           }
@@ -74,6 +130,7 @@ final class PullRequestStore {
         demoReferenceDate = now
         self.viewer = viewer
         self.prs = PullRequestParser.sorted(prs)
+        self.seen = DemoData.pullRequestSeen(for: self.prs)
         self.lastUpdatedAt = now
         self.errorMessage = nil
         self.busyIDs = []
@@ -150,9 +207,7 @@ final class PullRequestStore {
             let parsed = try PullRequestParser.parse(data)
             guard !Task.isCancelled else { return false }
             viewer = parsed.viewer
-            if prs != parsed.prs {
-                prs = parsed.prs
-            }
+            apply(parsed.prs)
             lastUpdatedAt = Date()
             lastFullRefreshAt = lastUpdatedAt
             errorMessage = nil
@@ -207,7 +262,7 @@ final class PullRequestStore {
             try? await Task.sleep(for: .milliseconds(200))
             if let index = prs.firstIndex(where: { $0.id == pr.id }) {
                 let current = prs[index]
-                let updated = PullRequest(
+                var updated = PullRequest(
                     repo: current.repo,
                     number: current.number,
                     title: current.title,
@@ -230,6 +285,10 @@ final class PullRequestStore {
                     checks: current.checks,
                     mergeMethods: current.mergeMethods
                 )
+                updated.commitCount = current.commitCount
+                updated.commentCount = current.commentCount
+                updated.reviewCount = current.reviewCount
+                updated.headOid = current.headOid
                 prs[index] = updated
                 prs = PullRequestParser.sorted(prs)
             }

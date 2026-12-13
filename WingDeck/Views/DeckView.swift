@@ -555,6 +555,8 @@ struct DeckView: View {
                 )
                 // Unterhaltung beim Öffnen und nach jeder Aktualisierung des PRs (neue Kommentare) laden.
                 .task(id: "\(current.id)|\(current.updatedAt.timeIntervalSince1970)") {
+                    // Geöffnet heißt gelesen, auch was währenddessen dazukommt.
+                    pullRequests.markRead(current)
                     await pullRequests.loadComments(for: current)
                 }
             }
@@ -633,13 +635,18 @@ private struct PageFeedView<SectionContent: View>: View {
                 VStack(alignment: .leading, spacing: 28) {
                     ForEach(page.sections) { section in
                         VStack(alignment: .leading, spacing: 12) {
-                            SectionHeader(title: section.heading, subtitle: subtitle(section))
-                                .onGeometryChange(for: CGFloat.self) { proxy in
-                                    proxy.frame(in: .named(coordinateSpaceName)).minY
-                                } action: { minY in
-                                    sectionOffsets[section] = minY
-                                    updateActiveSectionFromScroll()
+                            HStack(alignment: .center, spacing: 10) {
+                                SectionHeader(title: section.heading, subtitle: subtitle(section))
+                                if section == .pulls {
+                                    PRUnreadBadge()
                                 }
+                            }
+                            .onGeometryChange(for: CGFloat.self) { proxy in
+                                proxy.frame(in: .named(coordinateSpaceName)).minY
+                            } action: { minY in
+                                sectionOffsets[section] = minY
+                                updateActiveSectionFromScroll()
+                            }
 
                             sectionContent(section)
                         }

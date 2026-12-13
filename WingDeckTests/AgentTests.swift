@@ -147,7 +147,7 @@ struct ClaudeSessionReaderTests {
         #expect(sub.model == "Haiku 4.5")
         #expect(sub.effort == "high")
         #expect(sub.state == .working)
-        #expect(sub.activity == "Bash: swift test --filter ModelTests")
+        #expect(sub.activity == "Bash: swift test")
 
         let finishedMeta = meta.replacingOccurrences(of: "\"finished\":false", with: "\"finished\":true")
         let doneSub = try #require(ClaudeSessionReader.parseSubagent(
@@ -194,7 +194,7 @@ struct CodexSessionReaderTests {
         #expect(session.effort == "high")
         #expect(session.project == "App-tests")
         #expect(session.state == .working)
-        #expect(session.activity == "Shell: git status --short")
+        #expect(session.activity == "Shell: git status")
     }
 
     @Test func erkenntInteraktiveCodexWarteUndFertigZustaende() throws {
@@ -538,5 +538,13 @@ struct AgentDeckSectionTests {
         #expect(DeckSection(number: 8) == nil)
         #expect(DeckSection(storedValue: "Agenten") == .agents)
         #expect(DeckSection(storedValue: "System") == .system)
+    }
+}
+
+
+struct AgentPrivacyTests {
+    @Test func befehleNurMitProgrammUndErstemArgument() {
+        #expect(AgentText.commandHead("curl -H 'Authorization: x' https://a.b") == "curl -H")
+        #expect(AgentText.commandHead("/usr/bin/git status --short") == "git status")
     }
 }

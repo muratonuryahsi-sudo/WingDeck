@@ -161,7 +161,7 @@ nonisolated enum CopilotSessionReader {
                 cwd = dir
             }
 
-            for modelKey in ["selectedModel", "model"] {
+            for modelKey in ["selectedModel", "model", "newModel"] {  // newModel: session.model_change
                 if let model = (data[modelKey] as? String) ?? (dict[modelKey] as? String), !model.isEmpty {
                     rawModel = model
                 }

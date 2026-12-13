@@ -31,26 +31,78 @@ nonisolated enum AntigravitySessionReader {
 
     private static let modelPattern = #"gemini-[a-z0-9.\-]+|claude-(opus|sonnet|haiku)-[0-9\-]+"#
 
+    /// Zwischenspeicher, damit nicht bei jedem Scan (alle 3 s) große Datenbanken kopiert werden:
+    /// Zusammenfassungen nur neu lesen, wenn sich `conversation_summaries.db` (oder ihr WAL) geändert hat;
+    /// Modelle je Konversation nur, wenn sie neu ist oder höchstens alle 10 min bei laufenden Konversationen.
+    private final class Cache: @unchecked Sendable {
+        let lock = NSLock()
+        var root: String?
+        var summariesStamp: Date?
+        var rows: [SummaryRow] = []
+        var models: [String: (info: (name: String, effort: String?)?, readAt: Date)] = [:]
+    }
+    private static let cache = Cache()
+    private static let modelRefreshInterval: TimeInterval = 600
+
     /// Liest Sitzungen der letzten 24 Stunden aus kopierten SQLite-Datenbanken.
     /// `daemon/*.json` wird bewusst niemals angefasst.
     static func scan(rootDirectory: URL = defaultDirectory, now: Date = Date()) -> [AgentSession] {
         let summariesURL = rootDirectory.appendingPathComponent("conversation_summaries.db")
         let cutoff = now.addingTimeInterval(-ReaderLimits.maxFileAge)
+        let stamp = [summariesURL, URL(fileURLWithPath: summariesURL.path + "-wal")]
+            .compactMap { (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.modificationDate] as? Date }
+            .max()
 
-        guard let rows = SQLiteCopy.withCopiedDatabase(at: summariesURL, { copiedURL in
-            readSummaryRows(fromDatabaseAt: copiedURL, since: cutoff)
-        }) else {
-            return []
+        cache.lock.lock()
+        if cache.root != rootDirectory.path {
+            // Anderes Verzeichnis (z. B. in Tests): Zwischenspeicher verwerfen.
+            cache.root = rootDirectory.path
+            cache.summariesStamp = nil
+            cache.rows = []
+            cache.models = [:]
+        }
+        let cachedStamp = cache.summariesStamp
+        let cachedRows = cache.rows
+        cache.lock.unlock()
+
+        let rows: [SummaryRow]
+        if let stamp, stamp == cachedStamp {
+            rows = cachedRows.filter { $0.lastModifiedTime >= cutoff }
+        } else {
+            guard let fresh = SQLiteCopy.withCopiedDatabase(at: summariesURL, { copiedURL in
+                readSummaryRows(fromDatabaseAt: copiedURL, since: cutoff)
+            }) else {
+                return []
+            }
+            rows = fresh
+            cache.lock.lock()
+            cache.summariesStamp = stamp
+            cache.rows = fresh
+            cache.lock.unlock()
         }
 
         let conversationsDir = rootDirectory.appendingPathComponent("conversations", isDirectory: true)
         return rows.map { row in
-            let convDB = conversationsDir.appendingPathComponent("\(row.conversationID).db")
-            let modelInfo: (name: String, effort: String?)? = SQLiteCopy.withCopiedDatabase(at: convDB) { copiedConvDB in
-                readModel(fromConversationDB: copiedConvDB)
-            }
-            return buildSession(from: row, modelInfo: modelInfo, now: now)
+            buildSession(from: row, modelInfo: model(for: row, in: conversationsDir, now: now), now: now)
         }
+    }
+
+    private static func model(for row: SummaryRow, in directory: URL, now: Date) -> (name: String, effort: String?)? {
+        cache.lock.lock()
+        let cached = cache.models[row.conversationID]
+        cache.lock.unlock()
+        let running = row.status.contains("RUNNING") || row.notFullyIdle
+        if let cached, !(running && now.timeIntervalSince(cached.readAt) > modelRefreshInterval) {
+            return cached.info
+        }
+        let convDB = directory.appendingPathComponent("\(row.conversationID).db")
+        let info: (name: String, effort: String?)? = SQLiteCopy.withCopiedDatabase(at: convDB) { copied in
+            readModel(fromConversationDB: copied)
+        }
+        cache.lock.lock()
+        cache.models[row.conversationID] = (info, now)
+        cache.lock.unlock()
+        return info
     }
 
     // MARK: - Reine Parse-Funktionen
@@ -256,7 +308,7 @@ nonisolated enum AntigravitySessionReader {
         defer { sqlite3_close(db) }
 
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, "SELECT * FROM gen_metadata", -1, &stmt, nil) == SQLITE_OK, let stmt else {
+        guard sqlite3_prepare_v2(db, "SELECT * FROM gen_metadata ORDER BY rowid DESC LIMIT 5", -1, &stmt, nil) == SQLITE_OK, let stmt else {
             return nil
         }
         defer { sqlite3_finalize(stmt) }

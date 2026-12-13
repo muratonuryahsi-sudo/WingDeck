@@ -195,28 +195,34 @@ nonisolated enum AgentText {
         let commandKeys = ["command", "cmd"]
         for key in commandKeys {
             if let command = input[key] as? String, !command.isEmpty {
-                let firstLine = command.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? command
-                return truncate(firstLine, maxLength: 52)
+                // Datenschutz: nur Programm und erstes Argument, keine Parameter (können Geheimnisse enthalten).
+                return commandHead(command)
             }
             if let parts = input[key] as? [String], !parts.isEmpty {
-                return truncate(parts.joined(separator: " "), maxLength: 52)
+                return commandHead(parts.joined(separator: " "))
             }
         }
 
-        let searchKeys = ["pattern", "query", "description", "prompt", "url", "subagent_type"]
-        for key in searchKeys {
+        // Datenschutz: keine Prompts, Suchanfragen oder ganzen URLs; nur Beschreibung/Typ, bei URLs der Host.
+        for key in ["description", "subagent_type", "pattern"] {
             if let value = input[key] as? String, !value.isEmpty {
                 return truncate(value, maxLength: 52)
             }
         }
-
-        // Fallback: erster kurzer String-Wert (alphabetisch nach Schlüssel für Determinismus).
-        for key in input.keys.sorted() {
-            if let value = input[key] as? String, !value.isEmpty {
-                return truncate(value, maxLength: 48)
-            }
+        if let url = (input["url"] as? String).flatMap(URL.init(string:)), let host = url.host() {
+            return host
         }
         return nil
+    }
+
+    /// "xcodebuild -project X.xcodeproj -scheme …" → "xcodebuild -project"; Pfade auf den Dateinamen gekürzt.
+    static func commandHead(_ command: String) -> String {
+        let firstLine = command.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? command
+        let words = firstLine.split(separator: " ").prefix(2).map { word -> String in
+            let text = String(word)
+            return text.contains("/") ? (text.split(separator: "/").last.map(String.init) ?? text) : text
+        }
+        return truncate(words.joined(separator: " "), maxLength: 40)
     }
 
     /// Parst einen JSON-Argument-String (wie bei Codex/Copilot) und extrahiert einen kurzen Parameter.

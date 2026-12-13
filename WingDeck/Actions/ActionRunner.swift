@@ -13,7 +13,18 @@ nonisolated struct ActionError: LocalizedError, Sendable {
 
 /// Führt Button-Aktionen aus. Fehler werden zurückgegeben, damit die UI sie am Button anzeigen kann.
 final class ActionRunner {
+    /// Im Demomodus werden keine echten Apps, Skripte oder Netzwerk-Befehle ausgelöst.
+    var isDemoMode: Bool
+
+    init(isDemoMode: Bool = false) {
+        self.isDemoMode = isDemoMode
+    }
+
     func run(_ action: DeckAction) async throws {
+        if isDemoMode {
+            try? await Task.sleep(for: .milliseconds(160))
+            return
+        }
         switch action {
         case .app(let value):
             try await openApp(value)

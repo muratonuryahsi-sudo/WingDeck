@@ -1,0 +1,213 @@
+<h2>Widgets wie bei Apple, alles untereinander</h2>
+<p class="subtitle">Im Rahmen scrollen. Alle Seiten werden Abschnitte einer langen Liste; die Leiste oben springt zum Abschnitt. Feedback im Chat.</p>
+
+<style>
+  .ipad { width: 1000px; height: 750px; margin: 0 auto; border-radius: 26px; overflow: hidden; position: relative;
+          font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", system-ui, sans-serif; color: #fff; -webkit-font-smoothing: antialiased;
+          background: radial-gradient(900px 700px at 15% -5%, #1f3a6b 0%, transparent 55%),
+                      radial-gradient(800px 700px at 105% 40%, #4b1f5e 0%, transparent 55%),
+                      radial-gradient(700px 600px at 30% 110%, #0f4a4a 0%, transparent 55%), #07080f;
+          box-shadow: 0 30px 80px rgba(0,0,0,.4); }
+  .ipad * { box-sizing: border-box; }
+  .feed { height: 100%; overflow-y: auto; padding: 78px 40px 40px; scroll-behavior: smooth; }
+  .feed::-webkit-scrollbar { width: 0 }
+  .r { font-family: ui-rounded, "SF Pro Rounded", -apple-system, system-ui; font-variant-numeric: tabular-nums; }
+
+  .bar { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; gap: 2px; padding: 5px;
+         border-radius: 999px; background: rgba(40,40,48,.55); backdrop-filter: blur(30px) saturate(180%); border: .5px solid rgba(255,255,255,.14);
+         box-shadow: 0 8px 30px rgba(0,0,0,.35) }
+  .bar a { padding: 7px 15px; border-radius: 999px; font-size: 14px; font-weight: 500; color: rgba(255,255,255,.8); text-decoration: none }
+  .bar a.on { background: rgba(255,255,255,.92); color: #000; font-weight: 600 }
+
+  .head { display: flex; align-items: baseline; gap: 8px; margin: 28px 4px 12px }
+  .head:first-child { margin-top: 0 }
+  .head h3 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: .2px }
+  .head span { font-size: 15px; color: rgba(255,255,255,.5) }
+
+  .grid { display: grid; grid-template-columns: repeat(4, 215px); grid-auto-rows: 215px; gap: 20px }
+  .w { border-radius: 24px; padding: 16px; position: relative; overflow: hidden; background: #1c1c1e; }
+  .w.m { grid-column: span 2 }
+  .w.l { grid-column: span 2; grid-row: span 2 }
+  .lab { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600 }
+  .lab svg { width: 14px; height: 14px }
+  .dim { color: rgba(235,235,245,.6) }
+  .big { font-size: 44px; font-weight: 600; letter-spacing: -.5px; line-height: 1 }
+  .unit { font-size: 20px; font-weight: 600; color: rgba(235,235,245,.6); margin-left: 2px }
+  .foot { position: absolute; left: 16px; right: 16px; bottom: 14px; font-size: 13px }
+
+  /* Batterien-Widget */
+  .gauges { display: flex; justify-content: space-between; margin-top: 22px }
+  .gauge { text-align: center; width: 88px }
+  .gauge svg { width: 78px; height: 78px; display: block; margin: 0 auto }
+  .gauge div { font-size: 15px; font-weight: 600; margin-top: 8px }
+  .gauge small { font-size: 12px; color: rgba(235,235,245,.6); display: block; margin-top: 1px }
+
+  /* Kurzbefehle-Widget */
+  .sc { display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 8px; height: 100% }
+  .sc div { border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; justify-content: space-between; font-size: 14px; font-weight: 600 }
+  .sc svg { width: 20px; height: 20px }
+
+  /* Liste */
+  .list div { display: flex; justify-content: space-between; font-size: 14px; padding: 7px 0; border-bottom: .5px solid rgba(84,84,88,.55) }
+  .list div:last-child { border: 0 }
+  .list span { color: rgba(235,235,245,.6) }
+
+  .pill { display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px; border-radius: 999px; font-size: 14px; font-weight: 600 }
+</style>
+
+<div class="ipad">
+  <div class="bar">
+    <a class="on" href="#s-system">System</a><a href="#s-strom">Strom</a><a href="#s-robo">Roborock</a><a href="#s-licht">Licht</a><a href="#s-ki">KI</a><a href="#s-akt">Aktionen</a>
+  </div>
+  <div class="feed">
+
+    <!-- SYSTEM -->
+    <div class="head" id="s-system"><h3>System</h3><span>MacBook Air</span></div>
+    <div class="grid">
+      <div class="w m">
+        <div class="lab dim">Auslastung</div>
+        <div class="gauges">
+          <div class="gauge"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="33" fill="none" stroke="rgba(10,132,255,.25)" stroke-width="7"/><circle cx="40" cy="40" r="33" fill="none" stroke="#0A84FF" stroke-width="7" stroke-linecap="round" stroke-dasharray="31 207" transform="rotate(-90 40 40)"/><text x="40" y="46" text-anchor="middle" fill="#fff" font-size="17" font-weight="600" class="r">15</text></svg><div>CPU</div><small>42 °C</small></div>
+          <div class="gauge"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="33" fill="none" stroke="rgba(191,90,242,.25)" stroke-width="7"/><circle cx="40" cy="40" r="33" fill="none" stroke="#BF5AF2" stroke-width="7" stroke-linecap="round" stroke-dasharray="163 207" transform="rotate(-90 40 40)"/><text x="40" y="46" text-anchor="middle" fill="#fff" font-size="17" font-weight="600" class="r">79</text></svg><div>Speicher</div><small>12,6 GB</small></div>
+          <div class="gauge"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="33" fill="none" stroke="rgba(255,159,10,.25)" stroke-width="7"/><circle cx="40" cy="40" r="33" fill="none" stroke="#FF9F0A" stroke-width="7" stroke-linecap="round" stroke-dasharray="190 207" transform="rotate(-90 40 40)"/><text x="40" y="46" text-anchor="middle" fill="#fff" font-size="17" font-weight="600" class="r">92</text></svg><div>SSD</div><small>19 GB frei</small></div>
+          <div class="gauge"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="33" fill="none" stroke="rgba(48,209,88,.25)" stroke-width="7"/><circle cx="40" cy="40" r="33" fill="none" stroke="#30D158" stroke-width="7" stroke-linecap="round" stroke-dasharray="166 207" transform="rotate(-90 40 40)"/><path d="M41 28l-8 13h6l-2 11 8-13h-6z" fill="#30D158"/></svg><div>Akku</div><small>80 %</small></div>
+        </div>
+      </div>
+      <div class="w">
+        <div class="lab" style="color:#64D2FF"><svg viewBox="0 0 24 24" fill="none" stroke="#64D2FF" stroke-width="2.6"><path d="M8 4v16M8 20l-4-4M8 20l4-4M16 20V4M16 4l-4 4M16 4l4 4"/></svg>Netzwerk</div>
+        <div style="margin-top:10px"><span class="big r">1,1</span><span class="unit r">MB/s</span></div>
+        <div class="dim" style="font-size:13px;margin-top:4px">↑ 17 KB/s</div>
+        <svg viewBox="0 0 180 60" style="position:absolute;left:16px;right:16px;bottom:16px;width:183px;height:62px"><defs><linearGradient id="gn" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#64D2FF" stop-opacity=".45"/><stop offset="1" stop-color="#64D2FF" stop-opacity="0"/></linearGradient></defs><path d="M0 50 L15 44 L30 47 L45 30 L60 38 L75 22 L90 34 L105 14 L120 28 L135 24 L150 36 L165 18 L180 26 L180 60 L0 60Z" fill="url(#gn)"/><path d="M0 50 L15 44 L30 47 L45 30 L60 38 L75 22 L90 34 L105 14 L120 28 L135 24 L150 36 L165 18 L180 26" fill="none" stroke="#64D2FF" stroke-width="2.4" stroke-linejoin="round"/></svg>
+      </div>
+      <div class="w">
+        <div class="lab dim">Prozesse</div>
+        <div class="list" style="margin-top:8px"><div>WebKit GPU<span class="r">15 %</span></div><div>WindowServer<span class="r">14 %</span></div><div>Claude<span class="r">8 %</span></div><div>coreaudiod<span class="r">6 %</span></div></div>
+      </div>
+    </div>
+
+    <!-- STROM -->
+    <div class="head" id="s-strom"><h3>Strom</h3><span>3 Steckdosen</span></div>
+    <div class="grid">
+      <div class="w" style="background: linear-gradient(165deg, #34c759 0%, #1a7f3a 100%)">
+        <div class="lab"><svg viewBox="0 0 24 24" fill="#fff"><path d="M13 2L4 14h7l-1 8 9-12h-7z"/></svg>Jetzt</div>
+        <div style="margin-top:14px"><span class="big r" style="font-size:52px">312</span><span class="unit r" style="color:rgba(255,255,255,.75)">W</span></div>
+        <div class="foot"><div style="font-weight:600">Heute 1,84 €</div><div style="opacity:.75">Monat ≈ 41 €</div></div>
+      </div>
+      <div class="w m">
+        <div class="lab dim" style="justify-content:space-between"><span>Letzte 7 Tage</span><span class="r">Ø 1,72 €</span></div>
+        <svg viewBox="0 0 400 152" style="width:100%;height:160px;margin-top:6px">
+          <g fill="#30D158"><rect x="8" y="50" width="38" height="80" rx="8"/><rect x="64" y="40" width="38" height="90" rx="8"/><rect x="120" y="62" width="38" height="68" rx="8"/><rect x="176" y="30" width="38" height="100" rx="8"/><rect x="232" y="56" width="38" height="74" rx="8"/><rect x="288" y="44" width="38" height="86" rx="8"/></g>
+          <rect x="344" y="70" width="38" height="60" rx="8" fill="#30D158" opacity=".45"/>
+          <g fill="rgba(235,235,245,.6)" font-size="13" text-anchor="middle"><text x="27" y="146">Mo</text><text x="83" y="146">Di</text><text x="139" y="146">Mi</text><text x="195" y="146">Do</text><text x="251" y="146">Fr</text><text x="307" y="146">Sa</text><text x="363" y="146">So</text></g>
+        </svg>
+      </div>
+      <div class="w">
+        <div class="lab dim">Geräte</div>
+        <div class="list" style="margin-top:8px"><div>Schreibtisch<span class="r">188 W</span></div><div>Kühlschrank<span class="r">96 W</span></div><div>TV-Leiste<span class="r">28 W</span></div></div>
+      </div>
+    </div>
+
+    <!-- ROBOROCK -->
+    <div class="head" id="s-robo"><h3>Roborock</h3><span>Saugroboter</span></div>
+    <div class="grid">
+      <div class="w m" style="background: linear-gradient(165deg, #2c2c2e, #1c1c1e)">
+        <div style="display:flex;justify-content:space-between">
+          <div><div class="lab" style="color:#64D2FF"><svg viewBox="0 0 24 24" fill="none" stroke="#64D2FF" stroke-width="2.6"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5" fill="#64D2FF"/></svg>Lädt in der Station</div>
+               <div style="margin-top:10px"><span class="big r">100</span><span class="unit r">%</span></div>
+               <div class="dim" style="font-size:13px;margin-top:4px">Zuletzt: 64 m² · 1 h 8 min</div></div>
+          <svg viewBox="0 0 80 80" style="width:84px;height:84px"><circle cx="40" cy="40" r="33" fill="none" stroke="rgba(100,210,255,.25)" stroke-width="7"/><circle cx="40" cy="40" r="33" fill="none" stroke="#64D2FF" stroke-width="7" stroke-linecap="round" stroke-dasharray="207 207" transform="rotate(-90 40 40)"/><circle cx="40" cy="40" r="15" fill="none" stroke="#fff" stroke-width="3"/><circle cx="40" cy="40" r="4" fill="#fff"/></svg>
+        </div>
+        <div class="foot" style="display:flex;gap:8px">
+          <span class="pill" style="background:#30D158;color:#000">▶︎ Starten</span><span class="pill" style="background:rgba(255,255,255,.14)">❚❚ Pause</span><span class="pill" style="background:rgba(255,255,255,.14)">⌂ Station</span>
+        </div>
+      </div>
+      <div class="w">
+        <div class="lab" style="color:#FF453A">Wartung</div>
+        <div style="margin-top:10px"><span class="big r">2</span><span class="unit r">fällig</span></div>
+        <div class="list" style="margin-top:14px"><div>Filter<span style="color:#FF453A">fällig</span></div><div>Hauptbürste<span style="color:#FF453A">fällig</span></div></div>
+      </div>
+      <div class="w">
+        <div class="lab dim">Räume</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:12px">
+          <span class="pill" style="padding:7px 12px;background:rgba(100,210,255,.25);color:#64D2FF">Salon</span><span class="pill" style="padding:7px 12px;background:rgba(255,255,255,.1)">Küche</span><span class="pill" style="padding:7px 12px;background:rgba(255,255,255,.1)">Flur</span><span class="pill" style="padding:7px 12px;background:rgba(255,255,255,.1)">Bad</span><span class="pill" style="padding:7px 12px;background:rgba(255,255,255,.1)">+4</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- LICHT -->
+    <div class="head" id="s-licht"><h3>Licht</h3><span>Govee</span></div>
+    <div class="grid">
+      <div class="w" style="background: rgba(245,245,247,.95); color:#1d1d1f">
+        <div style="width:44px;height:44px;border-radius:50%;background:#FF9F0A;display:grid;place-items:center"><svg viewBox="0 0 24 24" width="24" height="24" fill="#fff"><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2zM9 19h6v2H9z"/></svg></div>
+        <div class="foot"><div style="font-size:16px;font-weight:600">Stehlampe</div><div style="color:#6e6e73">An · 70 %</div></div>
+      </div>
+      <div class="w m">
+        <div class="lab dim">Szenen</div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:14px">
+          <div style="aspect-ratio:1;border-radius:16px;background:linear-gradient(135deg,#ffb347,#ff7a00)"></div>
+          <div style="aspect-ratio:1;border-radius:16px;background:linear-gradient(135deg,#7f7fd5,#3a3ab0)"></div>
+          <div style="aspect-ratio:1;border-radius:16px;background:linear-gradient(135deg,#ff5f6d,#c2185b)"></div>
+          <div style="aspect-ratio:1;border-radius:16px;background:linear-gradient(135deg,#43e97b,#38a8f9)"></div>
+        </div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-top:6px;font-size:12px;text-align:center" class="dim"><span>Abend</span><span>Fokus</span><span>Kino</span><span>Aurora</span></div>
+      </div>
+      <div class="w">
+        <div class="lab dim">Helligkeit</div>
+        <div style="position:absolute;left:16px;right:16px;bottom:16px;top:46px;border-radius:18px;background:rgba(255,255,255,.12);overflow:hidden">
+          <div style="position:absolute;left:0;right:0;bottom:0;height:70%;background:#fff"></div>
+          <div class="r" style="position:absolute;left:12px;bottom:10px;color:#000;font-size:20px;font-weight:600">70 %</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- KI -->
+    <div class="head" id="s-ki"><h3>KI-Limits</h3><span>verbleibend</span></div>
+    <div class="grid">
+      <div class="w m">
+        <div class="gauges" style="margin-top:6px">
+          <div class="gauge"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="33" fill="none" stroke="rgba(255,159,10,.25)" stroke-width="7"/><circle cx="40" cy="40" r="33" fill="none" stroke="#FF9F0A" stroke-width="7" stroke-linecap="round" stroke-dasharray="124 207" transform="rotate(-90 40 40)"/><text x="40" y="46" text-anchor="middle" fill="#fff" font-size="17" font-weight="600">60</text></svg><div>Claude</div><small>Reset 2 h</small></div>
+          <div class="gauge"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="33" fill="none" stroke="rgba(255,255,255,.18)" stroke-width="7"/><circle cx="40" cy="40" r="33" fill="none" stroke="#fff" stroke-width="7" stroke-linecap="round" stroke-dasharray="196 207" transform="rotate(-90 40 40)"/><text x="40" y="46" text-anchor="middle" fill="#fff" font-size="17" font-weight="600">95</text></svg><div>Codex</div><small>Reset 4 h</small></div>
+          <div class="gauge"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="33" fill="none" stroke="rgba(94,92,230,.3)" stroke-width="7"/><circle cx="40" cy="40" r="33" fill="none" stroke="#5E5CE6" stroke-width="7" stroke-linecap="round" stroke-dasharray="83 207" transform="rotate(-90 40 40)"/><text x="40" y="46" text-anchor="middle" fill="#fff" font-size="17" font-weight="600">40</text></svg><div>Copilot</div><small>Monat</small></div>
+          <div class="gauge"><svg viewBox="0 0 80 80"><circle cx="40" cy="40" r="33" fill="none" stroke="rgba(100,210,255,.25)" stroke-width="7"/><circle cx="40" cy="40" r="33" fill="none" stroke="#64D2FF" stroke-width="7" stroke-linecap="round" stroke-dasharray="186 207" transform="rotate(-90 40 40)"/><text x="40" y="46" text-anchor="middle" fill="#fff" font-size="17" font-weight="600">90</text></svg><div>Antigravity</div><small>Woche</small></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- AKTIONEN -->
+    <div class="head" id="s-akt"><h3>Aktionen</h3><span>wie Kurzbefehle</span></div>
+    <div class="grid">
+      <div class="w m" style="padding:10px; background: transparent">
+        <div class="sc">
+          <div style="background:linear-gradient(160deg,#FF6482,#E8364F)"><svg viewBox="0 0 24 24" fill="#fff"><circle cx="12" cy="12" r="9"/></svg>Fokus an</div>
+          <div style="background:linear-gradient(160deg,#409CFF,#0A64D8)"><svg viewBox="0 0 24 24" fill="#fff"><rect x="3" y="5" width="18" height="12" rx="2"/></svg>Bildschirm</div>
+          <div style="background:linear-gradient(160deg,#FFB340,#F08A00)"><svg viewBox="0 0 24 24" fill="#fff"><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>Licht aus</div>
+          <div style="background:linear-gradient(160deg,#4CE07A,#20A848)"><svg viewBox="0 0 24 24" fill="#fff"><path d="M5 3l14 9-14 9z"/></svg>Musik</div>
+        </div>
+      </div>
+      <div class="w m" style="padding:10px; background: transparent">
+        <div class="sc">
+          <div style="background:linear-gradient(160deg,#DA8FFF,#A23FD8)"><svg viewBox="0 0 24 24" fill="#fff"><path d="M12 2l2.4 6.6L21 11l-6.6 2.4L12 20l-2.4-6.6L3 11l6.6-2.4z"/></svg>Claude</div>
+          <div style="background:linear-gradient(160deg,#8E8E93,#48484A)"><svg viewBox="0 0 24 24" fill="#fff"><rect x="3" y="4" width="18" height="16" rx="2"/></svg>Terminal</div>
+          <div style="background:linear-gradient(160deg,#5AC8FA,#1E90D0)"><svg viewBox="0 0 24 24" fill="#fff"><path d="M3 6h18v12H3z"/></svg>Mail</div>
+          <div style="background:linear-gradient(160deg,#FF9F0A,#C76E00)"><svg viewBox="0 0 24 24" fill="#fff"><circle cx="12" cy="12" r="4"/></svg>Screenshot</div>
+        </div>
+      </div>
+    </div>
+    <div style="height:30px"></div>
+  </div>
+</div>
+
+<script>
+  // Leiste markiert den sichtbaren Abschnitt.
+  (function () {
+    const feed = document.querySelector('.feed'), links = [...document.querySelectorAll('.bar a')];
+    feed.addEventListener('scroll', () => {
+      let cur = links[0];
+      links.forEach(a => { const h = document.querySelector(a.getAttribute('href')); if (h.offsetTop - feed.scrollTop < 200) cur = a; });
+      links.forEach(a => a.classList.toggle('on', a === cur));
+    });
+    links.forEach(a => a.addEventListener('click', e => { e.preventDefault(); feed.scrollTop = document.querySelector(a.getAttribute('href')).offsetTop - 70; }));
+    const fit = () => { const w = document.querySelector('.ipad').parentElement.clientWidth; document.querySelector('.ipad').style.zoom = Math.min(1, (w - 10) / 1000); };
+    window.addEventListener('resize', fit); fit();
+  })();
+</script>

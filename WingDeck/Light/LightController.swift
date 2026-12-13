@@ -18,7 +18,7 @@ import Observation
 final class LightController {
     private(set) var device: CloudDevice?
     private(set) var scenes: [LightScene] = []
-    private(set) var hasKey = GoveeKeychain.readKey() != nil
+    private(set) var hasKey = false
     private(set) var isLoading = false
     private(set) var isBusy = false
     /// Letzter Fehler, wird nach einigen Sekunden wieder ausgeblendet.
@@ -44,6 +44,7 @@ final class LightController {
     private(set) var favorites: Set<String>
     private(set) var presets: [LightPreset]
     private(set) var activePreset: String?
+    private(set) var isDemoMode = false
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private var errorTask: Task<Void, Never>?
@@ -55,8 +56,9 @@ final class LightController {
     private static let favoritesKey = "lightFavoriteScenes"
     private static let presetsKey = "lightPresets"
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, checkKeychain: Bool = !DemoMode.isEnabled()) {
         self.defaults = defaults
+        self.hasKey = checkKeychain ? (GoveeKeychain.readKey() != nil) : false
         favorites = Set(defaults.stringArray(forKey: Self.favoritesKey) ?? [])
         presets = LightPreset.decodeList(defaults.data(forKey: Self.presetsKey))
     }
@@ -74,10 +76,39 @@ final class LightController {
         return filtered.filter { favorites.contains($0.name) } + filtered.filter { !favorites.contains($0.name) }
     }
 
+    // MARK: - Demomodus
+
+    func applyDemo(
+        device: CloudDevice,
+        isOn: Bool,
+        brightness: Double,
+        kelvin: Double,
+        color: RGBColor,
+        scenes: [LightScene],
+        favorites: Set<String>,
+        presets: [LightPreset],
+        segmentColors: [RGBColor]
+    ) {
+        isDemoMode = true
+        hasKey = true
+        error = nil
+        self.device = device
+        self.isOn = isOn
+        self.brightness = brightness
+        self.kelvin = kelvin
+        self.color = color
+        self.centerColor = color
+        self.scenes = scenes
+        self.favorites = favorites
+        self.presets = presets
+        self.segmentColors = segmentColors
+        self.isWhiteMode = false
+    }
+
     // MARK: - Laden
 
     func load() async {
-        guard !isLoading else { return }
+        guard !isDemoMode, !isLoading else { return }
         isLoading = true
         defer { isLoading = false }
 
@@ -220,6 +251,7 @@ final class LightController {
     }
 
     private func storePresets() {
+        guard !isDemoMode else { return }
         defaults.set(try? JSONEncoder().encode(presets), forKey: Self.presetsKey)
     }
 
@@ -245,7 +277,9 @@ final class LightController {
 
     func toggleFavorite(_ scene: LightScene) {
         if favorites.contains(scene.name) { favorites.remove(scene.name) } else { favorites.insert(scene.name) }
-        defaults.set(Array(favorites).sorted(), forKey: Self.favoritesKey)
+        if !isDemoMode {
+            defaults.set(Array(favorites).sorted(), forKey: Self.favoritesKey)
+        }
     }
 
     func applyRainbow() {
@@ -291,6 +325,7 @@ final class LightController {
     /// - Parameter segments: `.add` ist zusätzliche Segmentarbeit, `.replace` ersetzt alle laufende
     ///   Segmentarbeit, `.cancel` ist ein Befehl für die ganze Lampe und bricht Segmentarbeit ab.
     private func perform(segments: SegmentWork = .keep, _ work: @escaping @Sendable () async throws -> Void) {
+        guard !isDemoMode else { return }
         if segments == .replace || segments == .cancel {
             segmentTasks.forEach { $0.cancel() }
             segmentTasks.removeAll()

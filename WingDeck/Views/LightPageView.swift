@@ -2,30 +2,29 @@
 //  LightPageView.swift
 //  WingDeck
 //
-//  Light-Seite: Ein/Aus, Helligkeit, Weißton, Farbe, Segmentring und Szenen der Govee-Leuchte.
+//  Licht-Detailansicht: Ein/Aus, Helligkeit, Weißton, Farbe, Segmentring, Voreinstellungen und alle Szenen.
 //
 
+import AppKit
+import CoreGraphics
+import Foundation
 import SwiftUI
 
 struct LightPageView: View {
     @Environment(LightController.self) private var light
+    @Environment(ModalPresenter.self) private var modals
     let orientation: Orientation
-    /// Nur die sichtbare Seite lädt; der Pager hält alle Seiten gleichzeitig bereit.
+    /// Lädt beim Öffnen des Detailblatts.
     var isActive = true
 
     @State private var search = ""
     @State private var showScenes = false
-    @State private var isNaming = false
-    @State private var newPresetName = ""
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 18) {
                 if let error = light.error {
-                    Label(error, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.orange)
-                        .font(.callout)
-                        .textSelection(.enabled)
+                    WidgetSectionNotice(symbol: "exclamationmark.triangle.fill", color: WidgetPalette.orange, text: error)
                 }
 
                 powerCard
@@ -35,7 +34,7 @@ struct LightPageView: View {
                     colorCard
                     if light.segmentCount > 0 { segmentCard }
                 } else {
-                    HStack(alignment: .top, spacing: 20) {
+                    HStack(alignment: .top, spacing: 18) {
                         colorCard
                         if light.segmentCount > 0 { segmentCard }
                     }
@@ -57,41 +56,61 @@ struct LightPageView: View {
 
     private var powerCard: some View {
         @Bindable var light = light
-        return Card {
+        return DetailLightCard {
             HStack(spacing: 16) {
                 Button {
                     light.setPower(!light.isOn)
                 } label: {
                     Image(systemName: light.isOn ? "lightbulb.max.fill" : "lightbulb.slash")
-                        .font(.system(size: 34))
-                        .frame(width: 84, height: 84)
-                        .background(light.isOn ? Color.yellow.opacity(0.85) : Color.white.opacity(0.08),
-                                    in: RoundedRectangle(cornerRadius: 20))
-                        .foregroundStyle(light.isOn ? .black : .white)
+                        .font(.system(size: 32))
+                        .frame(width: 80, height: 80)
+                        .background(
+                            light.isOn ? WidgetPalette.orange : Color.white.opacity(0.08),
+                            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+                        )
+                        .foregroundStyle(light.isOn ? .white : Color.white.opacity(0.8))
                 }
                 .buttonStyle(.plain)
 
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
                     HStack {
                         Text(light.device?.name ?? "Govee")
-                            .font(.title3.bold())
+                            .font(.system(size: 18, weight: .semibold))
                         if light.isBusy || light.isLoading { ProgressView().controlSize(.small) }
                         Spacer()
-                        Button { Task { await light.load() } } label: { Image(systemName: "arrow.clockwise") }
-                            .buttonStyle(.plain)
+                        Button { Task { await light.load() } } label: {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 14, weight: .semibold))
+                                .padding(8)
+                                .background(Color.white.opacity(0.1), in: Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Aktualisieren")
                     }
-                    LabeledSlider(symbol: "sun.max.fill", value: $light.brightness, range: 1...100,
-                                  text: "\(Int(light.brightness)) %") { light.commitBrightness() }
-                    LabeledSlider(symbol: "thermometer.medium", value: $light.kelvin, range: light.temperatureRange,
-                                  text: "\(Int(light.kelvin)) K", track: warmColdGradient) { light.commitKelvin() }
+                    LabeledSlider(
+                        symbol: "sun.max.fill",
+                        value: $light.brightness,
+                        range: 1...100,
+                        text: "\(Int(light.brightness.rounded())) %"
+                    ) { light.commitBrightness() }
+                    LabeledSlider(
+                        symbol: "thermometer.medium",
+                        value: $light.kelvin,
+                        range: light.temperatureRange,
+                        text: "\(Int(light.kelvin.rounded())) K",
+                        track: warmColdGradient
+                    ) { light.commitKelvin() }
                 }
             }
         }
     }
 
     private var warmColdGradient: LinearGradient {
-        LinearGradient(colors: [Color(red: 1, green: 0.6, blue: 0.25), .white, Color(red: 0.7, green: 0.85, blue: 1)],
-                       startPoint: .leading, endPoint: .trailing)
+        LinearGradient(
+            colors: [Color(red: 1, green: 0.6, blue: 0.25), .white, Color(red: 0.7, green: 0.85, blue: 1)],
+            startPoint: .leading,
+            endPoint: .trailing
+        )
     }
 
     // MARK: - Farbe
@@ -115,20 +134,20 @@ struct LightPageView: View {
             get: { light.color.swiftUI },
             set: { light.pickColor(RGBColor($0)) }
         )
-        return Card(title: colorTitle) {
+        return DetailLightCard(title: colorTitle) {
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 5), spacing: 12) {
                 ForEach(Self.swatches, id: \.self) { swatch in
                     Button { light.setColor(swatch) } label: {
                         Circle()
                             .fill(swatch.swiftUI)
-                            .frame(height: 48)
+                            .frame(height: 44)
                             .overlay(Circle().stroke(.white, lineWidth: swatch == light.color ? 3 : 0))
                     }
                     .buttonStyle(.plain)
                 }
                 ColorPicker("", selection: colorBinding, supportsOpacity: false)
                     .labelsHidden()
-                    .frame(height: 48)
+                    .frame(height: 44)
             }
         }
     }
@@ -137,39 +156,60 @@ struct LightPageView: View {
 
     private var segmentCard: some View {
         @Bindable var light = light
-        return Card(title: "Segmente") {
+        return DetailLightCard(title: "Segmente") {
             VStack(spacing: 14) {
-                SegmentRing(colors: light.segmentColors, centerColor: light.centerColor,
-                            whiteMode: light.isWhiteMode, kelvin: light.kelvin,
-                            selection: $light.selectedSegments, centerSelected: $light.centerSelected)
-                    .frame(width: 240, height: 240)
-                    .frame(maxWidth: .infinity)
+                SegmentRing(
+                    colors: light.segmentColors,
+                    centerColor: light.centerColor,
+                    whiteMode: light.isWhiteMode,
+                    kelvin: light.kelvin,
+                    selection: $light.selectedSegments,
+                    centerSelected: $light.centerSelected
+                )
+                .frame(width: 220, height: 220)
+                .frame(maxWidth: .infinity)
                 Text(light.isWhiteMode
                      ? "Weißmodus: nur die Mitte leuchtet. Farbe wählen schaltet den Ring wieder an."
                      : "Mitte oder Ring-Segmente antippen, dann Farbe wählen. Ohne Auswahl: ganze Lampe.")
                     .font(.footnote)
-                    .foregroundStyle(.secondary)
-                HStack {
-                    Button("Mitte") { light.centerSelected = true; light.selectedSegments = [] }
-                    Button("Ring") { light.centerSelected = false; light.selectedSegments = Set(0..<light.segmentCount) }
-                    Button("Keine") { light.centerSelected = false; light.selectedSegments = [] }
-                    Spacer()
-                    Button { light.applyRainbow() } label: { Label("Regenbogen", systemImage: "rainbow") }
-                    Button { light.applyGradient() } label: { Label("Verlauf", systemImage: "circle.lefthalf.filled") }
+                    .foregroundStyle(WidgetPalette.secondaryText)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        segmentSelectionButtons
+                        Spacer(minLength: 8)
+                        segmentEffectButtons
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 8) { segmentSelectionButtons }
+                        HStack(spacing: 8) { segmentEffectButtons }
+                    }
                 }
-                .controlSize(.large)
             }
         }
     }
 
-    // MARK: - Szenen
+    @ViewBuilder
+    private var segmentSelectionButtons: some View {
+        CapsuleButton(title: "Mitte") { light.centerSelected = true; light.selectedSegments = [] }
+        CapsuleButton(title: "Ring") { light.centerSelected = false; light.selectedSegments = Set(0..<light.segmentCount) }
+        CapsuleButton(title: "Keine") { light.centerSelected = false; light.selectedSegments = [] }
+    }
+
+    @ViewBuilder
+    private var segmentEffectButtons: some View {
+        CapsuleButton(title: "Regenbogen", symbol: "rainbow") { light.applyRainbow() }
+        CapsuleButton(title: "Verlauf", symbol: "circle.lefthalf.filled") { light.applyGradient() }
+    }
 
     // MARK: - Eigene Voreinstellungen
 
     private var presetCard: some View {
-        Card(title: "Voreinstellungen") {
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12),
-                                     count: orientation == .portrait ? 3 : 5), spacing: 12) {
+        DetailLightCard(title: "Voreinstellungen") {
+            LazyVGrid(
+                columns: Array(repeating: GridItem(.flexible(), spacing: 12),
+                               count: orientation == .portrait ? 2 : 4),
+                spacing: 12
+            ) {
                 ForEach(light.presets) { preset in
                     PresetTile(preset: preset, isActive: light.activePreset == preset.name) {
                         light.applyPreset(preset)
@@ -180,63 +220,70 @@ struct LightPageView: View {
                     }
                 }
                 Button {
-                    newPresetName = ""
-                    isNaming = true
+                    withAnimation(.easeOut(duration: 0.16)) { modals.saveLightPreset = true }
                 } label: {
                     Label("Aktuelles speichern", systemImage: "plus")
                         .font(.callout.weight(.semibold))
-                        .frame(maxWidth: .infinity, minHeight: 64)
-                        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
-                        .overlay(RoundedRectangle(cornerRadius: 14).stroke(.white.opacity(0.2), style: StrokeStyle(lineWidth: 1, dash: [5])))
-                        .contentShape(RoundedRectangle(cornerRadius: 14))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 10)
+                        .frame(maxWidth: .infinity, minHeight: 62)
+                        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(.white.opacity(0.2), style: StrokeStyle(lineWidth: 1, dash: [5]))
+                        )
+                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
                 .buttonStyle(.plain)
             }
         }
-        .alert("Voreinstellung speichern", isPresented: $isNaming) {
-            TextField("Name", text: $newPresetName)
-            Button("Speichern") { light.savePreset(named: newPresetName) }
-            Button("Abbrechen", role: .cancel) {}
-        } message: {
-            Text("Speichert \(Int(light.kelvin)) K und \(Int(light.brightness)) %.")
-        }
     }
 
-    // MARK: - Szenen (eingeklappt)
+    // MARK: - Szenen
 
     private var sceneCard: some View {
-        Card {
+        DetailLightCard {
             DisclosureGroup(isExpanded: $showScenes) {
-            VStack(alignment: .leading, spacing: 12) {
-                TextField("Suchen", text: $search)
-                    .textFieldStyle(.roundedBorder)
-                    .controlSize(.large)
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10),
-                                         count: orientation == .portrait ? 3 : 5), spacing: 10) {
-                    ForEach(light.filteredScenes(matching: search)) { scene in
-                        SceneTile(scene: scene,
-                                  isActive: light.activeScene == scene.name,
-                                  isFavorite: light.favorites.contains(scene.name),
-                                  apply: { light.applyScene(scene) },
-                                  toggleFavorite: { light.toggleFavorite(scene) })
+                VStack(alignment: .leading, spacing: 12) {
+                    TextField("Suchen", text: $search)
+                        .textFieldStyle(.roundedBorder)
+                        .controlSize(.large)
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: 10),
+                                       count: orientation == .portrait ? 2 : 4),
+                        spacing: 10
+                    ) {
+                        ForEach(light.filteredScenes(matching: search)) { scene in
+                            SceneTile(
+                                scene: scene,
+                                isActive: light.activeScene == scene.name,
+                                isFavorite: light.favorites.contains(scene.name),
+                                apply: { light.applyScene(scene) },
+                                toggleFavorite: { light.toggleFavorite(scene) }
+                            )
+                        }
                     }
                 }
-            }
-            .padding(.top, 8)
+                .padding(.top, 8)
             } label: {
-                Text("Govee-Szenen (\(light.scenes.count))").font(.headline).foregroundStyle(.secondary)
+                Text("Govee-Szenen (\(light.scenes.count))")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(WidgetPalette.secondaryText)
             }
         }
     }
 
     private var keyHint: some View {
-        Card(title: "Szenen und Segmente") {
+        DetailLightCard(title: "Szenen und Segmente") {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Dafür braucht WingDeck deinen Govee-API-Key im Schlüsselbund. Im Terminal ausführen und den Key einfügen:")
                 Text(GoveeKeychain.setupCommand)
                     .font(.system(.callout, design: .monospaced))
                     .textSelection(.enabled)
-                Button("Erneut prüfen") { Task { await light.load() } }
+                CapsuleButton(title: "Erneut prüfen", symbol: "arrow.clockwise") {
+                    Task { await light.load() }
+                }
             }
             .font(.callout)
         }
@@ -245,7 +292,7 @@ struct LightPageView: View {
 
 // MARK: - Bausteine
 
-private struct Card<Content: View>: View {
+private struct DetailLightCard<Content: View>: View {
     var title: String?
     @ViewBuilder var content: Content
 
@@ -257,13 +304,17 @@ private struct Card<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if let title {
-                Text(title).font(.headline).foregroundStyle(.secondary)
+                WidgetLabel(title: title)
             }
             content
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
+        )
     }
 }
 
@@ -289,7 +340,7 @@ private struct LabeledSlider: View {
             }
             Text(text)
                 .font(.callout.monospacedDigit())
-                .frame(width: 64, alignment: .trailing)
+                .frame(width: 66, alignment: .trailing)
         }
         .controlSize(.large)
     }
@@ -299,7 +350,6 @@ private struct LabeledSlider: View {
 private struct SegmentRing: View {
     let colors: [RGBColor]
     let centerColor: RGBColor
-    /// Im Weißmodus ist der Ring aus und die Mitte weiß.
     let whiteMode: Bool
     let kelvin: Double
     @Binding var selection: Set<Int>
@@ -371,21 +421,24 @@ private struct PresetTile: View {
                 Text(preset.name)
                     .font(.headline)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.75)
                 Text("\(preset.kelvin) K · \(preset.brightness) %")
                     .font(.caption.monospacedDigit())
-                    .opacity(0.7)
+                    .opacity(0.75)
+                    .lineLimit(1)
             }
             .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
-            .background(Self.tint(preset.kelvin).opacity(isActive ? 0.9 : 0.25), in: RoundedRectangle(cornerRadius: 14))
+            .frame(maxWidth: .infinity, minHeight: 62, alignment: .leading)
+            .background(
+                Self.tint(preset.kelvin).opacity(isActive ? 0.92 : 0.25),
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous)
+            )
             .foregroundStyle(isActive ? .black : .white)
-            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(.plain)
     }
 
-    /// Ungefähre Lichtfarbe zum Weißton: warm orange bis kühl bläulich.
     private static func tint(_ kelvin: Int) -> Color {
         let t = min(max(Double(kelvin - 2200) / 4300, 0), 1)
         return Color(red: 1 - 0.3 * t, green: 0.65 + 0.2 * t, blue: 0.3 + 0.7 * t)
@@ -400,24 +453,31 @@ private struct SceneTile: View {
     let toggleFavorite: () -> Void
 
     var body: some View {
-        Button(action: apply) {
-            HStack(spacing: 6) {
+        HStack(spacing: 4) {
+            Button(action: apply) {
                 Text(scene.name)
                     .font(.callout.weight(.semibold))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                Spacer(minLength: 0)
-                Image(systemName: isFavorite ? "star.fill" : "star")
-                    .foregroundStyle(isFavorite ? .yellow : .secondary)
-                    .onTapGesture(perform: toggleFavorite)
+                    .minimumScaleFactor(0.75)
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                    .padding(.leading, 12)
+                    .contentShape(Rectangle())
             }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 48)
-            .background(isActive ? Color.accentColor.opacity(0.6) : Color.white.opacity(0.08),
-                        in: RoundedRectangle(cornerRadius: 12))
-            .contentShape(RoundedRectangle(cornerRadius: 12))
+            .buttonStyle(.plain)
+
+            Button(action: toggleFavorite) {
+                Image(systemName: isFavorite ? "star.fill" : "star")
+                    .foregroundStyle(isFavorite ? WidgetPalette.orange : WidgetPalette.secondaryText)
+                    .frame(width: 34, height: 46)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isFavorite ? "Aus Favoriten entfernen" : "Als Favorit markieren")
         }
-        .buttonStyle(.plain)
+        .background(
+            isActive ? WidgetPalette.blue.opacity(0.55) : Color.white.opacity(0.08),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
     }
 }
 
@@ -430,8 +490,10 @@ extension RGBColor {
 
     init(_ color: Color) {
         let resolved = NSColor(color).usingColorSpace(.sRGB) ?? .white
-        self.init(red: Int((resolved.redComponent * 255).rounded()),
-                  green: Int((resolved.greenComponent * 255).rounded()),
-                  blue: Int((resolved.blueComponent * 255).rounded()))
+        self.init(
+            red: Int((resolved.redComponent * 255).rounded()),
+            green: Int((resolved.greenComponent * 255).rounded()),
+            blue: Int((resolved.blueComponent * 255).rounded())
+        )
     }
 }

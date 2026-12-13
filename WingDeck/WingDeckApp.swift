@@ -23,16 +23,16 @@ struct WingDeckApp: App {
                 .environment(appDelegate.robot)
         }
         .commands {
-            CommandMenu("Display") {
-                Button("Move to Next Display") { displays.moveToNextDisplay() }
+            CommandMenu("Bildschirm") {
+                Button("Nächster Bildschirm") { displays.moveToNextDisplay() }
                     .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
                 Divider()
-                Toggle("Fill Screen", isOn: Binding(
+                Toggle("Bildschirm füllen", isOn: Binding(
                     get: { displays.fillScreen },
                     set: { displays.fillScreen = $0 }
                 ))
                 .keyboardShortcut("f", modifiers: [.command, .option])
-                Toggle("Always on Top", isOn: Binding(
+                Toggle("Immer oben", isOn: Binding(
                     get: { displays.alwaysOnTop },
                     set: { displays.alwaysOnTop = $0 }
                 ))

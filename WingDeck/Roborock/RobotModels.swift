@@ -125,6 +125,18 @@ nonisolated struct RobotCleanPlan: Sendable, Equatable {
         plan.route = pick(status?.route, options.route, plan.route)
         return plan
     }
+
+    /// Lesbare Zusammenfassung für Bestätigungen, z. B. „Wohnzimmer, Küche · Saugen & Wischen · Ausgewogen“.
+    static func describe(_ plan: RobotCleanPlan, rooms: [RobotRoom]) -> String {
+        let names = rooms.filter { plan.rooms.contains($0.id) }.map(\.name)
+        var parts = [
+            names.isEmpty ? "Ganze Wohnung" : names.joined(separator: ", ") + (plan.repeats > 1 ? " (\(plan.repeats)×)" : ""),
+            RobotText.option(plan.mode),
+        ]
+        if plan.vacuums { parts.append("Saugen \(RobotText.option(plan.fan))") }
+        if plan.mops { parts.append("Wasser \(RobotText.option(plan.water)), \(RobotText.option(plan.route))") }
+        return parts.joined(separator: " · ")
+    }
 }
 
 nonisolated struct RobotSummary: Decodable, Sendable, Equatable {

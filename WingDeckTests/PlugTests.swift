@@ -72,4 +72,45 @@ struct PlugTests {
         #expect(PlugMath.dayLabel("2026-12-13") == "13.12.")
         #expect(PlugMath.sinceLabel("2026-12-13T15") == "13.12., 15 Uhr")
     }
+
+    @Test func letzteSiebenTageSummiertAlleSteckdosen() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = calendar.date(from: DateComponents(year: 2026, month: 12, day: 13, hour: 12))!
+
+        let plugA = PlugReading(
+            id: "a", name: "Schreibtisch", online: true, on: true, powerW: 120,
+            voltageV: 230, currentA: 0.5, todayKwh: 1.0, yesterdayKwh: 2.0, monthKwh: 10, totalKwh: 20,
+            since: nil,
+            days: [
+                .init(day: "2026-12-11", kwh: 2.0),
+                .init(day: "2026-12-12", kwh: 3.0),
+                .init(day: "2026-12-13", kwh: 1.0),
+            ],
+            error: nil
+        )
+        let plugB = PlugReading(
+            id: "b", name: "Kühlschrank", online: true, on: true, powerW: 80,
+            voltageV: 230, currentA: 0.3, todayKwh: 1.0, yesterdayKwh: 1.0, monthKwh: 8, totalKwh: 15,
+            since: nil,
+            days: [
+                .init(day: "2026-12-12", kwh: 1.0),
+                .init(day: "2026-12-13", kwh: 1.0),
+            ],
+            error: nil
+        )
+
+        let sevenDays = PlugMath.lastSevenDaysCosts(plugs: [plugA, plugB], price: 0.40, now: now, calendar: calendar)
+        #expect(sevenDays.count == 7)
+        #expect(sevenDays.first?.day == "2026-12-07")
+        #expect(sevenDays.last?.day == "2026-12-13")
+        #expect(sevenDays.last?.isToday == true)
+        #expect(sevenDays.last?.weekday == "So")
+        // 2026-12-12: (3 + 1) * 0.40 = 1.60 €
+        #expect(abs((sevenDays[5].cost) - 1.60) < 0.0001)
+        // 2026-12-13: (1 + 1) * 0.40 = 0.80 €
+        #expect(abs((sevenDays[6].cost) - 0.80) < 0.0001)
+        // Durchschnitt über die 3 Tage mit Messwerten: (0.80 + 1.60 + 0.80) / 3 = 1.0667
+        #expect(abs(PlugMath.averageDailyCost(sevenDays) - (3.20 / 3.0)) < 0.0001)
+    }
 }

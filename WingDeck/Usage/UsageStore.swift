@@ -12,7 +12,7 @@ import Security
 @Observable
 final class UsageStore {
     /// Ein Eintrag pro Quelle; Fehler stehen neben dem letzten gültigen Stand.
-    struct Source: Identifiable {
+    nonisolated struct Source: Identifiable, Sendable {
         let id: String
         var usages: [ProviderUsage] = []
         var error: String?
@@ -23,6 +23,7 @@ final class UsageStore {
         Source(id: "Claude"), Source(id: "Codex"), Source(id: "Copilot"), Source(id: "Antigravity"),
     ]
     private(set) var isRefreshing = false
+    private(set) var isDemoMode = false
 
     nonisolated static var claudeFile: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -37,8 +38,15 @@ final class UsageStore {
     /// gh und agy fragen Server ab: höchstens alle 5 Minuten.
     private static let slowInterval: TimeInterval = 300
 
+    func applyDemo(sources: [Source]) {
+        timer?.invalidate()
+        timer = nil
+        isDemoMode = true
+        self.sources = sources
+    }
+
     func start() {
-        guard timer == nil else { return }
+        guard !isDemoMode, timer == nil else { return }
         Task { await refresh(force: true) }
         timer = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
             Task { @MainActor in await self?.refresh(force: false) }
@@ -46,7 +54,7 @@ final class UsageStore {
     }
 
     func refresh(force: Bool) async {
-        guard !isRefreshing else { return }
+        guard !isDemoMode, !isRefreshing else { return }
         isRefreshing = true
         defer { isRefreshing = false }
 

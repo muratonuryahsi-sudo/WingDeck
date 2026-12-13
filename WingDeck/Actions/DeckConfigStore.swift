@@ -12,6 +12,7 @@ final class DeckConfigStore {
     private(set) var config: DeckConfig = .default
     /// Fehlermeldung des letzten Ladeversuchs; die zuletzt gültige Config bleibt aktiv.
     private(set) var error: String?
+    private(set) var isDemoMode = false
 
     let fileURL: URL
 
@@ -28,7 +29,14 @@ final class DeckConfigStore {
         self.fileURL = fileURL
     }
 
+    func applyDemo(config: DeckConfig) {
+        isDemoMode = true
+        self.config = config
+        self.error = nil
+    }
+
     func load() {
+        guard !isDemoMode else { return }
         let manager = FileManager.default
         do {
             if !manager.fileExists(atPath: fileURL.path) {
@@ -49,7 +57,7 @@ final class DeckConfigStore {
     /// die Datei meldet Änderungen in place. Nach jedem Ereignis wird die Datei neu beobachtet,
     /// weil sie beim Ersetzen eine neue Identität bekommt.
     func startWatching() {
-        guard directoryWatcher == nil else { return }
+        guard !isDemoMode, directoryWatcher == nil else { return }
         directoryWatcher = Self.watch(path: fileURL.deletingLastPathComponent().path, events: .write) { [weak self] in
             self?.fileDidChange()
         }

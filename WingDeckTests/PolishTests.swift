@@ -2,45 +2,119 @@
 //  PolishTests.swift
 //  WingDeckTests
 //
+//  Tests für Widget-Raster, Abschnitts-Navigation, Hotkey-Zuordnung und Scrollposition.
+//
 
+import CoreGraphics
+import Foundation
 import Testing
 @testable import WingDeck
 
-struct DeckPageNavigationTests {
-    @Test func nachbarnOhneUmlauf() {
-        #expect(DeckPage.system.moved(by: 1) == .actions)
-        #expect(DeckPage.system.moved(by: -1) == .system)
-        #expect(DeckPage.allCases.last?.moved(by: 1) == DeckPage.allCases.last)
+struct WidgetGridTests {
+    @Test func querformatVierSpaltenUndMockupMasse() {
+        let grid = WidgetGrid(containerWidth: 1000, orientation: .landscape)
+        #expect(grid.columns == 4)
+        #expect(grid.margin == 40)
+        #expect(grid.spacing == 20)
+        #expect(grid.columnWidth == 215)
+        #expect(grid.cornerRadius == 24)
+        #expect(grid.frame(for: .small) == CGSize(width: 215, height: 215))
+        #expect(grid.frame(for: .medium) == CGSize(width: 450, height: 215))
+        #expect(grid.frame(for: .large) == CGSize(width: 450, height: 450))
     }
 
-    @Test func seiteAusNummer() {
-        #expect(DeckPage(number: 1) == .system)
-        #expect(DeckPage(number: DeckPage.allCases.count) == DeckPage.allCases.last)
-        #expect(DeckPage(number: 0) == nil)
-        #expect(DeckPage(number: 99) == nil)
+    @Test func hochformatZweiSpaltenUndMediumVolleBreite() {
+        let grid = WidgetGrid(containerWidth: 540, orientation: .portrait)
+        #expect(grid.columns == 2)
+        #expect(grid.margin == 24)
+        #expect(grid.spacing == 16)
+        // (540 - 48 - 16) / 2 = 238
+        #expect(grid.columnWidth == 238)
+        #expect(grid.frame(for: .small) == CGSize(width: 238, height: 238))
+        #expect(grid.frame(for: .medium) == CGSize(width: grid.contentWidth, height: 238))
+        #expect(grid.frame(for: .large) == CGSize(width: grid.contentWidth, height: 492))
+    }
+
+    @Test func eckenradiusProportionalZurSpaltenbreite() {
+        let sidecar = WidgetGrid(containerWidth: 1324, orientation: .landscape)
+        #expect(sidecar.columnWidth == 296)
+        #expect(sidecar.cornerRadius >= 30 && sidecar.cornerRadius <= 36)
     }
 }
 
-struct PagerMathTests {
-    @Test func zielNachStreckeOderSchwung() {
-        // Breite 400: ab 100 pt Strecke oder 200 pt Schwung weiter.
-        #expect(PagerMath.target(index: 1, count: 4, translation: -120, predicted: -130, width: 400) == 2)
-        #expect(PagerMath.target(index: 1, count: 4, translation: -40, predicted: -260, width: 400) == 2)  // Schnippen
-        #expect(PagerMath.target(index: 1, count: 4, translation: -40, predicted: -60, width: 400) == 1)   // zurückfedern
-        #expect(PagerMath.target(index: 1, count: 4, translation: 150, predicted: 300, width: 400) == 0)
-        #expect(PagerMath.target(index: 3, count: 4, translation: -300, predicted: -600, width: 400) == 3) // letzte Seite
+struct DeckSectionTests {
+    @Test func reihenfolgeUndDeutscheTitel() {
+        #expect(DeckSection.allCases == [.system, .power, .robot, .light, .usage, .actions])
+        #expect(DeckSection.allCases.map(\.title) == ["System", "Strom", "Roborock", "Licht", "KI", "Aktionen"])
     }
 
-    @Test func gummibandAnDenRaendern() {
-        #expect(PagerMath.dragOffset(100, index: 0, count: 4) == 30)
-        #expect(PagerMath.dragOffset(-100, index: 3, count: 4) == -30)
-        #expect(PagerMath.dragOffset(-100, index: 0, count: 4) == -100)
+    @Test func hotkeyNummerZuAbschnitt() {
+        #expect(DeckSection(number: 1) == .system)
+        #expect(DeckSection(number: 2) == .power)
+        #expect(DeckSection(number: 3) == .robot)
+        #expect(DeckSection(number: 4) == .light)
+        #expect(DeckSection(number: 5) == .usage)
+        #expect(DeckSection(number: 6) == .actions)
+        #expect(DeckSection(number: 0) == nil)
+        #expect(DeckSection(number: 7) == nil)
     }
 
-    @Test func richtungWirdErstNachEinigenPunktenEntschieden() {
-        #expect(PagerMath.isHorizontal(dx: 3, dy: 2) == nil)
-        #expect(PagerMath.isHorizontal(dx: -20, dy: 5) == true)
-        #expect(PagerMath.isHorizontal(dx: 18, dy: 20) == true)    // leicht schräg zählt noch
-        #expect(PagerMath.isHorizontal(dx: 5, dy: -30) == false)   // Liste scrollen
+    @Test func alteUndNeueGespeicherteWerteAbbilden() {
+        #expect(DeckSection(storedValue: "System") == .system)
+        #expect(DeckSection(storedValue: "Strom") == .power)
+        #expect(DeckSection(storedValue: "Roborock") == .robot)
+        #expect(DeckSection(storedValue: "Licht") == .light)
+        #expect(DeckSection(storedValue: "Light") == .light)
+        #expect(DeckSection(storedValue: "KI") == .usage)
+        #expect(DeckSection(storedValue: "AI") == .usage)
+        #expect(DeckSection(storedValue: "Aktionen") == .actions)
+        #expect(DeckSection(storedValue: "Actions") == .actions)
+        #expect(DeckSection(storedValue: "Unbekannt") == nil)
+    }
+
+    @Test func abschnittAusScrollposition() {
+        // Ganz oben: nur System liegt oberhalb der Schwelle.
+        let top: [DeckSection: CGFloat] = [
+            .system: 76, .power: 350, .robot: 630, .light: 910, .usage: 1190, .actions: 1470,
+        ]
+        #expect(DeckSection.activeSection(positions: top, threshold: 200) == .system)
+
+        // Strom-Titel oben angekommen.
+        let atPower: [DeckSection: CGFloat] = [
+            .system: -200, .power: 80, .robot: 360, .light: 640, .usage: 920, .actions: 1200,
+        ]
+        #expect(DeckSection.activeSection(positions: atPower, threshold: 200) == .power)
+
+        // Mehrere Titel über der Schwelle: letzter in Dokumentreihenfolge gewinnt.
+        let atLight: [DeckSection: CGFloat] = [
+            .system: -750, .power: -470, .robot: -190, .light: 120, .usage: 400, .actions: 680,
+        ]
+        #expect(DeckSection.activeSection(positions: atLight, threshold: 200) == .light)
+
+        // Ganz unten angekommen, obwohl letzter Abschnitt kurz ist.
+        #expect(DeckSection.activeSection(positions: atLight, threshold: 200, isAtBottom: true) == .actions)
+
+        // Über den Anfang hinaus gezogen: Fallback auf ersten Abschnitt.
+        let overscrolled: [DeckSection: CGFloat] = [.system: 260, .power: 540]
+        #expect(DeckSection.activeSection(positions: overscrolled, threshold: 200) == .system)
+    }
+
+    @MainActor
+    @Test func navigationMerktAbschnittInUserDefaults() {
+        let suite = "WingDeckTests-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.set("AI", forKey: DeckSection.storageKey)
+
+        let nav = DeckNavigation(defaults: defaults)
+        #expect(nav.activeSection == .usage)
+
+        nav.select(.robot)
+        #expect(nav.activeSection == .robot)
+        #expect(nav.scrollRequest?.section == .robot)
+        #expect(defaults.string(forKey: DeckSection.storageKey) == "Roborock")
+
+        nav.updateFromScroll(.light)
+        #expect(nav.activeSection == .light)
+        #expect(defaults.string(forKey: DeckSection.storageKey) == "Licht")
     }
 }

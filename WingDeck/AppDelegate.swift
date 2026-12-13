@@ -26,12 +26,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let usage = UsageStore()
     private let actionRunner = ActionRunner()
     private var window: DeckWindow?
-    private let swipePager = SwipePager()
     private let hotKeys = GlobalHotKeys()
 
     override init() {
-        // Vor dem DisplayManager, der seine Einstellungen schon im init liest.
-        LegacyMigration.run()
+        // Im Demomodus keine Alt-Dateien oder Einstellungen migrieren.
+        if !DemoMode.isEnabled() {
+            LegacyMigration.run()
+        }
         displayManager = DisplayManager()
         super.init()
     }
@@ -65,8 +66,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         self.window = window
         displayManager.attach(window)
-        swipePager.install(on: window)
         registerHotKeys()
+
+        if DemoMode.isEnabled() {
+            actionRunner.isDemoMode = true
+            DemoData.apply(
+                systemStats: systemStats,
+                plugs: plugs,
+                robot: robot,
+                light: light,
+                usage: usage,
+                deckStore: deckStore
+            )
+            return
+        }
+
         systemStats.start()
         deckStore.load()
         deckStore.startWatching()
@@ -102,9 +116,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
         ]
         let digits = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6]
-        for (index, page) in DeckPage.allCases.enumerated() where index < digits.count {
-            shortcuts.append(.init(keyCode: digits[index], title: page.rawValue) { [weak self] in
-                DeckPage.current = page
+        for (index, section) in DeckSection.allCases.enumerated() where index < digits.count {
+            shortcuts.append(.init(keyCode: digits[index], title: section.title) { [weak self] in
+                DeckNavigation.shared.select(section)
                 self?.displayManager.isHidden = false
             })
         }

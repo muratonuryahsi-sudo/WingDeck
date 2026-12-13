@@ -2,19 +2,16 @@
 //  RobotPageView.swift
 //  WingDeck
 //
-//  Roborock-Seite: Zustand, Akku, Steuerung, Verbrauchsteile und letzte Reinigungen.
+//  Roborock-Detailansicht: Zustand, Akku, Steuerung, Reinigungsplan, Verbrauchsteile und Verlauf.
 //
 
+import Foundation
 import SwiftUI
 
 struct RobotPageView: View {
     @Environment(RobotStore.self) private var store
+    @Environment(ModalPresenter.self) private var modals
     let orientation: Orientation
-
-    /// Starten nur nach Rückfrage: Der Roboter ist laut und fährt los.
-    @State private var confirmStart = false
-    /// Zusammengestellte Reinigung; beim ersten Laden aus den Einstellungen des Roboters übernommen.
-    @State private var plan: RobotCleanPlan?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 10)) { context in
@@ -40,117 +37,115 @@ struct RobotPageView: View {
                 }
             }
         }
-        .onChange(of: store.snapshot?.options, initial: true) {
-            guard plan == nil, let snapshot = store.snapshot, snapshot.options != nil else { return }
-            plan = RobotCleanPlan.from(snapshot.status, options: snapshot.options)
-        }
-        .overlay {
-            if confirmStart, let plan, let snapshot = store.snapshot {
-                StartConfirm(summary: Self.describe(plan, rooms: snapshot.rooms ?? [])) {
-                    withAnimation(.easeOut(duration: 0.15)) { confirmStart = false }
-                } onConfirm: {
-                    withAnimation(.easeOut(duration: 0.15)) { confirmStart = false }
-                    Task { await store.clean(plan) }
-                }
-                .transition(.opacity)
-            }
-        }
     }
 
     // MARK: Zustand und Steuerung
 
     private func statusCard(_ snapshot: RobotSnapshot) -> some View {
         let status = snapshot.status
-        return VStack(alignment: .leading, spacing: 16) {
+        return VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
                 Image(systemName: "robotic.vacuum.fill")
-                    .font(.system(size: 34))
-                    .foregroundStyle(status?.isBusy == true ? .green : .secondary)
-                    .frame(width: 48)
+                    .font(.system(size: 30))
+                    .foregroundStyle(status?.isBusy == true ? WidgetPalette.green : WidgetPalette.cyan)
+                    .frame(width: 44, height: 44)
+                    .background(WidgetPalette.cyan.opacity(0.15), in: Circle())
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(snapshot.name ?? "Roborock").font(.title3.bold())
+                    Text(snapshot.name ?? "Roborock")
+                        .font(.system(size: 17, weight: .semibold))
                     Text(RobotText.state(status?.state))
                         .font(.callout)
-                        .foregroundStyle(status?.error != nil ? .red : .secondary)
+                        .foregroundStyle(status?.error != nil ? WidgetPalette.red : WidgetPalette.secondaryText)
                 }
-                Spacer()
+                Spacer(minLength: 8)
                 if let battery = status?.battery {
                     BatteryBadge(level: battery, charging: status?.state == "charging")
                 }
             }
 
             if let status, status.cleanAreaM2 != nil || status.cleanTime != nil {
-                HStack(spacing: 18) {
+                HStack(spacing: 16) {
                     Label(RobotText.area(status.cleanAreaM2 ?? 0), systemImage: "square.dashed")
                     Label(RobotText.duration(status.cleanTime ?? 0), systemImage: "clock")
                     if status.isDrying {
-                        Label("Trocknet Mopp", systemImage: "wind").foregroundStyle(.orange)
+                        Label("Trocknet Mopp", systemImage: "wind").foregroundStyle(WidgetPalette.orange)
                     }
                 }
                 .font(.callout)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(WidgetPalette.secondaryText)
                 .monospacedDigit()
                 Text(status.isBusy ? "Aktuelle Reinigung" : "Letzte Reinigung")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption)
+                    .foregroundStyle(WidgetPalette.secondaryText)
             }
 
             HStack(spacing: 10) {
-                controlButton(.start, tint: .green) { confirmStart = true }
-                controlButton(.pause, tint: .orange) { Task { await store.send(.pause) } }
-                controlButton(.dock, tint: .blue) { Task { await store.send(.dock) } }
+                CapsuleButton(
+                    title: RobotCommand.start.title,
+                    symbol: RobotCommand.start.symbol,
+                    background: WidgetPalette.green,
+                    foreground: .black,
+                    isLoading: store.pending == .start,
+                    isDisabled: store.pending != nil || status == nil
+                ) {
+                    withAnimation(.easeOut(duration: 0.16)) { modals.robotStartConfirmation = true }
+                }
+                CapsuleButton(
+                    title: RobotCommand.pause.title,
+                    symbol: RobotCommand.pause.symbol,
+                    background: Color.white.opacity(0.14),
+                    foreground: .white,
+                    isLoading: store.pending == .pause,
+                    isDisabled: store.pending != nil || status == nil
+                ) {
+                    Task { await store.send(.pause) }
+                }
+                CapsuleButton(
+                    title: RobotCommand.dock.title,
+                    symbol: RobotCommand.dock.symbol,
+                    background: Color.white.opacity(0.14),
+                    foreground: .white,
+                    isLoading: store.pending == .dock,
+                    isDisabled: store.pending != nil || status == nil
+                ) {
+                    Task { await store.send(.dock) }
+                }
             }
-            .disabled(store.pending != nil || status == nil || plan == nil)
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
-    }
-
-    private func controlButton(_ command: RobotCommand, tint: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                if store.pending == command {
-                    ProgressView().controlSize(.small).frame(height: 22)
-                } else {
-                    Image(systemName: command.symbol).font(.title2)
-                }
-                Text(command.title).font(.callout.bold())
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 14)
-            .background(tint.opacity(0.22), in: RoundedRectangle(cornerRadius: 14))
-            .foregroundStyle(tint)
-        }
-        .buttonStyle(.plain)
+        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
+        )
     }
 
     // MARK: Reinigung zusammenstellen
 
     @ViewBuilder
     private func planCard(_ snapshot: RobotSnapshot) -> some View {
-        if let options = snapshot.options, plan != nil {
-            let binding = Binding { plan ?? RobotCleanPlan() } set: { plan = $0 }
-            VStack(alignment: .leading, spacing: 16) {
+        if let options = snapshot.options {
+            @Bindable var store = store
+            let binding = $store.plan
+            VStack(alignment: .leading, spacing: 14) {
                 HStack {
-                    Text("Reinigung").font(.headline)
+                    WidgetLabel(title: "Reinigung zusammenstellen", symbol: "slider.horizontal.3", color: WidgetPalette.cyan)
                     Spacer()
                     Text(binding.wrappedValue.rooms.isEmpty ? "Ganze Wohnung" : "\(binding.wrappedValue.rooms.count) Räume")
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.callout)
+                        .foregroundStyle(WidgetPalette.secondaryText)
                 }
 
                 let rooms = snapshot.rooms ?? []
                 if !rooms.isEmpty {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
-                        Chip(title: "Alle", selected: binding.wrappedValue.rooms.isEmpty) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 115), spacing: 8)], spacing: 8) {
+                        PlanChip(title: "Alle", selected: binding.wrappedValue.rooms.isEmpty) {
                             binding.wrappedValue.rooms = []
                         }
                         ForEach(rooms) { room in
-                            Chip(title: room.name, selected: binding.wrappedValue.rooms.contains(room.id)) {
-                                if binding.wrappedValue.rooms.contains(room.id) {
-                                    binding.wrappedValue.rooms.remove(room.id)
-                                } else {
-                                    binding.wrappedValue.rooms.insert(room.id)
-                                }
+                            PlanChip(title: room.name, selected: binding.wrappedValue.rooms.contains(room.id)) {
+                                store.toggleRoom(room.id)
                             }
                         }
                     }
@@ -165,25 +160,30 @@ struct RobotPageView: View {
                     ChoiceRow(title: "Wischroute", options: options.route, selection: binding.route)
                 }
                 if !binding.wrappedValue.rooms.isEmpty {
-                    ChoiceRow(title: "Durchgänge", options: ["1", "2", "3"],
-                              selection: Binding { String(binding.wrappedValue.repeats) } set: { binding.wrappedValue.repeats = Int($0) ?? 1 },
-                              label: { "\($0)×" })
+                    ChoiceRow(
+                        title: "Durchgänge",
+                        options: ["1", "2", "3"],
+                        selection: Binding {
+                            String(binding.wrappedValue.repeats)
+                        } set: {
+                            binding.wrappedValue.repeats = Int($0) ?? 1
+                        },
+                        label: { "\($0)×" }
+                    )
                 }
             }
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+            .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
+            )
         }
     }
 
-    /// "Salon, Mutfağı · Saugen & Wischen · Ausgewogen · Wasser Mittel"
     static func describe(_ plan: RobotCleanPlan, rooms: [RobotRoom]) -> String {
-        let names = rooms.filter { plan.rooms.contains($0.id) }.map(\.name)
-        var parts = [names.isEmpty ? "Ganze Wohnung" : names.joined(separator: ", ") + (plan.repeats > 1 ? " (\(plan.repeats)×)" : ""),
-                     RobotText.option(plan.mode)]
-        if plan.vacuums { parts.append("Saugen \(RobotText.option(plan.fan))") }
-        if plan.mops { parts.append("Wasser \(RobotText.option(plan.water)), \(RobotText.option(plan.route))") }
-        return parts.joined(separator: " · ")
+        RobotCleanPlan.describe(plan, rooms: rooms)
     }
 
     // MARK: Verbrauchsteile
@@ -193,71 +193,107 @@ struct RobotPageView: View {
         let due = parts.filter(\.isDue).count
         return VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Verbrauchsteile").font(.headline)
+                WidgetLabel(title: "Verbrauchsteile", symbol: "wrench.and.screwdriver.fill", color: due > 0 ? WidgetPalette.red : WidgetPalette.secondaryText)
                 Spacer()
                 if due > 0 {
                     Label("\(due) fällig", systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout.bold()).foregroundStyle(.red)
+                        .font(.callout.bold())
+                        .foregroundStyle(WidgetPalette.red)
                 }
             }
             if parts.isEmpty {
-                Text("Noch keine Daten").font(.callout).foregroundStyle(.secondary)
+                Text("Noch keine Daten")
+                    .font(.callout)
+                    .foregroundStyle(WidgetPalette.secondaryText)
             }
             ForEach(parts) { part in
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 5) {
                     HStack {
-                        Text(part.title)
-                        Spacer()
+                        Text(part.title).lineLimit(1)
+                        Spacer(minLength: 6)
                         Text(part.remainingText)
-                            .foregroundStyle(part.isDue ? .red : .secondary)
+                            .foregroundStyle(part.isDue ? WidgetPalette.red : WidgetPalette.secondaryText)
                             .monospacedDigit()
+                            .lineLimit(1)
                     }
                     .font(.callout)
-                    ProgressView(value: min(part.wear, 1))
-                        .tint(part.isDue ? .red : (part.wear > 0.8 ? .orange : .green))
+                    GeometryReader { proxy in
+                        let clamped = min(max(part.wear, 0), 1)
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Color.white.opacity(0.1))
+                            Capsule()
+                                .fill(part.isDue ? WidgetPalette.red : (part.wear > 0.8 ? WidgetPalette.orange : WidgetPalette.green))
+                                .frame(width: proxy.size.width * CGFloat(clamped))
+                        }
+                    }
+                    .frame(height: 6)
                 }
             }
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
+        )
     }
 
     // MARK: Gesamt und Verlauf
 
     private func summaryRow(_ snapshot: RobotSnapshot) -> some View {
         let summary = snapshot.summary
-        return HStack(spacing: 12) {
-            Tile(title: "Reinigungen", value: summary?.count.map(String.init) ?? "–")
-            Tile(title: "Laufzeit", value: summary?.hours.map { "\(Int($0.rounded())) h" } ?? "–")
-            Tile(title: "Fläche gesamt", value: summary?.areaM2.map { RobotText.area($0) } ?? "–")
-            Tile(title: "Absaugungen", value: summary?.dustCollections.map(String.init) ?? "–")
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: orientation == .portrait ? 2 : 4)
+        return LazyVGrid(columns: columns, spacing: 12) {
+            SummaryStatTile(title: "Reinigungen", value: summary?.count.map(String.init) ?? "–")
+            SummaryStatTile(title: "Laufzeit", value: summary?.hours.map { "\(Int($0.rounded())) h" } ?? "–")
+            SummaryStatTile(title: "Fläche gesamt", value: summary?.areaM2.map { RobotText.area($0) } ?? "–")
+            SummaryStatTile(title: "Absaugungen", value: summary?.dustCollections.map(String.init) ?? "–")
         }
     }
 
     private func recordsCard(_ snapshot: RobotSnapshot) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Letzte Reinigungen").font(.headline)
+            WidgetLabel(title: "Letzte Reinigungen", symbol: "clock.arrow.circlepath")
             let records = snapshot.records ?? []
             if records.isEmpty {
-                Text("Noch keine Daten").font(.callout).foregroundStyle(.secondary)
+                Text("Noch keine Daten")
+                    .font(.callout)
+                    .foregroundStyle(WidgetPalette.secondaryText)
             }
-            ForEach(records) { record in
-                HStack {
-                    Image(systemName: record.complete && record.error == 0 ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                        .foregroundStyle(record.complete && record.error == 0 ? .green : .orange)
-                    Text(record.beginDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
-                    Spacer()
-                    Text(RobotText.area(record.areaM2)).foregroundStyle(.secondary)
-                    Text(RobotText.duration(record.duration)).foregroundStyle(.secondary).frame(width: 90, alignment: .trailing)
+            ForEach(Array(records.enumerated()), id: \.element.id) { index, record in
+                VStack(spacing: 0) {
+                    HStack(spacing: 10) {
+                        Image(systemName: record.complete && record.error == 0 ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                            .foregroundStyle(record.complete && record.error == 0 ? WidgetPalette.green : WidgetPalette.orange)
+                        Text(record.beginDate.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).hour().minute()))
+                            .lineLimit(1)
+                        Spacer(minLength: 6)
+                        Text(RobotText.area(record.areaM2))
+                            .foregroundStyle(WidgetPalette.secondaryText)
+                            .lineLimit(1)
+                        Text(RobotText.duration(record.duration))
+                            .foregroundStyle(WidgetPalette.secondaryText)
+                            .frame(minWidth: 78, alignment: .trailing)
+                            .lineLimit(1)
+                    }
+                    .font(.callout)
+                    .monospacedDigit()
+                    .padding(.vertical, 6)
+
+                    if index < records.count - 1 {
+                        Rectangle().fill(WidgetPalette.separator).frame(height: 0.5)
+                    }
                 }
-                .font(.callout)
-                .monospacedDigit()
             }
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
+        )
     }
 
     // MARK: Hinweise
@@ -265,30 +301,37 @@ struct RobotPageView: View {
     @ViewBuilder
     private func notices(_ snapshot: RobotSnapshot, now: Date) -> some View {
         if let error = snapshot.status?.error {
-            Notice(symbol: "exclamationmark.triangle.fill", color: .red, text: "Roboter meldet: \(error)")
+            WidgetSectionNotice(symbol: "exclamationmark.triangle.fill", color: WidgetPalette.red, text: "Roboter meldet: \(error)")
         }
         if let error = snapshot.error {
-            Notice(symbol: "wifi.exclamationmark", color: .orange, text: "Keine Verbindung zum Roboter (\(error)). Neuer Versuch läuft.")
-        } else if RobotText.isStale(updatedAt: snapshot.updatedDate, now: now, interval: snapshot.interval) {
-            Notice(symbol: "clock.badge.exclamationmark", color: .orange,
-                   text: "Daten veraltet (Stand \(snapshot.updatedDate.formatted(date: .omitted, time: .shortened))). Der Helfer startet neu.")
+            WidgetSectionNotice(symbol: "wifi.exclamationmark", color: WidgetPalette.orange, text: "Keine Verbindung zum Roboter (\(error)). Neuer Versuch läuft.")
+        } else if !store.isDemoMode,
+                  RobotText.isStale(updatedAt: snapshot.updatedDate, now: now, interval: snapshot.interval) {
+            WidgetSectionNotice(
+                symbol: "clock.badge.exclamationmark",
+                color: WidgetPalette.orange,
+                text: "Daten veraltet (Stand \(snapshot.updatedDate.formatted(date: .omitted, time: .shortened))). Der Helfer startet neu."
+            )
         }
         if let error = store.error {
-            Notice(symbol: "exclamationmark.triangle.fill", color: .red, text: error)
+            WidgetSectionNotice(symbol: "exclamationmark.triangle.fill", color: WidgetPalette.red, text: error)
         }
     }
 
     @ViewBuilder
     private var waiting: some View {
         if !store.isConfigured {
-            Notice(symbol: "wrench.and.screwdriver", color: .orange,
-                   text: "Roborock nicht eingerichtet: Python-Umgebung in ~/.roborock-local, einmal „roborock login“ und das Skript aus scripts/install.sh werden gebraucht.")
+            WidgetSectionNotice(
+                symbol: "wrench.and.screwdriver",
+                color: WidgetPalette.orange,
+                text: "Roborock nicht eingerichtet: Python-Umgebung in ~/.roborock-local, einmal „roborock login“ und das Skript aus scripts/install.sh werden gebraucht."
+            )
         } else if let error = store.error {
-            Notice(symbol: "exclamationmark.triangle.fill", color: .red, text: error)
+            WidgetSectionNotice(symbol: "exclamationmark.triangle.fill", color: WidgetPalette.red, text: error)
         } else {
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-                Text("Verbinde mit dem Roboter …").foregroundStyle(.secondary)
+                Text("Verbinde mit dem Roboter …").foregroundStyle(WidgetPalette.secondaryText)
             }
             .padding(.top, 40)
             .frame(maxWidth: .infinity)
@@ -307,8 +350,8 @@ private struct BatteryBadge: View {
             Image(systemName: charging ? "battery.100percent.bolt" : symbol)
             Text("\(level) %").monospacedDigit()
         }
-        .font(.title3.bold())
-        .foregroundStyle(level < 20 ? .red : .white)
+        .font(.system(size: 16, weight: .semibold, design: .rounded))
+        .foregroundStyle(level < 20 ? WidgetPalette.red : .white)
     }
 
     private var symbol: String {
@@ -322,37 +365,33 @@ private struct BatteryBadge: View {
     }
 }
 
-private struct Tile: View {
+private struct SummaryStatTile: View {
     let title: String
     let value: String
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.callout).foregroundStyle(.secondary)
-            Text(value).font(.title3.bold()).monospacedDigit()
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(WidgetPalette.secondaryText)
+                .lineLimit(1)
+            Text(value)
+                .font(.system(size: 20, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
+        )
     }
 }
 
-private struct Notice: View {
-    let symbol: String
-    let color: Color
-    let text: String
-
-    var body: some View {
-        Label(text, systemImage: symbol)
-            .font(.callout)
-            .foregroundStyle(color)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-    }
-}
-
-private struct Chip: View {
+private struct PlanChip: View {
     let title: String
     let selected: Bool
     let action: () -> Void
@@ -360,13 +399,17 @@ private struct Chip: View {
     var body: some View {
         Button(action: action) {
             Text(title)
-                .font(.callout.weight(selected ? .bold : .regular))
+                .font(.callout.weight(selected ? .semibold : .regular))
                 .lineLimit(1)
+                .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 10)
-                .padding(.horizontal, 8)
-                .background(selected ? Color.green.opacity(0.3) : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
-                .foregroundStyle(selected ? .green : .primary)
+                .padding(.vertical, 9)
+                .padding(.horizontal, 10)
+                .background(
+                    selected ? WidgetPalette.cyan.opacity(0.25) : Color.white.opacity(0.08),
+                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                )
+                .foregroundStyle(selected ? WidgetPalette.cyan : .white)
         }
         .buttonStyle(.plain)
     }
@@ -380,53 +423,14 @@ private struct ChoiceRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(WidgetPalette.secondaryText)
             HStack(spacing: 6) {
                 ForEach(options, id: \.self) { option in
-                    Chip(title: label(option), selected: selection == option) { selection = option }
+                    PlanChip(title: label(option), selected: selection == option) { selection = option }
                 }
             }
-        }
-    }
-}
-
-private struct StartConfirm: View {
-    let summary: String
-    let onCancel: () -> Void
-    let onConfirm: () -> Void
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.7)
-                .ignoresSafeArea()
-                .onTapGesture(perform: onCancel)
-            VStack(spacing: 18) {
-                Image(systemName: "robotic.vacuum.fill")
-                    .font(.system(size: 40))
-                    .foregroundStyle(.green)
-                Text("Reinigung starten?").font(.title2.bold())
-                Text(summary)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 12) {
-                    Button(action: onCancel) {
-                        Text("Abbrechen").frame(maxWidth: .infinity).padding(.vertical, 14)
-                            .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-                    }
-                    Button(action: onConfirm) {
-                        Text("Starten").bold().frame(maxWidth: .infinity).padding(.vertical, 14)
-                            .background(Color.green, in: RoundedRectangle(cornerRadius: 14))
-                            .foregroundStyle(.black)
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(26)
-            .frame(maxWidth: 440)
-            .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 24))
-            .overlay(RoundedRectangle(cornerRadius: 24).stroke(Color.white.opacity(0.1)))
-            .padding(24)
         }
     }
 }

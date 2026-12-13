@@ -1,0 +1,370 @@
+//
+//  DemoData.swift
+//  WingDeck
+//
+//  Neutrale Beispieldaten für den Demomodus (-demo), ohne Helfer, Netzwerk oder private Angaben.
+//
+
+import Foundation
+
+/// Erkennung des Startarguments `-demo`.
+nonisolated enum DemoMode {
+    static func isEnabled(arguments: [String] = ProcessInfo.processInfo.arguments) -> Bool {
+        arguments.contains("-demo")
+    }
+}
+
+/// Feste, neutrale Demodaten für alle sechs Bereiche (z. B. für README-Screenshots).
+nonisolated enum DemoData {
+    static let defaultPricePerKWh = 0.35
+
+    static func systemSnapshot() -> SystemSnapshot {
+        SystemSnapshot(
+            cpuUsage: 0.15,
+            memoryUsedBytes: 12_600_000_000,
+            memoryTotalBytes: 16_000_000_000,
+            volumes: [
+                VolumeStat(
+                    name: "Macintosh HD",
+                    totalBytes: 256_000_000_000,
+                    availableBytes: 19_000_000_000,
+                    isInternal: true
+                ),
+                VolumeStat(
+                    name: "Backup-SSD",
+                    totalBytes: 1_000_000_000_000,
+                    availableBytes: 640_000_000_000,
+                    isInternal: false
+                ),
+            ],
+            battery: BatteryStat(level: 0.80, isCharging: true, isOnPowerAdapter: true),
+            networkDown: 1_100_000,
+            networkUp: 17_000,
+            uptime: 3 * 86_400 + 4 * 3_600,
+            topProcesses: [
+                ProcessUsage(name: "WebKit GPU", cpuPercent: 15.2),
+                ProcessUsage(name: "WindowServer", cpuPercent: 14.0),
+                ProcessUsage(name: "Xcode", cpuPercent: 8.4),
+                ProcessUsage(name: "coreaudiod", cpuPercent: 6.1),
+                ProcessUsage(name: "Finder", cpuPercent: 2.3),
+                ProcessUsage(name: "Terminal", cpuPercent: 1.8),
+                ProcessUsage(name: "Mail", cpuPercent: 1.2),
+                ProcessUsage(name: "Musik", cpuPercent: 0.9),
+            ]
+        )
+    }
+
+    static func downloadHistory() -> [Double] {
+        let pattern: [Double] = [
+            280_000, 420_000, 360_000, 790_000, 580_000, 980_000,
+            660_000, 1_240_000, 860_000, 940_000, 620_000, 1_120_000,
+            900_000, 1_050_000, 1_100_000,
+        ]
+        var samples: [Double] = []
+        samples.reserveCapacity(60)
+        for index in 0..<60 {
+            let base = pattern[index % pattern.count]
+            let factor = 0.88 + Double((index * 7) % 5) * 0.06
+            samples.append((base * factor).rounded())
+        }
+        return samples
+    }
+
+    static func plugSnapshot(now: Date = Date(), calendar: Calendar = Self.germanCalendar) -> PlugSnapshot {
+        let today = calendar.startOfDay(for: now)
+        func dayString(offset: Int) -> String {
+            let date = calendar.date(byAdding: .day, value: offset, to: today) ?? today
+            let c = calendar.dateComponents([.year, .month, .day], from: date)
+            return String(format: "%04d-%02d-%02d", c.year ?? 2026, c.month ?? 12, c.day ?? 13)
+        }
+
+        // 30 Tage realistischer Verlauf je Steckdose.
+        let deskProfile: [Double] = [2.6, 3.1, 2.2, 3.4, 2.5, 2.9, 1.9]
+        let fridgeProfile: [Double] = [1.5, 1.6, 1.4, 1.7, 1.5, 1.6, 1.1]
+        let tvProfile: [Double] = [0.6, 0.8, 0.5, 0.9, 0.7, 0.8, 0.4]
+
+        func buildDays(_ profile: [Double]) -> [PlugReading.Day] {
+            (-29...0).map { offset in
+                let idx = (offset + 29) % profile.count
+                let kwh = offset == 0 ? profile.last ?? 1.0 : profile[idx]
+                return PlugReading.Day(day: dayString(offset: offset), kwh: kwh)
+            }
+        }
+
+        let deskDays = buildDays(deskProfile)
+        let fridgeDays = buildDays(fridgeProfile)
+        let tvDays = buildDays(tvProfile)
+        let sinceDay = "\(dayString(offset: -29))T08"
+
+        return PlugSnapshot(
+            updatedAt: now.timeIntervalSince1970,
+            interval: 10,
+            plugs: [
+                PlugReading(
+                    id: "demo-desk",
+                    name: "Schreibtisch",
+                    online: true,
+                    on: true,
+                    powerW: 188,
+                    voltageV: 231,
+                    currentA: 0.82,
+                    todayKwh: 3.10,
+                    yesterdayKwh: 3.40,
+                    monthKwh: 68.5,
+                    totalKwh: 142.0,
+                    since: sinceDay,
+                    days: deskDays,
+                    error: nil
+                ),
+                PlugReading(
+                    id: "demo-fridge",
+                    name: "Kühlschrank",
+                    online: true,
+                    on: true,
+                    powerW: 96,
+                    voltageV: 231,
+                    currentA: 0.42,
+                    todayKwh: 1.45,
+                    yesterdayKwh: 1.60,
+                    monthKwh: 36.2,
+                    totalKwh: 91.4,
+                    since: sinceDay,
+                    days: fridgeDays,
+                    error: nil
+                ),
+                PlugReading(
+                    id: "demo-tv",
+                    name: "TV-Leiste",
+                    online: true,
+                    on: true,
+                    powerW: 28,
+                    voltageV: 231,
+                    currentA: 0.13,
+                    todayKwh: 0.71,
+                    yesterdayKwh: 0.82,
+                    monthKwh: 12.8,
+                    totalKwh: 34.6,
+                    since: sinceDay,
+                    days: tvDays,
+                    error: nil
+                ),
+            ]
+        )
+    }
+
+    static func robotSnapshot(now: Date = Date()) -> RobotSnapshot {
+        RobotSnapshot(
+            updatedAt: now.timeIntervalSince1970,
+            interval: 15,
+            name: "Saugroboter",
+            model: "demo.vacuum.s1",
+            status: RobotStatus(
+                state: "charging",
+                battery: 100,
+                cleanTime: 4080,
+                cleanAreaM2: 64.0,
+                error: nil,
+                inCleaning: false,
+                inReturning: false,
+                dockState: "ok",
+                washStatus: 0,
+                dryStatus: 0,
+                mode: "vac_and_mop",
+                fan: "balanced",
+                water: "medium",
+                route: "standard"
+            ),
+            rooms: [
+                RobotRoom(id: 16, name: "Wohnzimmer"),
+                RobotRoom(id: 17, name: "Küche"),
+                RobotRoom(id: 18, name: "Flur"),
+                RobotRoom(id: 19, name: "Bad"),
+                RobotRoom(id: 20, name: "Arbeitszimmer"),
+                RobotRoom(id: 21, name: "Schlafzimmer"),
+            ],
+            options: RobotOptions(
+                modes: ["vacuum", "vac_and_mop", "mop"],
+                fan: ["quiet", "balanced", "turbo", "max"],
+                water: ["low", "medium", "high"],
+                route: ["fast", "standard", "deep"]
+            ),
+            consumables: [
+                RobotConsumable(id: "filter_work_time", title: "Filter", used: 576_000, life: 540_000, unit: "s"),
+                RobotConsumable(id: "main_brush_work_time", title: "Hauptbürste", used: 1_116_000, life: 1_080_000, unit: "s"),
+                RobotConsumable(id: "side_brush_work_time", title: "Seitenbürste", used: 288_000, life: 720_000, unit: "s"),
+                RobotConsumable(id: "strainer_work_times", title: "Sieb der Station", used: 62, life: 150, unit: "x"),
+            ],
+            summary: RobotSummary(count: 142, hours: 118, areaM2: 7_420, dustCollections: 129),
+            records: [
+                RobotRecord(begin: now.timeIntervalSince1970 - 18_000, duration: 4_080, areaM2: 64.0, complete: true, error: 0, type: "all"),
+                RobotRecord(begin: now.timeIntervalSince1970 - 104_400, duration: 1_920, areaM2: 29.5, complete: true, error: 0, type: "segment"),
+                RobotRecord(begin: now.timeIntervalSince1970 - 190_800, duration: 3_960, areaM2: 62.8, complete: true, error: 0, type: "all"),
+                RobotRecord(begin: now.timeIntervalSince1970 - 277_200, duration: 1_380, areaM2: 19.2, complete: true, error: 0, type: "segment"),
+            ],
+            error: nil
+        )
+    }
+
+    static func lightDevice() -> CloudDevice {
+        let segmentParams: JSONValue = .object([
+            "fields": .array([
+                .object([
+                    "fieldName": .string("segment"),
+                    "elementRange": .object(["min": .int(0), "max": .int(11)]),
+                ]),
+            ]),
+        ])
+        let kelvinParams: JSONValue = .object([
+            "range": .object(["min": .int(2200), "max": .int(6500)]),
+        ])
+        return CloudDevice(
+            sku: "DEMO-L1",
+            device: "00:00:00:00:00:01",
+            deviceName: "Stehlampe",
+            capabilities: [
+                CloudCapability(type: "devices.capabilities.on_off", instance: "powerSwitch", parameters: nil),
+                CloudCapability(type: "devices.capabilities.color_setting", instance: "colorTemperatureK", parameters: kelvinParams),
+                CloudCapability(type: "devices.capabilities.dynamic_scene", instance: "lightScene", parameters: nil),
+                CloudCapability(type: "devices.capabilities.segment_color_setting", instance: "segmentedColorRgb", parameters: segmentParams),
+            ]
+        )
+    }
+
+    static func lightScenes() -> [LightScene] {
+        [
+            LightScene(name: "Abend", value: .int(1)),
+            LightScene(name: "Fokus", value: .int(2)),
+            LightScene(name: "Kino", value: .int(3)),
+            LightScene(name: "Aurora", value: .int(4)),
+            LightScene(name: "Sonnenuntergang", value: .int(5)),
+            LightScene(name: "Lesen", value: .int(6)),
+        ]
+    }
+
+    static func lightFavorites() -> Set<String> {
+        ["Abend", "Fokus", "Kino", "Aurora"]
+    }
+
+    static func lightPresets() -> [LightPreset] {
+        [
+            LightPreset(name: "Abend", kelvin: 2700, brightness: 45),
+            LightPreset(name: "Fokus", kelvin: 4800, brightness: 90),
+            LightPreset(name: "Kino", kelvin: 2400, brightness: 25),
+            LightPreset(name: "Lesen", kelvin: 3600, brightness: 80),
+        ]
+    }
+
+    static func usageSources(now: Date = Date()) -> [UsageStore.Source] {
+        [
+            UsageStore.Source(
+                id: "Claude",
+                usages: [
+                    ProviderUsage(
+                        name: "Claude",
+                        meters: [
+                            UsageMeter(title: "5 Std", usedFraction: 0.40, resetsAt: now.addingTimeInterval(2 * 3600 + 10 * 60)),
+                            UsageMeter(title: "Woche", usedFraction: 0.22, resetsAt: now.addingTimeInterval(4 * 86_400)),
+                        ],
+                        updatedAt: now.addingTimeInterval(-120)
+                    ),
+                ],
+                error: nil,
+                fetchedAt: now
+            ),
+            UsageStore.Source(
+                id: "Codex",
+                usages: [
+                    ProviderUsage(
+                        name: "Codex",
+                        meters: [
+                            UsageMeter(title: "5 Std", usedFraction: 0.05, resetsAt: now.addingTimeInterval(4 * 3600 + 5 * 60)),
+                            UsageMeter(title: "Woche", usedFraction: 0.12, resetsAt: now.addingTimeInterval(5 * 86_400)),
+                        ],
+                        detail: "Pro",
+                        updatedAt: now.addingTimeInterval(-90)
+                    ),
+                ],
+                error: nil,
+                fetchedAt: now
+            ),
+            UsageStore.Source(
+                id: "Copilot",
+                usages: [
+                    ProviderUsage(
+                        name: "Copilot",
+                        meters: [
+                            UsageMeter(title: "Monat", usedFraction: 0.60, resetsAt: nil),
+                        ],
+                        detail: "120 von 300 übrig",
+                        updatedAt: now.addingTimeInterval(-180)
+                    ),
+                ],
+                error: nil,
+                fetchedAt: now
+            ),
+            UsageStore.Source(
+                id: "Antigravity",
+                usages: [
+                    ProviderUsage(
+                        name: "Antigravity",
+                        meters: [
+                            UsageMeter(title: "Woche", usedFraction: 0.10, resetsAt: nil),
+                        ],
+                        updatedAt: now.addingTimeInterval(-180)
+                    ),
+                ],
+                error: nil,
+                fetchedAt: now
+            ),
+        ]
+    }
+
+    static func deckConfig() -> DeckConfig {
+        DeckConfig(buttons: [
+            DeckButton(title: "Fokus an", symbol: "moon.fill", color: "pink", action: .shortcut("Fokus")),
+            DeckButton(title: "Bildschirm", symbol: "display", color: "blue", action: .script("echo demo")),
+            DeckButton(title: "Licht aus", symbol: "lightbulb.fill", color: "orange", action: .govee("off", device: nil)),
+            DeckButton(title: "Musik", symbol: "play.fill", color: "green", action: .app("Music")),
+            DeckButton(title: "Editor", symbol: "sparkles", color: "purple", action: .app("Xcode")),
+            DeckButton(title: "Terminal", symbol: "terminal.fill", color: "gray", action: .app("Terminal")),
+            DeckButton(title: "Mail", symbol: "envelope.fill", color: "teal", action: .app("Mail")),
+            DeckButton(title: "Screenshot", symbol: "camera.viewfinder", color: "yellow", action: .script("echo demo")),
+        ])
+    }
+
+    /// Befüllt alle Stores mit den Demodaten und schaltet Helfer sowie Netzwerk aus.
+    @MainActor
+    static func apply(
+        systemStats: SystemStatsProvider,
+        plugs: PlugStore,
+        robot: RobotStore,
+        light: LightController,
+        usage: UsageStore,
+        deckStore: DeckConfigStore,
+        now: Date = Date()
+    ) {
+        systemStats.applyDemo(snapshot: systemSnapshot(), downloadHistory: downloadHistory(), machineSubtitle: "MacBook Air")
+        plugs.applyDemo(snapshot: plugSnapshot(now: now), pricePerKWh: defaultPricePerKWh)
+        robot.applyDemo(snapshot: robotSnapshot(now: now))
+        robot.plan.rooms = [16] // Ein Raum vorgewählt wie im Mockup.
+        light.applyDemo(
+            device: lightDevice(),
+            isOn: true,
+            brightness: 70,
+            kelvin: 3200,
+            color: RGBColor(packed: 0xFF9F0A),
+            scenes: lightScenes(),
+            favorites: lightFavorites(),
+            presets: lightPresets(),
+            segmentColors: RGBColor.gradient(from: RGBColor(packed: 0xFF9F0A), to: RGBColor(packed: 0x64D2FF), count: 12)
+        )
+        usage.applyDemo(sources: usageSources(now: now))
+        deckStore.applyDemo(config: deckConfig())
+    }
+
+    private static var germanCalendar: Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.locale = Locale(identifier: "de_DE")
+        return cal
+    }
+}

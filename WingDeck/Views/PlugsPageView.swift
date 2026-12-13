@@ -2,24 +2,18 @@
 //  PlugsPageView.swift
 //  WingDeck
 //
-//  Strom-Seite: Smart-Life-Steckdosen schalten (immer mit Sicherheitsabfrage),
-//  Leistung, Verbrauch und Kosten je Steckdose.
+//  Strom-Detailansicht: Smart-Life-Steckdosen schalten (immer mit Sicherheitsabfrage),
+//  Leistung, Verbrauch, Kosten und 30-Tage-Diagramm je Steckdose.
 //
 
 import Charts
+import Foundation
 import SwiftUI
 
 struct PlugsPageView: View {
     @Environment(PlugStore.self) private var store
+    @Environment(ModalPresenter.self) private var modals
     let orientation: Orientation
-
-    /// Offene Sicherheitsabfrage: welche Steckdose in welchen Zustand.
-    @State private var confirmation: Confirmation?
-
-    struct Confirmation: Equatable {
-        let plug: PlugReading
-        let on: Bool
-    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 5)) { context in
@@ -28,15 +22,19 @@ struct PlugsPageView: View {
                     if let snapshot = store.snapshot {
                         summary(snapshot)
                         notices(snapshot, now: context.date)
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: orientation == .portrait ? 300 : 340),
-                                                     spacing: 16, alignment: .top)],
-                                  spacing: 16) {
+                        LazyVGrid(
+                            columns: [GridItem(.adaptive(minimum: orientation == .portrait ? 280 : 340),
+                                               spacing: 16, alignment: .top)],
+                            spacing: 16
+                        ) {
                             ForEach(snapshot.plugs) { plug in
-                                PlugCard(plug: plug,
-                                         price: store.pricePerKWh,
-                                         isPending: store.pending.contains(plug.id)) { on in
-                                    withAnimation(.easeOut(duration: 0.15)) {
-                                        confirmation = Confirmation(plug: plug, on: on)
+                                PlugDetailCard(
+                                    plug: plug,
+                                    price: store.pricePerKWh,
+                                    isPending: store.pending.contains(plug.id)
+                                ) { on in
+                                    withAnimation(.easeOut(duration: 0.16)) {
+                                        modals.plugConfirmation = .init(plug: plug, on: on)
                                     }
                                 }
                             }
@@ -45,18 +43,6 @@ struct PlugsPageView: View {
                         waiting
                     }
                 }
-            }
-        }
-        .overlay {
-            if let confirmation {
-                ConfirmOverlay(confirmation: confirmation) {
-                    withAnimation(.easeOut(duration: 0.15)) { self.confirmation = nil }
-                } onConfirm: {
-                    let request = confirmation
-                    withAnimation(.easeOut(duration: 0.15)) { self.confirmation = nil }
-                    Task { await store.setPower(request.plug, on: request.on) }
-                }
-                .transition(.opacity)
             }
         }
     }
@@ -69,37 +55,56 @@ struct PlugsPageView: View {
         let today = snapshot.plugs.reduce(0) { $0 + $1.todayKwh }
         let month = snapshot.plugs.reduce(0) { $0 + $1.monthKwh }
         return HStack(spacing: 12) {
-            SummaryTile(title: "Jetzt", value: PlugMath.watts(watts),
-                        detail: "≈ \(PlugMath.euro(PlugMath.monthlyProjection(watts: watts, price: price))) / Monat")
-            SummaryTile(title: "Heute", value: PlugMath.euro(PlugMath.cost(kwh: today, price: price)),
-                        detail: PlugMath.energy(today))
-            SummaryTile(title: "Dieser Monat", value: PlugMath.euro(PlugMath.cost(kwh: month, price: price)),
-                        detail: PlugMath.energy(month))
+            SummaryTile(
+                title: "Jetzt",
+                value: PlugMath.watts(watts),
+                detail: "≈ \(PlugMath.euro(PlugMath.monthlyProjection(watts: watts, price: price))) / Monat",
+                accent: WidgetPalette.green
+            )
+            SummaryTile(
+                title: "Heute",
+                value: PlugMath.euro(PlugMath.cost(kwh: today, price: price)),
+                detail: PlugMath.energy(today),
+                accent: .white
+            )
+            SummaryTile(
+                title: "Dieser Monat",
+                value: PlugMath.euro(PlugMath.cost(kwh: month, price: price)),
+                detail: PlugMath.energy(month),
+                accent: .white
+            )
         }
     }
 
     @ViewBuilder
     private func notices(_ snapshot: PlugSnapshot, now: Date) -> some View {
-        if PlugMath.isStale(updatedAt: snapshot.updatedDate, now: now, interval: snapshot.interval) {
-            Notice(symbol: "clock.badge.exclamationmark", color: .orange,
-                   text: "Messwerte veraltet (Stand \(snapshot.updatedDate.formatted(date: .omitted, time: .shortened))). Der Helfer startet neu.")
+        if !store.isDemoMode,
+           PlugMath.isStale(updatedAt: snapshot.updatedDate, now: now, interval: snapshot.interval) {
+            WidgetSectionNotice(
+                symbol: "clock.badge.exclamationmark",
+                color: WidgetPalette.orange,
+                text: "Messwerte veraltet (Stand \(snapshot.updatedDate.formatted(date: .omitted, time: .shortened))). Der Helfer startet neu."
+            )
         }
         if let error = store.error {
-            Notice(symbol: "exclamationmark.triangle.fill", color: .red, text: error)
+            WidgetSectionNotice(symbol: "exclamationmark.triangle.fill", color: WidgetPalette.red, text: error)
         }
     }
 
     @ViewBuilder
     private var waiting: some View {
         if !store.isConfigured {
-            Notice(symbol: "wrench.and.screwdriver", color: .orange,
-                   text: "Steckdosen-Helfer nicht eingerichtet: Python-Umgebung in ~/.tuya-local und das Skript aus scripts/install.sh werden gebraucht.")
+            WidgetSectionNotice(
+                symbol: "wrench.and.screwdriver",
+                color: WidgetPalette.orange,
+                text: "Steckdosen-Helfer nicht eingerichtet: Python-Umgebung in ~/.tuya-local und das Skript aus scripts/install.sh werden gebraucht."
+            )
         } else if let error = store.error {
-            Notice(symbol: "exclamationmark.triangle.fill", color: .red, text: error)
+            WidgetSectionNotice(symbol: "exclamationmark.triangle.fill", color: WidgetPalette.red, text: error)
         } else {
             HStack(spacing: 10) {
                 ProgressView().controlSize(.small)
-                Text("Warte auf die ersten Messwerte …").foregroundStyle(.secondary)
+                Text("Warte auf die ersten Messwerte …").foregroundStyle(WidgetPalette.secondaryText)
             }
             .padding(.top, 40)
             .frame(maxWidth: .infinity)
@@ -113,35 +118,39 @@ private struct SummaryTile: View {
     let title: String
     let value: String
     let detail: String
+    let accent: Color
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.callout).foregroundStyle(.secondary)
-            Text(value).font(.title2.bold()).monospacedDigit()
-            Text(detail).font(.caption).foregroundStyle(.secondary).monospacedDigit()
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(WidgetPalette.secondaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            Text(value)
+                .font(.system(size: 24, weight: .semibold, design: .rounded))
+                .foregroundStyle(accent)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(detail)
+                .font(.caption)
+                .foregroundStyle(WidgetPalette.secondaryText)
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 16))
+        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
+        )
     }
 }
 
-private struct Notice: View {
-    let symbol: String
-    let color: Color
-    let text: String
-
-    var body: some View {
-        Label(text, systemImage: symbol)
-            .font(.callout)
-            .foregroundStyle(color)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(12)
-            .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
-    }
-}
-
-private struct PlugCard: View {
+private struct PlugDetailCard: View {
     let plug: PlugReading
     let price: Double
     let isPending: Bool
@@ -153,12 +162,16 @@ private struct PlugCard: View {
         VStack(alignment: .leading, spacing: 14) {
             header
             live
-            Divider().overlay(Color.white.opacity(0.1))
+            Rectangle().fill(WidgetPalette.separator).frame(height: 0.5)
             costs
             history
         }
         .padding(18)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
+        )
         .opacity(plug.online ? 1 : 0.6)
     }
 
@@ -167,14 +180,16 @@ private struct PlugCard: View {
             Image(systemName: plug.kind.symbol)
                 .font(.title2)
                 .frame(width: 36)
-                .foregroundStyle(isOn ? .yellow : .secondary)
+                .foregroundStyle(isOn ? WidgetPalette.green : WidgetPalette.secondaryText)
             VStack(alignment: .leading, spacing: 2) {
-                Text(plug.title).font(.title3.bold()).lineLimit(2)
+                Text(plug.title)
+                    .font(.system(size: 17, weight: .semibold))
+                    .lineLimit(2)
                 Text(plug.online ? (isOn ? "Eingeschaltet" : "Ausgeschaltet") : "Nicht erreichbar")
                     .font(.caption)
-                    .foregroundStyle(plug.online ? Color.secondary : Color.orange)
+                    .foregroundStyle(plug.online ? WidgetPalette.secondaryText : WidgetPalette.orange)
             }
-            Spacer()
+            Spacer(minLength: 8)
             Button {
                 onToggle(!isOn)
             } label: {
@@ -182,11 +197,11 @@ private struct PlugCard: View {
                     if isPending {
                         ProgressView().controlSize(.small)
                     } else {
-                        Image(systemName: "power").font(.title2.bold())
+                        Image(systemName: "power").font(.system(size: 20, weight: .bold))
                     }
                 }
-                .frame(width: 64, height: 64)
-                .background(isOn ? Color.green.opacity(0.85) : Color.white.opacity(0.1), in: Circle())
+                .frame(width: 56, height: 56)
+                .background(isOn ? WidgetPalette.green : Color.white.opacity(0.12), in: Circle())
                 .foregroundStyle(isOn ? .black : .white)
             }
             .buttonStyle(.plain)
@@ -196,17 +211,19 @@ private struct PlugCard: View {
     }
 
     private var live: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 18) {
+        HStack(alignment: .firstTextBaseline, spacing: 16) {
             Text(PlugMath.watts(isOn ? (plug.powerW ?? 0) : 0))
-                .font(.system(size: 34, weight: .bold, design: .rounded))
+                .font(.system(size: 34, weight: .semibold, design: .rounded))
                 .monospacedDigit()
             if let volts = plug.voltageV {
-                Text(volts.formatted(.number.precision(.fractionLength(0))) + " V")
-                    .foregroundStyle(.secondary).monospacedDigit()
+                Text(volts.formatted(.number.locale(Locale(identifier: "de_DE")).precision(.fractionLength(0))) + " V")
+                    .foregroundStyle(WidgetPalette.secondaryText)
+                    .monospacedDigit()
             }
             if let amps = plug.currentA {
-                Text(amps.formatted(.number.precision(.fractionLength(2))) + " A")
-                    .foregroundStyle(.secondary).monospacedDigit()
+                Text(amps.formatted(.number.locale(Locale(identifier: "de_DE")).precision(.fractionLength(2))) + " A")
+                    .foregroundStyle(WidgetPalette.secondaryText)
+                    .monospacedDigit()
             }
         }
     }
@@ -217,8 +234,8 @@ private struct PlugCard: View {
             row("Gestern", kwh: plug.yesterdayKwh)
             row("Monat", kwh: plug.monthKwh)
             GridRow {
-                Text("Hochrechnung").foregroundStyle(.secondary)
-                Text("bei aktueller Leistung").font(.caption).foregroundStyle(.secondary)
+                Text("Hochrechnung").foregroundStyle(WidgetPalette.secondaryText)
+                Text("bei aktueller Leistung").font(.caption).foregroundStyle(WidgetPalette.secondaryText)
                 Text(PlugMath.euro(PlugMath.monthlyProjection(watts: isOn ? (plug.powerW ?? 0) : 0, price: price)) + " / Monat")
                     .gridColumnAlignment(.trailing)
             }
@@ -229,7 +246,7 @@ private struct PlugCard: View {
 
     private func row(_ title: String, kwh: Double) -> some View {
         GridRow {
-            Text(title).foregroundStyle(.secondary)
+            Text(title).foregroundStyle(WidgetPalette.secondaryText)
             Text(PlugMath.energy(kwh))
             Text(PlugMath.euro(PlugMath.cost(kwh: kwh, price: price)))
                 .gridColumnAlignment(.trailing)
@@ -240,11 +257,16 @@ private struct PlugCard: View {
     private var history: some View {
         let days = Array(plug.days.suffix(30))
         VStack(alignment: .leading, spacing: 6) {
-            Text("Letzte 30 Tage").font(.caption).foregroundStyle(.secondary)
+            Text("Letzte 30 Tage")
+                .font(.caption)
+                .foregroundStyle(WidgetPalette.secondaryText)
             Chart(days) { day in
-                BarMark(x: .value("Tag", PlugMath.dayLabel(day.day)),
-                        y: .value("kWh", day.kwh))
-                    .foregroundStyle(Color.yellow.gradient)
+                BarMark(
+                    x: .value("Tag", PlugMath.dayLabel(day.day)),
+                    y: .value("kWh", day.kwh)
+                )
+                .foregroundStyle(WidgetPalette.green.gradient)
+                .cornerRadius(4)
             }
             .chartXAxis {
                 AxisMarks(values: days.enumerated().compactMap { index, day in
@@ -255,64 +277,9 @@ private struct PlugCard: View {
             .frame(height: 110)
             if let since = plug.since {
                 Text("Gezählt seit \(PlugMath.sinceLabel(since)), nur solange WingDeck läuft")
-                    .font(.caption2).foregroundStyle(.secondary)
+                    .font(.caption2)
+                    .foregroundStyle(WidgetPalette.secondaryText)
             }
-        }
-    }
-}
-
-/// Eigene Sicherheitsabfrage statt Alert: Das Deck ist ein nicht aktivierendes Panel und wird
-/// auf dem iPad per Touch bedient.
-private struct ConfirmOverlay: View {
-    let confirmation: PlugsPageView.Confirmation
-    let onCancel: () -> Void
-    let onConfirm: () -> Void
-
-    private var name: String { confirmation.plug.title }
-    private var kind: PlugKind { confirmation.plug.kind }
-    private var isSevere: Bool { !confirmation.on && kind != .normal }
-
-    var body: some View {
-        ZStack {
-            Color.black.opacity(0.7)
-                .ignoresSafeArea()
-                .onTapGesture(perform: onCancel)
-            VStack(spacing: 18) {
-                Image(systemName: isSevere ? "exclamationmark.triangle.fill" : "power")
-                    .font(.system(size: 40, weight: .bold))
-                    .foregroundStyle(isSevere ? .red : (confirmation.on ? .green : .orange))
-                Text("„\(name)“ \(confirmation.on ? "einschalten" : "ausschalten")?")
-                    .font(.title2.bold())
-                    .multilineTextAlignment(.center)
-                Text(confirmation.on ? "Die Steckdose bekommt wieder Strom." : kind.offWarning)
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(isSevere ? .white : .secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !confirmation.on, !confirmation.plug.devices.isEmpty {
-                    Text("Betroffen: " + confirmation.plug.devices.joined(separator: ", "))
-                        .font(.callout.bold())
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                HStack(spacing: 12) {
-                    Button(action: onCancel) {
-                        Text("Abbrechen").frame(maxWidth: .infinity).padding(.vertical, 14)
-                            .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-                    }
-                    Button(action: onConfirm) {
-                        Text(confirmation.on ? "Einschalten" : "Ausschalten").bold()
-                            .frame(maxWidth: .infinity).padding(.vertical, 14)
-                            .background(confirmation.on ? Color.green : Color.red, in: RoundedRectangle(cornerRadius: 14))
-                            .foregroundStyle(confirmation.on ? .black : .white)
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-            .padding(26)
-            .frame(maxWidth: 440)
-            .background(Color(white: 0.12), in: RoundedRectangle(cornerRadius: 24))
-            .overlay(RoundedRectangle(cornerRadius: 24).stroke(isSevere ? Color.red.opacity(0.6) : Color.white.opacity(0.1)))
-            .padding(24)
         }
     }
 }

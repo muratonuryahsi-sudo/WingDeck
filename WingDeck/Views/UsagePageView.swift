@@ -2,39 +2,46 @@
 //  UsagePageView.swift
 //  WingDeck
 //
-//  AI-Seite: verbleibende Limits und Reset-Countdown je Tool.
+//  KI-Detailansicht: alle verbleibenden Limits und Reset-Countdowns je Tool.
 //
 
+import Foundation
 import SwiftUI
 
 struct UsagePageView: View {
     @Environment(UsageStore.self) private var store
     let orientation: Orientation
-    /// Nur die sichtbare Seite lädt; der Pager hält alle Seiten gleichzeitig bereit.
+    /// Lädt beim Öffnen des Detailblatts.
     var isActive = true
 
     var body: some View {
-        // Countdown jede Minute neu zeichnen, auch ohne neue Daten.
+        // Countdown alle 30 Sekunden neu zeichnen, auch ohne neue Daten.
         TimelineView(.periodic(from: .now, by: 30)) { context in
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
-                        Text("Verbleibend").font(.headline).foregroundStyle(.secondary)
+                        Text("Verbleibende Kontingente")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(WidgetPalette.secondaryText)
                         Spacer()
-                        if store.isRefreshing { ProgressView().controlSize(.small) }
-                        Button {
+                        CapsuleButton(
+                            title: "Aktualisieren",
+                            symbol: "arrow.clockwise",
+                            isLoading: store.isRefreshing
+                        ) {
                             Task { await store.refresh(force: true) }
-                        } label: {
-                            Label("Aktualisieren", systemImage: "arrow.clockwise")
                         }
-                        .controlSize(.large)
                     }
 
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16),
-                                             count: orientation == .portrait ? 1 : 2),
-                              spacing: 16) {
+                    LazyVGrid(
+                        columns: Array(
+                            repeating: GridItem(.flexible(), spacing: 16),
+                            count: orientation == .portrait ? 1 : 2
+                        ),
+                        spacing: 16
+                    ) {
                         ForEach(store.sources) { source in
-                            SourceCard(source: source, now: context.date)
+                            SourceDetailCard(source: source, now: context.date)
                         }
                     }
                 }
@@ -46,7 +53,7 @@ struct UsagePageView: View {
     }
 }
 
-private struct SourceCard: View {
+private struct SourceDetailCard: View {
     let source: UsageStore.Source
     let now: Date
 
@@ -55,14 +62,22 @@ private struct SourceCard: View {
             ForEach(source.usages) { usage in
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(alignment: .firstTextBaseline) {
-                        Text(usage.name).font(.title3.bold())
-                        Spacer()
+                        Text(usage.name)
+                            .font(.system(size: 18, weight: .semibold))
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
                         if let detail = usage.detail {
-                            Text(detail).font(.callout).foregroundStyle(.secondary)
+                            Text(detail)
+                                .font(.callout)
+                                .foregroundStyle(WidgetPalette.secondaryText)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
                         }
                     }
                     if usage.meters.isEmpty {
-                        Text("Keine Limits gemeldet").font(.callout).foregroundStyle(.secondary)
+                        Text("Keine Limits gemeldet")
+                            .font(.callout)
+                            .foregroundStyle(WidgetPalette.secondaryText)
                     }
                     ForEach(usage.meters, id: \.title) { meter in
                         MeterRow(meter: meter, now: now)
@@ -70,31 +85,36 @@ private struct SourceCard: View {
                     if let updated = usage.updatedAt {
                         Text("Stand: \(UsageMeter.countdown(to: now, from: updated)) alt")
                             .font(.caption)
-                            .foregroundStyle(now.timeIntervalSince(updated) > 3600 ? .orange : .secondary)
+                            .foregroundStyle(now.timeIntervalSince(updated) > 3600 ? WidgetPalette.orange : WidgetPalette.secondaryText)
                     }
                 }
             }
             if source.usages.isEmpty && source.error == nil {
-                Text(source.id).font(.title3.bold())
+                Text(source.id).font(.system(size: 18, weight: .semibold))
                 ProgressView().controlSize(.small)
             }
             if let error = source.error {
-                if source.usages.isEmpty { Text(source.id).font(.title3.bold()) }
+                if source.usages.isEmpty {
+                    Text(source.id).font(.system(size: 18, weight: .semibold))
+                }
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(WidgetPalette.orange)
                     .textSelection(.enabled)
-                // Angezeigte Werte stammen dann aus einem früheren Abruf.
                 if !source.usages.isEmpty, let fetched = source.fetchedAt {
                     Text("Werte vom letzten erfolgreichen Abruf vor \(UsageMeter.countdown(to: now, from: fetched))")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(WidgetPalette.orange)
                 }
             }
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
+        )
     }
 }
 
@@ -107,32 +127,37 @@ private struct MeterRow: View {
         let remaining = 1 - used
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(meter.title).font(.callout.weight(.semibold))
+                Text(meter.title)
+                    .font(.callout.weight(.semibold))
+                    .lineLimit(1)
                 Spacer()
                 Text("\(Int((remaining * 100).rounded())) %")
-                    .font(.title3.monospacedDigit().bold())
+                    .font(.system(size: 18, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
                     .foregroundStyle(color(for: remaining))
             }
             GeometryReader { proxy in
                 ZStack(alignment: .leading) {
                     Capsule().fill(Color.white.opacity(0.1))
-                    Capsule().fill(color(for: remaining)).frame(width: proxy.size.width * remaining)
+                    Capsule()
+                        .fill(color(for: remaining))
+                        .frame(width: proxy.size.width * CGFloat(remaining))
                 }
             }
-            .frame(height: 10)
+            .frame(height: 8)
             if let reset = meter.resetsAt {
                 Text(reset <= now ? "Zurückgesetzt" : "Reset in \(UsageMeter.countdown(to: reset, from: now))")
                     .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WidgetPalette.secondaryText)
             }
         }
     }
 
     private func color(for remaining: Double) -> Color {
         switch remaining {
-        case ..<0.15: .red
-        case ..<0.4: .orange
-        default: .green
+        case ..<0.15: WidgetPalette.red
+        case ..<0.4: WidgetPalette.orange
+        default: WidgetPalette.green
         }
     }
 }

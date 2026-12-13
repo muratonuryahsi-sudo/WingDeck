@@ -31,6 +31,8 @@ final class PullRequestStore {
     @ObservationIgnored private var demoReferenceDate: Date?
     /// Stand, zu dem zuletzt erfolgreich voll geladen wurde.
     @ObservationIgnored private var signature: PullRequestSignature?
+    /// Zeitpunkt der letzten erfolgreichen Vollabfrage; `nil` nach einem Fehler.
+    @ObservationIgnored private var lastFullRefreshAt: Date?
 
     /// GraphQL-Abfrage für alle offenen PRs des angemeldeten Kontos.
     nonisolated static let graphQLQuery = """
@@ -99,18 +101,23 @@ final class PullRequestStore {
     private func refreshIfChanged() async {
         guard !isDemoMode else { return }
         // Scheitert die Vorabprüfung, lädt die Vollabfrage und meldet den Fehler.
-        guard let current = try? await fetchSignature() else {
+        let current = try? await fetchSignature()
+        guard !Task.isCancelled else { return }
+        guard let current else {
             await refresh()
             return
         }
-        guard !Task.isCancelled,
-              PullRequestPrecheck.needsFullRefresh(
-                  previous: signature,
-                  current: current,
-                  lastFullRefreshAt: lastUpdatedAt,
-                  hasPendingChecks: prs.contains(where: \.hasPendingChecks),
-                  now: Date()
-              ) else { return }
+        guard PullRequestPrecheck.needsFullRefresh(
+            previous: signature,
+            current: current,
+            lastFullRefreshAt: lastFullRefreshAt,
+            hasPendingChecks: prs.contains(where: \.hasPendingChecks),
+            now: Date()
+        ) else {
+            // Unverändert: Die Anzeige ist aktuell.
+            lastUpdatedAt = Date()
+            return
+        }
         // Die Signatur gilt erst nach erfolgreicher Vollabfrage als bekannt.
         if await refresh() {
             signature = current
@@ -147,11 +154,13 @@ final class PullRequestStore {
                 prs = parsed.prs
             }
             lastUpdatedAt = Date()
+            lastFullRefreshAt = lastUpdatedAt
             errorMessage = nil
             return true
         } catch {
             guard !Task.isCancelled else { return false }
             errorMessage = Self.friendlyErrorMessage(for: error)
+            lastFullRefreshAt = nil
             return false
         }
     }

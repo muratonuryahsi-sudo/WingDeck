@@ -76,3 +76,56 @@ nonisolated enum UptimeFormat {
         return "\(minutes)m"
     }
 }
+
+/// Fester Ringpuffer für Verlaufswerte (z. B. die letzten 60 Download-Messungen).
+nonisolated struct SampleRingBuffer: Equatable, Sendable {
+    let capacity: Int
+    private(set) var values: [Double] = []
+
+    init(capacity: Int = 60) {
+        self.capacity = max(1, capacity)
+    }
+
+    var count: Int { values.count }
+    var isEmpty: Bool { values.isEmpty }
+
+    mutating func append(_ value: Double) {
+        let sanitized = max(0, value)
+        values.append(sanitized)
+        if values.count > capacity {
+            values.removeFirst(values.count - capacity)
+        }
+    }
+
+    mutating func replaceAll(with samples: [Double]) {
+        values = samples.suffix(capacity).map { max(0, $0) }
+    }
+}
+
+/// Formatiert Datenraten in Zahl + Einheit auf Deutsch (z. B. „1,1“ + „MB/s“).
+nonisolated enum RateFormat {
+    private static let german = Locale(identifier: "de_DE")
+
+    static func parts(_ bytesPerSecond: Double) -> (value: String, unit: String) {
+        let clamped = max(0, bytesPerSecond)
+        if clamped >= 1_000_000_000 {
+            let gb = clamped / 1_000_000_000
+            return (gb.formatted(.number.locale(german).precision(.fractionLength(1))), "GB/s")
+        }
+        if clamped >= 1_000_000 {
+            let mb = clamped / 1_000_000
+            let digits = mb >= 100 ? 0 : 1
+            return (mb.formatted(.number.locale(german).precision(.fractionLength(digits))), "MB/s")
+        }
+        if clamped >= 1_000 {
+            let kb = clamped / 1_000
+            return (kb.formatted(.number.locale(german).precision(.fractionLength(0))), "KB/s")
+        }
+        return (clamped.formatted(.number.locale(german).precision(.fractionLength(0))), "B/s")
+    }
+
+    static func compact(_ bytesPerSecond: Double) -> String {
+        let p = parts(bytesPerSecond)
+        return "\(p.value) \(p.unit)"
+    }
+}

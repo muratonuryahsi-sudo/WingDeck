@@ -104,4 +104,21 @@ struct RobotPlanTests {
         #expect(RobotText.option("max_plus") == "Max+")
         #expect(RobotText.option("deep") == "Gründlich")
     }
+
+    @MainActor
+    @Test func storeTeiltPlanZwischenWidgetUndDetail() {
+        let store = RobotStore()
+        store.toggleRoom(16)
+        store.toggleRoom(17)
+        #expect(store.plan.rooms == [16, 17])
+        store.toggleRoom(16)
+        #expect(store.plan.rooms == [17])
+
+        let summary = RobotCleanPlan.describe(store.plan, rooms: [
+            RobotRoom(id: 16, name: "Flur"),
+            RobotRoom(id: 17, name: "Küche"),
+        ])
+        #expect(summary.contains("Küche"))
+        #expect(!summary.contains("Flur"))
+    }
 }

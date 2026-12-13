@@ -10,8 +10,11 @@ import Observation
 @Observable
 final class SystemStatsProvider {
     private(set) var snapshot: SystemSnapshot?
+    /// Letzte 60 Download-Raten (Bytes/s) für das Netzwerk-Linienchart.
+    private(set) var downloadHistory: [Double] = []
 
     @ObservationIgnored private let sampler = SystemSampler()
+    @ObservationIgnored private var downloadBuffer = SampleRingBuffer(capacity: 60)
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var mountObservers: [NSObjectProtocol] = []
 
@@ -31,6 +34,10 @@ final class SystemStatsProvider {
                 let snapshot = await sampler.sample()
                 guard let self else { return }
                 self.snapshot = snapshot
+                if let down = snapshot.networkDown {
+                    self.downloadBuffer.append(down)
+                    self.downloadHistory = self.downloadBuffer.values
+                }
                 try? await Task.sleep(for: interval)
             }
         }

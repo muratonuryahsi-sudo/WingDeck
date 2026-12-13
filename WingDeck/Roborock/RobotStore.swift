@@ -14,6 +14,9 @@ final class RobotStore {
     private(set) var error: String?
     /// Befehl, der gerade läuft.
     private(set) var pending: RobotCommand?
+    /// Gemeinsamer Reinigungsplan für Raum-Chips im Widget und das Detailblatt.
+    var plan = RobotCleanPlan()
+    private(set) var hasInitializedPlan = false
 
     nonisolated static var supportDirectory: URL {
         FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/WingDeck")
@@ -57,7 +60,27 @@ final class RobotStore {
     func reload() {
         guard let data = try? Data(contentsOf: Self.liveFile),
               let fresh = try? RobotSnapshot.decode(data) else { return }
+        applySnapshot(fresh)
+    }
+
+    func applySnapshot(_ fresh: RobotSnapshot) {
         if fresh != snapshot { snapshot = fresh }
+        if !hasInitializedPlan, fresh.options != nil {
+            plan = RobotCleanPlan.from(fresh.status, options: fresh.options)
+            hasInitializedPlan = true
+        }
+    }
+
+    func toggleRoom(_ roomID: Int) {
+        if plan.rooms.contains(roomID) {
+            plan.rooms.remove(roomID)
+        } else {
+            plan.rooms.insert(roomID)
+        }
+    }
+
+    func describePlan() -> String {
+        RobotCleanPlan.describe(plan, rooms: snapshot?.rooms ?? [])
     }
 
     private func ensureDaemon() {

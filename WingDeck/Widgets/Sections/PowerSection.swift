@@ -1,0 +1,200 @@
+//
+//  PowerSection.swift
+//  WingDeck
+//
+//  Strom-Abschnitt im Widget-Feed: aktuelle Leistung, 7-Tage-Verlauf und Geräteliste.
+//
+
+import CoreGraphics
+import Foundation
+import SwiftUI
+
+/// Strom-Abschnitt mit drei Widgets („Jetzt“, „Letzte 7 Tage“, „Geräte“).
+struct PowerSection: View {
+    var onOpenDetail: () -> Void
+
+    @Environment(PlugStore.self) private var store
+    @Environment(\.widgetGrid) private var grid
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 10)) { context in
+            VStack(alignment: .leading, spacing: 12) {
+                notices(now: context.date)
+                cards(now: context.date)
+            }
+        }
+    }
+
+    // MARK: - Hinweise
+
+    @ViewBuilder
+    private func notices(now: Date) -> some View {
+        if let snapshot = store.snapshot,
+           PlugMath.isStale(updatedAt: snapshot.updatedDate, now: now, interval: snapshot.interval) {
+            WidgetSectionNotice(
+                symbol: "clock.badge.exclamationmark",
+                color: WidgetPalette.orange,
+                text: "Messwerte veraltet (Stand \(snapshot.updatedDate.formatted(date: .omitted, time: .shortened))). Der Helfer startet neu."
+            )
+        }
+        if let error = store.error {
+            WidgetSectionNotice(
+                symbol: "exclamationmark.triangle.fill",
+                color: WidgetPalette.red,
+                text: error
+            )
+        }
+    }
+
+    // MARK: - Raster
+
+    @ViewBuilder
+    private func cards(now: Date) -> some View {
+        if grid.orientation == .landscape {
+            HStack(alignment: .top, spacing: grid.spacing) {
+                nowCard
+                weekCard(now: now)
+                devicesCard
+            }
+        } else {
+            VStack(alignment: .leading, spacing: grid.spacing) {
+                HStack(alignment: .top, spacing: grid.spacing) {
+                    nowCard
+                    devicesCard
+                }
+                weekCard(now: now)
+            }
+        }
+    }
+
+    // MARK: - Widgets
+
+    private var nowCard: some View {
+        WidgetCard(
+            size: .small,
+            style: store.snapshot != nil ? .tinted(WidgetPalette.green) : .plain,
+            onTap: onOpenDetail
+        ) {
+            if let snapshot = store.snapshot {
+                let watts = snapshot.plugs.reduce(0.0) { $0 + (($1.on == true ? $1.powerW : 0) ?? 0) }
+                let todayKwh = snapshot.plugs.reduce(0.0) { $0 + $1.todayKwh }
+                let todayCost = PlugMath.cost(kwh: todayKwh, price: store.pricePerKWh)
+                let monthlyCost = PlugMath.monthlyProjection(watts: watts, price: store.pricePerKWh)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    WidgetLabel(title: "Jetzt", symbol: "bolt.fill", color: .white)
+                    BigValue(
+                        value: "\(Int(watts.rounded()))",
+                        unit: "W",
+                        size: 48,
+                        unitColor: .white.opacity(0.75)
+                    )
+                    .padding(.top, 10)
+                    Spacer(minLength: 4)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Heute \(PlugMath.euro(todayCost))")
+                            .font(.system(size: 13, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                        Text("Monat ≈ \(PlugMath.wholeEuro(monthlyCost))")
+                            .font(.system(size: 13))
+                            .monospacedDigit()
+                            .foregroundStyle(.white.opacity(0.78))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.75)
+                    }
+                }
+            } else {
+                WidgetPlaceholder(title: "Jetzt", symbol: "bolt.fill", reason: missingReason)
+            }
+        }
+    }
+
+    private func weekCard(now: Date) -> some View {
+        WidgetCard(size: .medium, style: .plain, onTap: onOpenDetail) {
+            if let snapshot = store.snapshot {
+                let days = PlugMath.lastSevenDaysCosts(
+                    plugs: snapshot.plugs,
+                    price: store.pricePerKWh,
+                    now: now
+                )
+                let avg = PlugMath.averageDailyCost(days)
+
+                VStack(alignment: .leading, spacing: 8) {
+                    WidgetLabel(
+                        title: "Letzte 7 Tage",
+                        trailing: avg > 0 ? "Ø \(PlugMath.euro(avg))" : nil
+                    )
+                    WidgetBarChart(
+                        items: days.map {
+                            WidgetBarItem(
+                                id: $0.id,
+                                label: $0.weekday,
+                                value: $0.cost,
+                                isDimmed: $0.isToday
+                            )
+                        },
+                        color: WidgetPalette.green
+                    )
+                }
+            } else {
+                WidgetPlaceholder(title: "Letzte 7 Tage", reason: missingReason)
+            }
+        }
+    }
+
+    private var devicesCard: some View {
+        WidgetCard(size: .small, style: .plain, onTap: onOpenDetail) {
+            if let snapshot = store.snapshot, !snapshot.plugs.isEmpty {
+                let hasOverflow = snapshot.plugs.count > 4
+                let visiblePlugs = Array(snapshot.plugs.prefix(hasOverflow ? 3 : 4))
+                let overflowCount = snapshot.plugs.count - 3
+
+                VStack(alignment: .leading, spacing: 8) {
+                    WidgetLabel(title: "Geräte")
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(Array(visiblePlugs.enumerated()), id: \.element.id) { index, plug in
+                            let reading = deviceValue(for: plug)
+                            let isLastRow = !hasOverflow && index == visiblePlugs.count - 1
+                            WidgetListRow(
+                                title: plug.title,
+                                value: reading.text,
+                                valueColor: reading.color,
+                                showDivider: !isLastRow
+                            )
+                        }
+                        if hasOverflow {
+                            Text("+ \(overflowCount) weitere")
+                                .font(.system(size: 13))
+                                .foregroundStyle(WidgetPalette.secondaryText)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.8)
+                                .padding(.vertical, 6)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+            } else {
+                WidgetPlaceholder(title: "Geräte", reason: missingReason)
+            }
+        }
+    }
+
+    // MARK: - Hilfsfunktionen
+
+    private var missingReason: String {
+        !store.isConfigured ? "Helfer nicht eingerichtet" : (store.error ?? "Warte auf Messwerte …")
+    }
+
+    private func deviceValue(for plug: PlugReading) -> (text: String, color: Color) {
+        if !plug.online {
+            return ("Offline", WidgetPalette.orange)
+        }
+        if plug.on == false {
+            return ("Aus", WidgetPalette.secondaryText)
+        }
+        return ("\(Int((plug.powerW ?? 0).rounded())) W", WidgetPalette.secondaryText)
+    }
+}

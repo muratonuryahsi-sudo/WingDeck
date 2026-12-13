@@ -99,3 +99,33 @@ struct VolumeAvailableTests {
         #expect(VolumeStat.availableBytes(importantUsage: nil, plain: nil) == 0)
     }
 }
+
+struct SampleRingBufferTests {
+    @Test func behaeltHoechstensKapazitaetWerte() {
+        var buffer = SampleRingBuffer(capacity: 60)
+        for index in 1...75 {
+            buffer.append(Double(index))
+        }
+        #expect(buffer.count == 60)
+        #expect(buffer.values.first == 16)
+        #expect(buffer.values.last == 75)
+    }
+
+    @Test func klemmtNegativeWerteAufNull() {
+        var buffer = SampleRingBuffer(capacity: 5)
+        buffer.append(-12)
+        buffer.append(42)
+        #expect(buffer.values == [0, 42])
+    }
+
+    @Test func rateFormatTeiltZahlUndEinheit() {
+        let mb = RateFormat.parts(1_100_000)
+        #expect(mb.value == "1,1")
+        #expect(mb.unit == "MB/s")
+
+        let kb = RateFormat.parts(17_400)
+        #expect(kb.value == "17")
+        #expect(kb.unit == "KB/s")
+        #expect(RateFormat.compact(17_400) == "17 KB/s")
+    }
+}

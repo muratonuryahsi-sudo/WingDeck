@@ -13,8 +13,6 @@ struct RobotPageView: View {
 
     /// Starten nur nach Rückfrage: Der Roboter ist laut und fährt los.
     @State private var confirmStart = false
-    /// Zusammengestellte Reinigung; beim ersten Laden aus den Einstellungen des Roboters übernommen.
-    @State private var plan: RobotCleanPlan?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 10)) { context in
@@ -40,17 +38,14 @@ struct RobotPageView: View {
                 }
             }
         }
-        .onChange(of: store.snapshot?.options, initial: true) {
-            guard plan == nil, let snapshot = store.snapshot, snapshot.options != nil else { return }
-            plan = RobotCleanPlan.from(snapshot.status, options: snapshot.options)
-        }
         .overlay {
-            if confirmStart, let plan, let snapshot = store.snapshot {
-                StartConfirm(summary: Self.describe(plan, rooms: snapshot.rooms ?? [])) {
+            if confirmStart, store.snapshot != nil {
+                StartConfirm(summary: store.describePlan()) {
                     withAnimation(.easeOut(duration: 0.15)) { confirmStart = false }
                 } onConfirm: {
                     withAnimation(.easeOut(duration: 0.15)) { confirmStart = false }
-                    Task { await store.clean(plan) }
+                    let currentPlan = store.plan
+                    Task { await store.clean(currentPlan) }
                 }
                 .transition(.opacity)
             }
@@ -99,7 +94,7 @@ struct RobotPageView: View {
                 controlButton(.pause, tint: .orange) { Task { await store.send(.pause) } }
                 controlButton(.dock, tint: .blue) { Task { await store.send(.dock) } }
             }
-            .disabled(store.pending != nil || status == nil || plan == nil)
+            .disabled(store.pending != nil || status == nil)
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -128,8 +123,9 @@ struct RobotPageView: View {
 
     @ViewBuilder
     private func planCard(_ snapshot: RobotSnapshot) -> some View {
-        if let options = snapshot.options, plan != nil {
-            let binding = Binding { plan ?? RobotCleanPlan() } set: { plan = $0 }
+        if let options = snapshot.options {
+            @Bindable var store = store
+            let binding = $store.plan
             VStack(alignment: .leading, spacing: 16) {
                 HStack {
                     Text("Reinigung").font(.headline)
@@ -176,14 +172,8 @@ struct RobotPageView: View {
         }
     }
 
-    /// "Salon, Mutfağı · Saugen & Wischen · Ausgewogen · Wasser Mittel"
     static func describe(_ plan: RobotCleanPlan, rooms: [RobotRoom]) -> String {
-        let names = rooms.filter { plan.rooms.contains($0.id) }.map(\.name)
-        var parts = [names.isEmpty ? "Ganze Wohnung" : names.joined(separator: ", ") + (plan.repeats > 1 ? " (\(plan.repeats)×)" : ""),
-                     RobotText.option(plan.mode)]
-        if plan.vacuums { parts.append("Saugen \(RobotText.option(plan.fan))") }
-        if plan.mops { parts.append("Wasser \(RobotText.option(plan.water)), \(RobotText.option(plan.route))") }
-        return parts.joined(separator: " · ")
+        RobotCleanPlan.describe(plan, rooms: rooms)
     }
 
     // MARK: Verbrauchsteile

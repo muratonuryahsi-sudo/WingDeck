@@ -151,4 +151,61 @@ nonisolated enum PlugMath {
         guard parts.count == 2 else { return hour }
         return "\(dayLabel(String(parts[0]))), \(parts[1]) Uhr"
     }
+
+    /// Gerundeter Euro-Betrag ohne Nachkommastellen für kompakte Prognosen („41 €“).
+    static func wholeEuro(_ value: Double) -> String {
+        value.formatted(.currency(code: "EUR").locale(german).precision(.fractionLength(0)))
+    }
+
+    /// Ein Tag im 7-Tage-Stromdiagramm.
+    struct DailyCost: Identifiable, Equatable, Sendable {
+        let day: String
+        let weekday: String
+        let cost: Double
+        let isToday: Bool
+        var id: String { day }
+    }
+
+    /// Summiert die Tageswerte (`days`) aller Steckdosen der letzten 7 Kalendertage und rechnet sie in Euro um.
+    static func lastSevenDaysCosts(
+        plugs: [PlugReading],
+        price: Double,
+        now: Date = Date(),
+        calendar: Calendar = Self.germanCalendar
+    ) -> [DailyCost] {
+        var kwhByDay: [String: Double] = [:]
+        for plug in plugs {
+            for entry in plug.days {
+                kwhByDay[entry.day, default: 0] += max(0, entry.kwh)
+            }
+        }
+
+        let startOfToday = calendar.startOfDay(for: now)
+        let weekdays = ["So", "Mo", "Di", "Mi", "Do", "Fr", "Sa"]
+        return (-6...0).compactMap { offset in
+            guard let date = calendar.date(byAdding: .day, value: offset, to: startOfToday) else { return nil }
+            let components = calendar.dateComponents([.year, .month, .day, .weekday], from: date)
+            guard let year = components.year,
+                  let month = components.month,
+                  let day = components.day,
+                  let weekday = components.weekday else { return nil }
+            let key = String(format: "%04d-%02d-%02d", year, month, day)
+            let label = weekdays[(weekday - 1) % 7]
+            let kwh = kwhByDay[key] ?? 0
+            return DailyCost(day: key, weekday: label, cost: cost(kwh: kwh, price: price), isToday: offset == 0)
+        }
+    }
+
+    /// Durchschnitt der Tageskosten über die Tage mit Messwerten (oder 0, falls alle leer).
+    static func averageDailyCost(_ days: [DailyCost]) -> Double {
+        let nonZero = days.filter { $0.cost > 0 }
+        guard !nonZero.isEmpty else { return 0 }
+        return nonZero.reduce(0) { $0 + $1.cost } / Double(nonZero.count)
+    }
+
+    private static var germanCalendar: Calendar {
+        var cal = Calendar(identifier: .gregorian)
+        cal.locale = german
+        return cal
+    }
 }

@@ -14,6 +14,9 @@ import SwiftUI
 /// schwebende Kapsel-Leiste zum Springen und Nachverfolgen der Scrollposition.
 struct DeckView: View {
     @Environment(DisplayManager.self) private var displays
+    @Environment(PlugStore.self) private var plugs
+    @Environment(RobotStore.self) private var robot
+    @Environment(LightController.self) private var light
     @Environment(\.openSettings) private var openSettings
     let runner: ActionRunner
 
@@ -23,6 +26,10 @@ struct DeckView: View {
     @State private var isAtBottom = false
     @State private var suppressScrollSyncUntil = Date.distantPast
     @State private var didRestoreInitialSection = false
+    /// Geöffnetes Detailblatt (wird in Phase 3 mit DetailSheet verknüpft).
+    @State private var activeDetail: DeckSection?
+    /// Bestätigungsdialog für Roborock-Start (wird in Phase 3 als Overlay dargestellt).
+    @State private var confirmRobotStart = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -141,7 +148,7 @@ struct DeckView: View {
 
     private func sectionBlock(_ section: DeckSection, grid: WidgetGrid) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: section.heading, subtitle: placeholderSubtitle(for: section))
+            SectionHeader(title: section.heading, subtitle: subtitle(for: section))
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.frame(in: .named("deckFeed")).minY
                 } action: { minY in
@@ -149,26 +156,50 @@ struct DeckView: View {
                     updateActiveSectionFromScroll()
                 }
 
-            // Vorläufiger Platzhalter aus Phase 1; wird in Phase 2 je Abschnitt ersetzt.
-            WidgetCard(size: .medium) {
-                WidgetPlaceholder(
-                    title: section.title,
-                    symbol: section.symbol,
-                    reason: "Abschnitt wird in Phase 2 befüllt."
-                )
-            }
+            sectionContent(section)
         }
         .frame(width: grid.contentWidth, alignment: .leading)
     }
 
-    private func placeholderSubtitle(for section: DeckSection) -> String {
+    @ViewBuilder
+    private func sectionContent(_ section: DeckSection) -> some View {
         switch section {
-        case .system: "Mac"
-        case .power: "Steckdosen"
-        case .robot: "Saugroboter"
-        case .light: "Govee"
-        case .usage: "verbleibend"
-        case .actions: "wie Kurzbefehle"
+        case .system:
+            SystemSection { activeDetail = .system }
+        case .power:
+            PowerSection { activeDetail = .power }
+        case .robot:
+            RobotSection(
+                onOpenDetail: { activeDetail = .robot },
+                onRequestStart: { confirmRobotStart = true }
+            )
+        case .light:
+            LightSection { activeDetail = .light }
+        case .usage:
+            UsageSection { activeDetail = .usage }
+        case .actions:
+            ActionsSection(runner: runner)
+        }
+    }
+
+    private func subtitle(for section: DeckSection) -> String {
+        switch section {
+        case .system:
+            "Mac"
+        case .power:
+            if let count = plugs.snapshot?.plugs.count, count > 0 {
+                "\(count) \(count == 1 ? "Steckdose" : "Steckdosen")"
+            } else {
+                "Steckdosen"
+            }
+        case .robot:
+            robot.snapshot?.name ?? "Saugroboter"
+        case .light:
+            light.device?.name ?? "Govee"
+        case .usage:
+            "verbleibend"
+        case .actions:
+            "wie Kurzbefehle"
         }
     }
 

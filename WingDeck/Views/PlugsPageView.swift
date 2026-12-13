@@ -12,15 +12,8 @@ import SwiftUI
 
 struct PlugsPageView: View {
     @Environment(PlugStore.self) private var store
+    @Environment(ModalPresenter.self) private var modals
     let orientation: Orientation
-
-    /// Offene Sicherheitsabfrage: welche Steckdose in welchen Zustand.
-    @State private var confirmation: Confirmation?
-
-    struct Confirmation: Equatable {
-        let plug: PlugReading
-        let on: Bool
-    }
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 5)) { context in
@@ -41,7 +34,7 @@ struct PlugsPageView: View {
                                     isPending: store.pending.contains(plug.id)
                                 ) { on in
                                     withAnimation(.easeOut(duration: 0.16)) {
-                                        confirmation = Confirmation(plug: plug, on: on)
+                                        modals.plugConfirmation = .init(plug: plug, on: on)
                                     }
                                 }
                             }
@@ -50,33 +43,6 @@ struct PlugsPageView: View {
                         waiting
                     }
                 }
-            }
-        }
-        .overlay {
-            if let confirmation {
-                let kind = confirmation.plug.kind
-                let isSevere = !confirmation.on && kind != .normal
-                let affected = !confirmation.on && !confirmation.plug.devices.isEmpty
-                    ? "Betroffen: " + confirmation.plug.devices.joined(separator: ", ")
-                    : nil
-                AlertConfirmOverlay(
-                    title: "„\(confirmation.plug.title)“ \(confirmation.on ? "einschalten" : "ausschalten")?",
-                    message: confirmation.on ? "Die Steckdose bekommt wieder Strom." : kind.offWarning,
-                    detail: affected,
-                    symbol: isSevere ? "exclamationmark.triangle.fill" : "power",
-                    symbolColor: isSevere ? WidgetPalette.red : (confirmation.on ? WidgetPalette.green : WidgetPalette.orange),
-                    confirmTitle: confirmation.on ? "Einschalten" : "Ausschalten",
-                    confirmStyle: confirmation.on ? .accent(WidgetPalette.green) : .destructive,
-                    onCancel: {
-                        withAnimation(.easeOut(duration: 0.16)) { self.confirmation = nil }
-                    },
-                    onConfirm: {
-                        let request = confirmation
-                        withAnimation(.easeOut(duration: 0.16)) { self.confirmation = nil }
-                        Task { await store.setPower(request.plug, on: request.on) }
-                    }
-                )
-                .transition(.opacity)
             }
         }
     }
@@ -112,7 +78,8 @@ struct PlugsPageView: View {
 
     @ViewBuilder
     private func notices(_ snapshot: PlugSnapshot, now: Date) -> some View {
-        if PlugMath.isStale(updatedAt: snapshot.updatedDate, now: now, interval: snapshot.interval) {
+        if !store.isDemoMode,
+           PlugMath.isStale(updatedAt: snapshot.updatedDate, now: now, interval: snapshot.interval) {
             WidgetSectionNotice(
                 symbol: "clock.badge.exclamationmark",
                 color: WidgetPalette.orange,
@@ -158,6 +125,8 @@ private struct SummaryTile: View {
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(WidgetPalette.secondaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
             Text(value)
                 .font(.system(size: 24, weight: .semibold, design: .rounded))
                 .foregroundStyle(accent)
@@ -247,12 +216,12 @@ private struct PlugDetailCard: View {
                 .font(.system(size: 34, weight: .semibold, design: .rounded))
                 .monospacedDigit()
             if let volts = plug.voltageV {
-                Text(volts.formatted(.number.precision(.fractionLength(0))) + " V")
+                Text(volts.formatted(.number.locale(Locale(identifier: "de_DE")).precision(.fractionLength(0))) + " V")
                     .foregroundStyle(WidgetPalette.secondaryText)
                     .monospacedDigit()
             }
             if let amps = plug.currentA {
-                Text(amps.formatted(.number.precision(.fractionLength(2))) + " A")
+                Text(amps.formatted(.number.locale(Locale(identifier: "de_DE")).precision(.fractionLength(2))) + " A")
                     .foregroundStyle(WidgetPalette.secondaryText)
                     .monospacedDigit()
             }

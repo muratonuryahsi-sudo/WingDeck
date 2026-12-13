@@ -99,9 +99,10 @@ private struct ConnectionSettings: View {
     @Environment(AccessibilityPermission.self) private var accessibility
     @Environment(PlugStore.self) private var plugs
     @Environment(RobotStore.self) private var robot
-    @State private var hasGoveeKey = GoveeKeychain.readKey() != nil
+    @State private var hasGoveeKey = false
 
     private var bridgeInstalled: Bool {
+        if light.isDemoMode { return true }
         let settings = FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude/settings.json")
         let text = (try? String(contentsOf: settings, encoding: .utf8)) ?? ""
         return text.contains("claude-statusline-bridge")
@@ -158,7 +159,9 @@ private struct ConnectionSettings: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { hasGoveeKey = GoveeKeychain.readKey() != nil }
+        .onAppear {
+            hasGoveeKey = light.isDemoMode ? true : (GoveeKeychain.readKey() != nil)
+        }
     }
 
     private func status(_ title: String, ok: Bool) -> some View {

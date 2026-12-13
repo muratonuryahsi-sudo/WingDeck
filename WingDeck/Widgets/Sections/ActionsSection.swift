@@ -80,8 +80,10 @@ struct ActionsSection: View {
             title: "deck.json bearbeiten",
             symbol: "square.and.pencil",
             background: Color.white.opacity(0.10),
-            foreground: Color.white.opacity(0.82)
+            foreground: Color.white.opacity(0.82),
+            isDisabled: store.isDemoMode
         ) {
+            guard !store.isDemoMode else { return }
             NSWorkspace.shared.open(store.fileURL)
         }
 

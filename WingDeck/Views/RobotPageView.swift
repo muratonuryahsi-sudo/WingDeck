@@ -10,10 +10,8 @@ import SwiftUI
 
 struct RobotPageView: View {
     @Environment(RobotStore.self) private var store
+    @Environment(ModalPresenter.self) private var modals
     let orientation: Orientation
-
-    /// Starten nur nach Rückfrage: Der Roboter ist laut und fährt los.
-    @State private var confirmStart = false
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 10)) { context in
@@ -37,27 +35,6 @@ struct RobotPageView: View {
                         waiting
                     }
                 }
-            }
-        }
-        .overlay {
-            if confirmStart, store.snapshot != nil {
-                AlertConfirmOverlay(
-                    title: "Reinigung starten?",
-                    message: store.describePlan(),
-                    symbol: "robotic.vacuum.fill",
-                    symbolColor: WidgetPalette.green,
-                    confirmTitle: "Starten",
-                    confirmStyle: .accent(WidgetPalette.green),
-                    onCancel: {
-                        withAnimation(.easeOut(duration: 0.16)) { confirmStart = false }
-                    },
-                    onConfirm: {
-                        withAnimation(.easeOut(duration: 0.16)) { confirmStart = false }
-                        let currentPlan = store.plan
-                        Task { await store.clean(currentPlan) }
-                    }
-                )
-                .transition(.opacity)
             }
         }
     }
@@ -111,7 +88,7 @@ struct RobotPageView: View {
                     isLoading: store.pending == .start,
                     isDisabled: store.pending != nil || status == nil
                 ) {
-                    withAnimation(.easeOut(duration: 0.16)) { confirmStart = true }
+                    withAnimation(.easeOut(duration: 0.16)) { modals.robotStartConfirmation = true }
                 }
                 CapsuleButton(
                     title: RobotCommand.pause.title,
@@ -328,7 +305,8 @@ struct RobotPageView: View {
         }
         if let error = snapshot.error {
             WidgetSectionNotice(symbol: "wifi.exclamationmark", color: WidgetPalette.orange, text: "Keine Verbindung zum Roboter (\(error)). Neuer Versuch läuft.")
-        } else if RobotText.isStale(updatedAt: snapshot.updatedDate, now: now, interval: snapshot.interval) {
+        } else if !store.isDemoMode,
+                  RobotText.isStale(updatedAt: snapshot.updatedDate, now: now, interval: snapshot.interval) {
             WidgetSectionNotice(
                 symbol: "clock.badge.exclamationmark",
                 color: WidgetPalette.orange,

@@ -23,14 +23,14 @@ struct DeckView: View {
 
     private let navigation = DeckNavigation.shared
 
+    @State private var modals = ModalPresenter()
+    @State private var newPresetName = ""
     @State private var sectionOffsets: [DeckSection: CGFloat] = [:]
     @State private var isAtBottom = false
     @State private var suppressScrollSyncUntil = Date.distantPast
     @State private var didRestoreInitialSection = false
-    /// Geöffnetes Detailblatt (wird in Phase 3 mit DetailSheet verknüpft).
+    /// Geöffnetes Detailblatt.
     @State private var activeDetail: DeckSection?
-    /// Bestätigungsdialog für Roborock-Start (wird in Phase 3 als Overlay dargestellt).
-    @State private var confirmRobotStart = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -42,7 +42,8 @@ struct DeckView: View {
 
                 ScrollViewReader { scrollProxy in
                     ScrollView(.vertical, showsIndicators: false) {
-                        LazyVStack(alignment: .leading, spacing: 28) {
+                        // Feste sechs Abschnitte: VStack vermisst alle Köpfe sofort für präzises scrollTo.
+                        VStack(alignment: .leading, spacing: 28) {
                             ForEach(DeckSection.allCases) { section in
                                 sectionBlock(section, grid: grid)
                                     .id(section)
@@ -54,14 +55,20 @@ struct DeckView: View {
                     .safeAreaPadding(.top, 76)
                     .safeAreaPadding(.bottom, 40)
                     .onScrollGeometryChange(for: Bool.self) { geo in
-                        let maxOffset = geo.contentSize.height - geo.containerSize.height
-                        return maxOffset > 20 && (geo.contentOffset.y + geo.contentInsets.top) >= maxOffset - 24
+                        let scrollable = geo.contentSize.height > geo.visibleRect.height + 20
+                        return scrollable && geo.visibleRect.maxY >= geo.contentSize.height - 20
                     } action: { _, bottom in
                         isAtBottom = bottom
                         updateActiveSectionFromScroll()
                     }
                     .onChange(of: navigation.scrollRequest) { _, request in
                         guard let request else { return }
+                        if activeDetail != nil || modals.hasActiveModal {
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                modals.dismissAll()
+                                activeDetail = nil
+                            }
+                        }
                         suppressScrollSyncUntil = Date().addingTimeInterval(0.45)
                         withAnimation(.easeInOut(duration: 0.35)) {
                             scrollProxy.scrollTo(request.section, anchor: .top)
@@ -88,28 +95,11 @@ struct DeckView: View {
                         .zIndex(10)
                 }
 
-                if confirmRobotStart {
-                    AlertConfirmOverlay(
-                        title: "Reinigung starten?",
-                        message: robot.describePlan(),
-                        symbol: "robotic.vacuum.fill",
-                        symbolColor: WidgetPalette.green,
-                        confirmTitle: "Starten",
-                        confirmStyle: .accent(WidgetPalette.green),
-                        onCancel: {
-                            withAnimation(.easeOut(duration: 0.16)) { confirmRobotStart = false }
-                        },
-                        onConfirm: {
-                            withAnimation(.easeOut(duration: 0.16)) { confirmRobotStart = false }
-                            let plan = robot.plan
-                            Task { await robot.clean(plan) }
-                        }
-                    )
-                    .transition(.opacity)
+                modalOverlays
                     .zIndex(20)
-                }
             }
             .environment(\.widgetGrid, grid)
+            .environment(modals)
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .foregroundStyle(.white)
@@ -118,20 +108,29 @@ struct DeckView: View {
     // MARK: - Schwebende Kapsel-Leiste
 
     private var floatingBar: some View {
-        HStack(spacing: 10) {
+        ViewThatFits(in: .horizontal) {
+            floatingBarRow(fontSize: 14, horizontalPadding: 14, buttonSize: 38, scrollable: false)
+            floatingBarRow(fontSize: 13, horizontalPadding: 9, buttonSize: 34, scrollable: false)
+            floatingBarRow(fontSize: 13, horizontalPadding: 9, buttonSize: 34, scrollable: true)
+        }
+    }
+
+    private func floatingBarRow(fontSize: CGFloat, horizontalPadding: CGFloat, buttonSize: CGFloat, scrollable: Bool) -> some View {
+        HStack(spacing: 8) {
             Spacer(minLength: 0)
 
-            HStack(spacing: 2) {
+            let pillContent = HStack(spacing: 2) {
                 ForEach(DeckSection.allCases) { section in
                     let isSelected = navigation.activeSection == section
                     Button {
                         navigation.select(section)
                     } label: {
                         Text(section.title)
-                            .font(.system(size: 14, weight: isSelected ? .semibold : .medium))
+                            .font(.system(size: fontSize, weight: isSelected ? .semibold : .medium))
                             .foregroundStyle(isSelected ? .black : Color.white.opacity(0.8))
                             .lineLimit(1)
-                            .padding(.horizontal, 14)
+                            .fixedSize()
+                            .padding(.horizontal, horizontalPadding)
                             .padding(.vertical, 7)
                             .background {
                                 if isSelected {
@@ -145,8 +144,19 @@ struct DeckView: View {
                 }
             }
             .padding(5)
+
+            Group {
+                if scrollable {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        pillContent
+                    }
+                } else {
+                    pillContent
+                }
+            }
             .background(.ultraThinMaterial, in: Capsule())
             .background(Color(red: 40 / 255, green: 40 / 255, blue: 48 / 255).opacity(0.35), in: Capsule())
+            .clipShape(Capsule())
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
             .animation(.easeOut(duration: 0.2), value: navigation.activeSection)
@@ -159,7 +169,7 @@ struct DeckView: View {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Color.white.opacity(0.82))
-                    .frame(width: 38, height: 38)
+                    .frame(width: buttonSize, height: buttonSize)
                     .background(.ultraThinMaterial, in: Circle())
                     .background(Color(red: 40 / 255, green: 40 / 255, blue: 48 / 255).opacity(0.35), in: Circle())
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
@@ -169,6 +179,74 @@ struct DeckView: View {
             .accessibilityLabel("Einstellungen")
 
             Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: - Modale Overlays (über dem gesamten Fenster)
+
+    @ViewBuilder
+    private var modalOverlays: some View {
+        if let confirmation = modals.plugConfirmation {
+            let kind = confirmation.plug.kind
+            let isSevere = !confirmation.on && kind != .normal
+            let affected = !confirmation.on && !confirmation.plug.devices.isEmpty
+                ? "Betroffen: " + confirmation.plug.devices.joined(separator: ", ")
+                : nil
+            AlertConfirmOverlay(
+                title: "„\(confirmation.plug.title)“ \(confirmation.on ? "einschalten" : "ausschalten")?",
+                message: confirmation.on ? "Die Steckdose bekommt wieder Strom." : kind.offWarning,
+                detail: affected,
+                symbol: isSevere ? "exclamationmark.triangle.fill" : "power",
+                symbolColor: isSevere ? WidgetPalette.red : (confirmation.on ? WidgetPalette.green : WidgetPalette.orange),
+                confirmTitle: confirmation.on ? "Einschalten" : "Ausschalten",
+                confirmStyle: confirmation.on ? .accent(WidgetPalette.green) : .destructive,
+                onCancel: {
+                    withAnimation(.easeOut(duration: 0.16)) { modals.plugConfirmation = nil }
+                },
+                onConfirm: {
+                    let request = confirmation
+                    withAnimation(.easeOut(duration: 0.16)) { modals.plugConfirmation = nil }
+                    Task { await plugs.setPower(request.plug, on: request.on) }
+                }
+            )
+            .transition(.opacity)
+        }
+
+        if modals.robotStartConfirmation {
+            AlertConfirmOverlay(
+                title: "Reinigung starten?",
+                message: robot.describePlan(),
+                symbol: "robotic.vacuum.fill",
+                symbolColor: WidgetPalette.green,
+                confirmTitle: "Starten",
+                confirmStyle: .accent(WidgetPalette.green),
+                onCancel: {
+                    withAnimation(.easeOut(duration: 0.16)) { modals.robotStartConfirmation = false }
+                },
+                onConfirm: {
+                    withAnimation(.easeOut(duration: 0.16)) { modals.robotStartConfirmation = false }
+                    let plan = robot.plan
+                    Task { await robot.clean(plan) }
+                }
+            )
+            .transition(.opacity)
+        }
+
+        if modals.saveLightPreset {
+            SavePresetOverlay(
+                name: $newPresetName,
+                summary: "Speichert \(Int(light.kelvin.rounded())) K und \(Int(light.brightness.rounded())) %.",
+                onCancel: {
+                    withAnimation(.easeOut(duration: 0.16)) { modals.saveLightPreset = false }
+                },
+                onSave: {
+                    light.savePreset(named: newPresetName)
+                    newPresetName = ""
+                    withAnimation(.easeOut(duration: 0.16)) { modals.saveLightPreset = false }
+                }
+            )
+            .transition(.opacity)
+            .onAppear { newPresetName = "" }
         }
     }
 
@@ -200,7 +278,7 @@ struct DeckView: View {
             RobotSection(
                 onOpenDetail: { openDetail(.robot) },
                 onRequestStart: {
-                    withAnimation(.easeOut(duration: 0.16)) { confirmRobotStart = true }
+                    withAnimation(.easeOut(duration: 0.16)) { modals.robotStartConfirmation = true }
                 }
             )
         case .light:
@@ -231,6 +309,7 @@ struct DeckView: View {
             subtitle: subtitle(for: section),
             symbol: section.symbol,
             accent: accentColor(for: section),
+            isBlockedByModal: modals.hasActiveModal,
             onClose: closeDetail
         ) {
             switch section {

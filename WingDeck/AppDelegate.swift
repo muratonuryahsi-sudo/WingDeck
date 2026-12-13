@@ -29,8 +29,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let hotKeys = GlobalHotKeys()
 
     override init() {
-        // Vor dem DisplayManager, der seine Einstellungen schon im init liest.
-        LegacyMigration.run()
+        // Im Demomodus keine Alt-Dateien oder Einstellungen migrieren.
+        if !DemoMode.isEnabled() {
+            LegacyMigration.run()
+        }
         displayManager = DisplayManager()
         super.init()
     }
@@ -67,6 +69,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         registerHotKeys()
 
         if DemoMode.isEnabled() {
+            actionRunner.isDemoMode = true
             DemoData.apply(
                 systemStats: systemStats,
                 plugs: plugs,

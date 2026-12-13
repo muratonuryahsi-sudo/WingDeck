@@ -102,7 +102,7 @@ final class DeckNavigation {
 
     private(set) var activeSection: DeckSection {
         didSet {
-            if activeSection != oldValue {
+            if persistsSelection, activeSection != oldValue {
                 defaults.set(activeSection.rawValue, forKey: DeckSection.storageKey)
             }
         }
@@ -112,11 +112,17 @@ final class DeckNavigation {
     private(set) var scrollRequest: ScrollRequest?
 
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let persistsSelection: Bool
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, persistsSelection: Bool = !DemoMode.isEnabled()) {
         self.defaults = defaults
-        let stored = defaults.string(forKey: DeckSection.storageKey)
-        self.activeSection = stored.flatMap(DeckSection.init(storedValue:)) ?? .system
+        self.persistsSelection = persistsSelection
+        if persistsSelection {
+            let stored = defaults.string(forKey: DeckSection.storageKey)
+            self.activeSection = stored.flatMap(DeckSection.init(storedValue:)) ?? .system
+        } else {
+            self.activeSection = .system
+        }
     }
 
     /// Springt per Leiste oder Hotkey zum gewünschten Abschnitt.

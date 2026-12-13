@@ -2,11 +2,36 @@
 //  DetailSheet.swift
 //  WingDeck
 //
-//  Eigenes Glas-Detailblatt und iOS-Alert-artiges Bestätigungs-Overlay für das nicht aktivierende Deck-Fenster.
+//  Eigenes Glas-Detailblatt und iOS-Alert-artige Bestätigungs-/Eingabe-Overlays
+//  für das nicht aktivierende Deck-Fenster.
 //
 
 import CoreGraphics
+import Observation
 import SwiftUI
+
+/// Zentraler Zustand für modale Bestätigungen und Eingaben über dem gesamten Fenster (auch über Detailblättern).
+@Observable
+final class ModalPresenter {
+    struct PlugConfirmation: Equatable {
+        let plug: PlugReading
+        let on: Bool
+    }
+
+    var plugConfirmation: PlugConfirmation?
+    var robotStartConfirmation = false
+    var saveLightPreset = false
+
+    var hasActiveModal: Bool {
+        plugConfirmation != nil || robotStartConfirmation || saveLightPreset
+    }
+
+    func dismissAll() {
+        plugConfirmation = nil
+        robotStartConfirmation = false
+        saveLightPreset = false
+    }
+}
 
 /// Schwebendes Glas-Detailblatt für einen Abschnitt. Schließt per X-Button, Tippen daneben oder Escape.
 struct DetailSheet<Content: View>: View {
@@ -14,6 +39,7 @@ struct DetailSheet<Content: View>: View {
     var subtitle: String? = nil
     var symbol: String? = nil
     var accent: Color = WidgetPalette.blue
+    var isBlockedByModal: Bool = false
     let onClose: () -> Void
     @ViewBuilder let content: Content
 
@@ -22,6 +48,7 @@ struct DetailSheet<Content: View>: View {
         subtitle: String? = nil,
         symbol: String? = nil,
         accent: Color = WidgetPalette.blue,
+        isBlockedByModal: Bool = false,
         onClose: @escaping () -> Void,
         @ViewBuilder content: () -> Content
     ) {
@@ -29,6 +56,7 @@ struct DetailSheet<Content: View>: View {
         self.subtitle = subtitle
         self.symbol = symbol
         self.accent = accent
+        self.isBlockedByModal = isBlockedByModal
         self.onClose = onClose
         self.content = content()
     }
@@ -43,7 +71,9 @@ struct DetailSheet<Content: View>: View {
                 Color.black.opacity(0.62)
                     .ignoresSafeArea()
                     .contentShape(Rectangle())
-                    .onTapGesture(perform: onClose)
+                    .onTapGesture {
+                        if !isBlockedByModal { onClose() }
+                    }
 
                 VStack(spacing: 0) {
                     header
@@ -64,6 +94,7 @@ struct DetailSheet<Content: View>: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .onKeyPress(.escape) {
+            guard !isBlockedByModal else { return .ignored }
             onClose()
             return .handled
         }
@@ -220,6 +251,78 @@ struct AlertConfirmOverlay: View {
         switch confirmStyle {
         case .accent(let color): color
         case .destructive: WidgetPalette.red
+        }
+    }
+}
+
+/// iOS-Alert-artiges Eingabe-Overlay zum Speichern einer Licht-Voreinstellung über dem gesamten Fenster.
+struct SavePresetOverlay: View {
+    @Binding var name: String
+    let summary: String
+    let onCancel: () -> Void
+    let onSave: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let isValid = !name.trimmingCharacters(in: .whitespaces).isEmpty
+
+        ZStack {
+            Color.black.opacity(0.58)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onCancel)
+
+            VStack(spacing: 0) {
+                VStack(spacing: 10) {
+                    Text("Voreinstellung speichern")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                    Text(summary)
+                        .font(.system(size: 13))
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                        .multilineTextAlignment(.center)
+                    TextField("Name", text: $name)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit { if isValid { onSave() } }
+                }
+                .padding(20)
+
+                Rectangle().fill(WidgetPalette.separator).frame(height: 0.5)
+
+                HStack(spacing: 0) {
+                    Button(action: onCancel) {
+                        Text("Abbrechen")
+                            .font(.system(size: 16))
+                            .foregroundStyle(WidgetPalette.blue)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Rectangle().fill(WidgetPalette.separator).frame(width: 0.5, height: 48)
+
+                    Button(action: onSave) {
+                        Text("Speichern")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(isValid ? WidgetPalette.green : WidgetPalette.secondaryText)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(!isValid)
+                }
+            }
+            .frame(maxWidth: 340)
+            .background(.ultraThinMaterial, in: shape)
+            .background(Color(red: 36 / 255, green: 36 / 255, blue: 38 / 255).opacity(0.84), in: shape)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
+            .shadow(color: .black.opacity(0.55), radius: 30, y: 14)
+            .padding(24)
+        }
+        .onKeyPress(.escape) {
+            onCancel()
+            return .handled
         }
     }
 }

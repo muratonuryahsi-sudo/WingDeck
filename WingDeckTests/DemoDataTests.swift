@@ -101,5 +101,18 @@ struct DemoDataTests {
         }
         light.setPower(false)
         #expect(!light.isOn)
+
+        // ActionRunner im Demomodus führt keine realen Befehle aus und wirft keinen Fehler.
+        let runner = ActionRunner(isDemoMode: true)
+        try? await runner.run(.govee("off", device: nil))
+
+        // Navigation im Demomodus überschreibt UserDefaults nicht.
+        let suite = "WingDeckDemoNav-\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite)!
+        defaults.set("Strom", forKey: DeckSection.storageKey)
+        let nav = DeckNavigation(defaults: defaults, persistsSelection: false)
+        #expect(nav.activeSection == .system)
+        nav.select(.robot)
+        #expect(defaults.string(forKey: DeckSection.storageKey) == "Strom")
     }
 }

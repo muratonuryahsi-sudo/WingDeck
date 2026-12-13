@@ -12,14 +12,13 @@ import SwiftUI
 
 struct LightPageView: View {
     @Environment(LightController.self) private var light
+    @Environment(ModalPresenter.self) private var modals
     let orientation: Orientation
     /// Lädt beim Öffnen des Detailblatts.
     var isActive = true
 
     @State private var search = ""
     @State private var showScenes = false
-    @State private var isNaming = false
-    @State private var newPresetName = ""
 
     var body: some View {
         ScrollView {
@@ -50,22 +49,6 @@ struct LightPageView: View {
         }
         .task(id: isActive) {
             if isActive { await light.load() }
-        }
-        .overlay {
-            if isNaming {
-                SavePresetOverlay(
-                    name: $newPresetName,
-                    summary: "Speichert \(Int(light.kelvin.rounded())) K und \(Int(light.brightness.rounded())) %.",
-                    onCancel: {
-                        withAnimation(.easeOut(duration: 0.16)) { isNaming = false }
-                    },
-                    onSave: {
-                        light.savePreset(named: newPresetName)
-                        withAnimation(.easeOut(duration: 0.16)) { isNaming = false }
-                    }
-                )
-                .transition(.opacity)
-            }
         }
     }
 
@@ -237,8 +220,7 @@ struct LightPageView: View {
                     }
                 }
                 Button {
-                    newPresetName = ""
-                    withAnimation(.easeOut(duration: 0.16)) { isNaming = true }
+                    withAnimation(.easeOut(duration: 0.16)) { modals.saveLightPreset = true }
                 } label: {
                     Label("Aktuelles speichern", systemImage: "plus")
                         .font(.callout.weight(.semibold))
@@ -471,89 +453,31 @@ private struct SceneTile: View {
     let toggleFavorite: () -> Void
 
     var body: some View {
-        Button(action: apply) {
-            HStack(spacing: 6) {
+        HStack(spacing: 4) {
+            Button(action: apply) {
                 Text(scene.name)
                     .font(.callout.weight(.semibold))
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
-                Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, minHeight: 46, alignment: .leading)
+                    .padding(.leading, 12)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button(action: toggleFavorite) {
                 Image(systemName: isFavorite ? "star.fill" : "star")
                     .foregroundStyle(isFavorite ? WidgetPalette.orange : WidgetPalette.secondaryText)
-                    .onTapGesture(perform: toggleFavorite)
+                    .frame(width: 34, height: 46)
+                    .contentShape(Rectangle())
             }
-            .padding(.horizontal, 12)
-            .frame(maxWidth: .infinity, minHeight: 46)
-            .background(
-                isActive ? WidgetPalette.blue.opacity(0.55) : Color.white.opacity(0.08),
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
-            )
-            .contentShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .buttonStyle(.plain)
+            .accessibilityLabel(isFavorite ? "Aus Favoriten entfernen" : "Als Favorit markieren")
         }
-        .buttonStyle(.plain)
-    }
-}
-
-/// Eigenes iOS-Alert-artiges Eingabe-Overlay zum Speichern einer Voreinstellung im nicht aktivierenden Panel.
-private struct SavePresetOverlay: View {
-    @Binding var name: String
-    let summary: String
-    let onCancel: () -> Void
-    let onSave: () -> Void
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-        ZStack {
-            Color.black.opacity(0.55)
-                .ignoresSafeArea()
-                .onTapGesture(perform: onCancel)
-            VStack(spacing: 0) {
-                VStack(spacing: 10) {
-                    Text("Voreinstellung speichern")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
-                    Text(summary)
-                        .font(.system(size: 13))
-                        .foregroundStyle(WidgetPalette.secondaryText)
-                    TextField("Name", text: $name)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { if !name.trimmingCharacters(in: .whitespaces).isEmpty { onSave() } }
-                }
-                .padding(20)
-
-                Rectangle().fill(WidgetPalette.separator).frame(height: 0.5)
-
-                HStack(spacing: 0) {
-                    Button(action: onCancel) {
-                        Text("Abbrechen")
-                            .font(.system(size: 16))
-                            .foregroundStyle(WidgetPalette.blue)
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-
-                    Rectangle().fill(WidgetPalette.separator).frame(width: 0.5, height: 46)
-
-                    Button(action: onSave) {
-                        Text("Speichern")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(WidgetPalette.green)
-                            .frame(maxWidth: .infinity, minHeight: 46)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
-                }
-            }
-            .frame(maxWidth: 340)
-            .background(.ultraThinMaterial, in: shape)
-            .background(Color(red: 36 / 255, green: 36 / 255, blue: 38 / 255).opacity(0.84), in: shape)
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
-            .shadow(color: .black.opacity(0.55), radius: 30, y: 14)
-            .padding(24)
-        }
+        .background(
+            isActive ? WidgetPalette.blue.opacity(0.55) : Color.white.opacity(0.08),
+            in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+        )
     }
 }
 

@@ -44,7 +44,8 @@ struct RobotSection: View {
                     color: WidgetPalette.orange,
                     text: "Keine Verbindung zum Roboter (\(error)). Neuer Versuch läuft."
                 )
-            } else if RobotText.isStale(updatedAt: snapshot.updatedDate, now: now, interval: snapshot.interval) {
+            } else if !store.isDemoMode,
+                      RobotText.isStale(updatedAt: snapshot.updatedDate, now: now, interval: snapshot.interval) {
                 WidgetSectionNotice(
                     symbol: "clock.badge.exclamationmark",
                     color: WidgetPalette.orange,
@@ -84,7 +85,7 @@ struct RobotSection: View {
         } else {
             VStack(alignment: .leading, spacing: grid.spacing) {
                 statusCard
-                HStack(spacing: grid.spacing) {
+                HStack(alignment: .top, spacing: grid.spacing) {
                     maintenanceCard
                     roomsCard
                 }
@@ -174,6 +175,9 @@ struct RobotSection: View {
                     Task { await store.send(.dock) }
                 }
             }
+            // Fängt Tipps auch bei deaktivierten Buttons ab, damit das Detailblatt nicht versehentlich öffnet.
+            .contentShape(Rectangle())
+            .onTapGesture {}
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
@@ -249,9 +253,8 @@ struct RobotSection: View {
 
     private func roomsContent(rooms: [RobotRoom]) -> some View {
         let cardHeight = grid.frame(for: .small).height
-        let maxVisible: Int = if cardHeight >= 240 {
-            5
-        } else if cardHeight >= 185 {
+        // Konservatives Limit, damit auch lange Raumnamen nicht über die Kartenhöhe hinauslaufen.
+        let maxVisible: Int = if cardHeight >= 260 {
             4
         } else {
             3

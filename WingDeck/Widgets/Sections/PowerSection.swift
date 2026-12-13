@@ -29,7 +29,8 @@ struct PowerSection: View {
 
     @ViewBuilder
     private func notices(now: Date) -> some View {
-        if let snapshot = store.snapshot,
+        if !store.isDemoMode,
+           let snapshot = store.snapshot,
            PlugMath.isStale(updatedAt: snapshot.updatedDate, now: now, interval: snapshot.interval) {
             WidgetSectionNotice(
                 symbol: "clock.badge.exclamationmark",

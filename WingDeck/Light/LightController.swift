@@ -18,7 +18,7 @@ import Observation
 final class LightController {
     private(set) var device: CloudDevice?
     private(set) var scenes: [LightScene] = []
-    private(set) var hasKey = GoveeKeychain.readKey() != nil
+    private(set) var hasKey = false
     private(set) var isLoading = false
     private(set) var isBusy = false
     /// Letzter Fehler, wird nach einigen Sekunden wieder ausgeblendet.
@@ -56,8 +56,9 @@ final class LightController {
     private static let favoritesKey = "lightFavoriteScenes"
     private static let presetsKey = "lightPresets"
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, checkKeychain: Bool = !DemoMode.isEnabled()) {
         self.defaults = defaults
+        self.hasKey = checkKeychain ? (GoveeKeychain.readKey() != nil) : false
         favorites = Set(defaults.stringArray(forKey: Self.favoritesKey) ?? [])
         presets = LightPreset.decodeList(defaults.data(forKey: Self.presetsKey))
     }

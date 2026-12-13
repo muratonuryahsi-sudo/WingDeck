@@ -12,7 +12,7 @@ import Security
 @Observable
 final class UsageStore {
     /// Ein Eintrag pro Quelle; Fehler stehen neben dem letzten gültigen Stand.
-    struct Source: Identifiable {
+    nonisolated struct Source: Identifiable, Sendable {
         let id: String
         var usages: [ProviderUsage] = []
         var error: String?

@@ -408,6 +408,7 @@ struct WidgetListRow: View {
                     .monospacedDigit()
                     .foregroundStyle(valueColor)
                     .lineLimit(1)
+                    .layoutPriority(1)
             }
             .padding(.vertical, 6)
 
@@ -511,7 +512,7 @@ struct VerticalLevelSlider: View {
                 Text(label)
                     .font(.system(size: 19, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(fraction > 0.24 ? .black : .white)
+                    .foregroundStyle(fillHeight > 26 ? .black : .white)
                     .padding(.leading, 12)
                     .padding(.bottom, 10)
             }

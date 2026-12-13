@@ -86,10 +86,10 @@ struct LightSection: View {
 
                     Button(action: onOpenDetail) {
                         Image(systemName: "ellipsis.circle.fill")
-                            .font(.system(size: 18, weight: .medium))
+                            .font(.system(size: 20, weight: .medium))
                             .foregroundStyle(isOn ? WidgetPalette.lightSecondary : WidgetPalette.secondaryText)
-                            .frame(width: 28, height: 28, alignment: .topTrailing)
-                            .contentShape(Rectangle())
+                            .frame(width: 38, height: 38, alignment: .topTrailing)
+                            .contentShape(Circle())
                     }
                     .buttonStyle(.plain)
                     .help("Farbe, Weißton und Segmente öffnen")

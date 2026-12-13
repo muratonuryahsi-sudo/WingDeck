@@ -51,6 +51,16 @@ struct PowerSection: View {
 
     @ViewBuilder
     private func cards(now: Date) -> some View {
+        VStack(alignment: .leading, spacing: grid.spacing) {
+            mainCards(now: now)
+            if let snapshot = store.snapshot, !snapshot.plugs.isEmpty {
+                PlugUsageCard(plugs: snapshot.plugs, pricePerKWh: store.pricePerKWh, onTap: onOpenDetail)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func mainCards(now: Date) -> some View {
         if grid.orientation == .landscape {
             HStack(alignment: .top, spacing: grid.spacing) {
                 nowCard
@@ -197,5 +207,108 @@ struct PowerSection: View {
             return ("Aus", WidgetPalette.secondaryText)
         }
         return ("\(Int((plug.powerW ?? 0).rounded())) W", WidgetPalette.secondaryText)
+    }
+}
+
+
+// MARK: - Verbrauch je Steckdose
+
+/// Zeile der Verbrauchsübersicht: rein berechnet, damit testbar.
+nonisolated struct PlugUsageRow: Equatable, Identifiable, Sendable {
+    let id: String
+    let title: String
+    let liveText: String
+    let todayKwh: Double
+    let todayCost: Double
+    let monthKwh: Double
+    let monthCost: Double
+    /// Anteil am Monatsverbrauch aller Steckdosen, 0…1.
+    let share: Double
+
+    /// Sortiert nach Monatsverbrauch absteigend.
+    static func rows(for plugs: [PlugReading], price: Double) -> [PlugUsageRow] {
+        let totalMonth = plugs.reduce(0.0) { $0 + max(0, $1.monthKwh) }
+        return plugs.map { plug in
+            let live: String = if !plug.online {
+                "Offline"
+            } else if plug.on == false {
+                "Aus"
+            } else {
+                "\(Int((plug.powerW ?? 0).rounded())) W"
+            }
+            return PlugUsageRow(
+                id: plug.id,
+                title: plug.title,
+                liveText: live,
+                todayKwh: max(0, plug.todayKwh),
+                todayCost: PlugMath.cost(kwh: plug.todayKwh, price: price),
+                monthKwh: max(0, plug.monthKwh),
+                monthCost: PlugMath.cost(kwh: plug.monthKwh, price: price),
+                share: totalMonth > 0 ? max(0, plug.monthKwh) / totalMonth : 0
+            )
+        }
+        .sorted { $0.monthKwh > $1.monthKwh }
+    }
+}
+
+/// Breite Karte: was jede Steckdose heute und diesen Monat verbraucht und kostet.
+private struct PlugUsageCard: View {
+    @Environment(\.widgetGrid) private var grid
+    let plugs: [PlugReading]
+    let pricePerKWh: Double
+    let onTap: () -> Void
+
+    var body: some View {
+        let rows = PlugUsageRow.rows(for: plugs, price: pricePerKWh)
+        let shape = RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous)
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    WidgetLabel(title: "Verbrauch je Steckdose", symbol: "powerplug.fill", color: WidgetPalette.green)
+                    Spacer()
+                    Text("Heute · Monat")
+                        .font(.system(size: 13))
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                }
+                ForEach(rows) { row in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(row.title)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text(row.liveText)
+                                .font(.system(size: 13))
+                                .monospacedDigit()
+                                .foregroundStyle(WidgetPalette.secondaryText)
+                            Spacer(minLength: 8)
+                            Text("\(PlugMath.energy(row.todayKwh)) · \(PlugMath.euro(row.todayCost))")
+                                .font(.system(size: 14))
+                                .monospacedDigit()
+                                .foregroundStyle(WidgetPalette.secondaryText)
+                                .lineLimit(1)
+                            Text("\(PlugMath.energy(row.monthKwh)) · \(PlugMath.euro(row.monthCost))")
+                                .font(.system(size: 15, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .frame(minWidth: 150, alignment: .trailing)
+                        }
+                        GeometryReader { proxy in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.08))
+                                Capsule().fill(WidgetPalette.green)
+                                    .frame(width: max(4, proxy.size.width * row.share))
+                            }
+                        }
+                        .frame(height: 6)
+                    }
+                }
+            }
+            .padding(16)
+            .frame(width: grid.contentWidth, alignment: .leading)
+            .background(WidgetPalette.cardPlain, in: shape)
+        }
+        .buttonStyle(.plain)
     }
 }

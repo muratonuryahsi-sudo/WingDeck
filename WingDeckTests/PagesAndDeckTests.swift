@@ -315,3 +315,22 @@ struct DeckUtilityTests {
         #expect(landscapeCompact.keySize >= DeckKeyLayout.minKeySize)
     }
 }
+
+
+struct PlugUsageTests {
+    @Test func verbrauchJeSteckdoseSortiertMitAnteilUndKosten() throws {
+        let json = """
+        {"updated_at": 0, "interval": 10, "plugs": [
+          {"id": "a", "name": "Lampe", "online": true, "on": true, "power_w": 5, "today_kwh": 0.1, "month_kwh": 1, "yesterday_kwh": 0, "total_kwh": 1, "days": []},
+          {"id": "b", "name": "Rechner", "online": true, "on": false, "power_w": 0, "today_kwh": 0.5, "month_kwh": 3, "yesterday_kwh": 0, "total_kwh": 3, "days": []}
+        ]}
+        """
+        let snapshot = try PlugSnapshot.decode(Data(json.utf8))
+        let rows = PlugUsageRow.rows(for: snapshot.plugs, price: 0.3)
+        #expect(rows.map(\.id) == ["b", "a"])
+        #expect(rows[0].share == 0.75)
+        #expect(abs(rows[0].monthCost - 0.9) < 0.0001)
+        #expect(rows[0].liveText == "Aus")
+        #expect(rows[1].liveText == "5 W")
+    }
+}

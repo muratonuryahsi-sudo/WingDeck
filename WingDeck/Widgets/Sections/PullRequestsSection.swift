@@ -201,72 +201,78 @@ private struct PullRequestCard: View {
         let isHighlighted = pr.reviewRequestedFromViewer
 
         Button(action: onSelect) {
-            VStack(alignment: .leading, spacing: 5) {
-                // Zeile 1: Repo · #Nummer, optional „Review von dir“, rechts Status-Kapsel + Alter.
-                HStack(alignment: .center, spacing: 6) {
-                    Text(repoTitle)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.92))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+            HStack(alignment: .top, spacing: 12) {
+                // Wie auf GitHub: Pull-Request-Symbol links, grün offen, grau als Entwurf.
+                Image(systemName: "arrow.triangle.pull")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(pr.isDraft ? GitHubColors.draft : GitHubColors.open)
+                    .frame(width: 22)
+                    .padding(.top, 1)
 
-                    Text("· #\(pr.number)")
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(WidgetPalette.secondaryText)
-                        .lineLimit(1)
-                        .layoutPriority(1)
+                VStack(alignment: .leading, spacing: 6) {
+                    // Zeile 1: Repository (Link-Blau), optional „Review von dir“, rechts Status.
+                    HStack(alignment: .center, spacing: 6) {
+                        Text(repoTitle)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(GitHubColors.link)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
 
-                    if pr.reviewRequestedFromViewer {
-                        Text("Review von dir")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(WidgetPalette.blue)
+                        if pr.reviewRequestedFromViewer {
+                            Text("Review von dir")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(WidgetPalette.blue)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(WidgetPalette.blue.opacity(0.18), in: Capsule())
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                        }
+
+                        Spacer(minLength: 6)
+
+                        PRStatusCapsule(status: pr.status)
+                    }
+
+                    // Zeile 2: Nummer gut sichtbar + Titel groß.
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("#\(pr.number)")
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
-                            .background(WidgetPalette.blue.opacity(0.18), in: Capsule())
-                            .lineLimit(1)
+                            .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                             .layoutPriority(1)
+
+                        Text(pr.title)
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
 
-                    Spacer(minLength: 6)
+                    // Zeile 3 (grau): wie GitHub „geöffnet vor … von …“, Branches, +/−.
+                    HStack(alignment: .center, spacing: 6) {
+                        Text("vor \(pr.ageText(at: now)) von \(pr.author) · \(pr.headRef) → \(pr.baseRef)")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(WidgetPalette.secondaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
 
-                    PRStatusCapsule(status: pr.status)
+                        Spacer(minLength: 6)
 
-                    Text(pr.ageText(at: now))
-                        .font(.system(size: 12, design: .rounded))
+                        HStack(spacing: 4) {
+                            Text("+\(pr.additions)")
+                                .foregroundStyle(GitHubColors.open)
+                            Text("−\(pr.deletions)")
+                                .foregroundStyle(GitHubColors.deleted)
+                        }
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(WidgetPalette.secondaryText)
                         .lineLimit(1)
                         .layoutPriority(1)
-                }
-
-                // Zeile 2: Titel (streng einzeilig, damit alle Karten gleich hoch bleiben).
-                Text(pr.title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                // Zeile 3 (grau): Autor · head → base · +120 −30.
-                HStack(alignment: .center, spacing: 6) {
-                    Text("\(pr.author) · \(pr.headRef) → \(pr.baseRef)")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(WidgetPalette.secondaryText)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-
-                    Spacer(minLength: 6)
-
-                    HStack(spacing: 4) {
-                        Text("+\(pr.additions)")
-                            .foregroundStyle(WidgetPalette.green.opacity(0.9))
-                        Text("−\(pr.deletions)")
-                            .foregroundStyle(WidgetPalette.red.opacity(0.9))
                     }
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .layoutPriority(1)
                 }
             }
             .padding(16)
@@ -441,7 +447,7 @@ struct PullRequestDetailView: View {
                     .lineLimit(1)
             }
 
-            Text(pr.title)
+            (Text(pr.title).foregroundStyle(.white) + Text("  #\(pr.number)").foregroundStyle(WidgetPalette.secondaryText))
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
@@ -648,4 +654,13 @@ struct PullRequestDetailView: View {
         case .neutral: WidgetPalette.secondaryText
         }
     }
+}
+
+
+/// Farben im Stil von GitHub (dunkles Thema).
+enum GitHubColors {
+    static let open = Color(red: 0.247, green: 0.725, blue: 0.314)      // #3fb950
+    static let draft = Color(red: 0.569, green: 0.596, blue: 0.631)     // #9198a1
+    static let link = Color(red: 0.267, green: 0.576, blue: 0.973)      // #4493f8
+    static let deleted = Color(red: 0.973, green: 0.318, blue: 0.286)   // #f85149
 }

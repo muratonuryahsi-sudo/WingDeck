@@ -19,6 +19,7 @@ struct WingDeckApp: App {
                 .environment(displays)
                 .environment(appDelegate.light)
                 .environment(appDelegate.accessibility)
+                .environment(appDelegate.plugs)
         }
         .commands {
             CommandMenu("Display") {

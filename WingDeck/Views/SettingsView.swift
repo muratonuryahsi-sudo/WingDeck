@@ -86,6 +86,7 @@ private struct DisplaySettings: View {
 private struct ConnectionSettings: View {
     @Environment(LightController.self) private var light
     @Environment(AccessibilityPermission.self) private var accessibility
+    @Environment(PlugStore.self) private var plugs
     @State private var hasGoveeKey = GoveeKeychain.readKey() != nil
 
     private var bridgeInstalled: Bool {
@@ -111,6 +112,20 @@ private struct ConnectionSettings: View {
                 status("Bedienungshilfen freigegeben", ok: accessibility.isTrusted)
                 if !accessibility.isTrusted {
                     Button("Freigabe anfordern") { accessibility.openSettings() }
+                }
+            }
+            Section("Steckdosen") {
+                @Bindable var plugs = plugs
+                status("Helfer eingerichtet (~/.tuya-local, Skript, Schlüssel)", ok: plugs.isConfigured)
+                LabeledContent("Strompreis") {
+                    TextField("€/kWh", value: $plugs.pricePerKWh,
+                              format: .number.locale(Locale(identifier: "de_DE")).precision(.fractionLength(2...4)))
+                        .multilineTextAlignment(.trailing)
+                        .frame(width: 90)
+                    Text("€/kWh").foregroundStyle(.secondary)
+                }
+                if let error = plugs.error {
+                    Text(error).font(.callout).foregroundStyle(.red)
                 }
             }
             Section("Claude") {

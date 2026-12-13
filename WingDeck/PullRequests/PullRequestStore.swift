@@ -29,6 +29,10 @@ final class PullRequestStore {
 
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var demoReferenceDate: Date?
+    /// Stand, zu dem zuletzt erfolgreich voll geladen wurde.
+    @ObservationIgnored private var signature: PullRequestSignature?
+    /// Zeitpunkt der letzten erfolgreichen Vollabfrage; `nil` nach einem Fehler.
+    @ObservationIgnored private var lastFullRefreshAt: Date?
 
     /// GraphQL-Abfrage für alle offenen PRs des angemeldeten Kontos.
     nonisolated static let graphQLQuery = """
@@ -75,13 +79,13 @@ final class PullRequestStore {
         self.busyIDs = []
     }
 
-    /// Startet die zyklische Abfrage über `gh` (Standard: alle 60 Sekunden).
-    func start(interval: Duration = .seconds(60)) {
+    /// Startet die zyklische Abfrage über `gh` (Standard: alle 30 Sekunden eine Vorabprüfung).
+    func start(interval: Duration = PullRequestPrecheck.interval) {
         guard !isDemoMode, task == nil else { return }
 
         task = Task { [weak self] in
             while !Task.isCancelled {
-                await self?.refresh()
+                await self?.refreshIfChanged()
                 try? await Task.sleep(for: interval)
             }
         }
@@ -93,9 +97,47 @@ final class PullRequestStore {
         task = nil
     }
 
+    /// Prüft günstig, ob sich etwas geändert hat, und lädt nur dann alles neu.
+    private func refreshIfChanged() async {
+        guard !isDemoMode else { return }
+        // Scheitert die Vorabprüfung, lädt die Vollabfrage und meldet den Fehler.
+        let current = try? await fetchSignature()
+        guard !Task.isCancelled else { return }
+        guard let current else {
+            await refresh()
+            return
+        }
+        guard PullRequestPrecheck.needsFullRefresh(
+            previous: signature,
+            current: current,
+            lastFullRefreshAt: lastFullRefreshAt,
+            hasPendingChecks: prs.contains(where: \.hasPendingChecks),
+            now: Date()
+        ) else {
+            // Unverändert: Die Anzeige ist aktuell.
+            lastUpdatedAt = Date()
+            return
+        }
+        // Die Signatur gilt erst nach erfolgreicher Vollabfrage als bekannt.
+        if await refresh() {
+            signature = current
+        }
+    }
+
+    private func fetchSignature() async throws -> PullRequestSignature {
+        let data = try await CommandLine.run(
+            "gh",
+            ["api", "graphql", "-f", "query=\(PullRequestPrecheck.query)"],
+            timeout: 30
+        )
+        return try PullRequestPrecheck.parse(data)
+    }
+
     /// Lädt alle offenen Pull Requests einmalig über `gh api graphql`.
-    func refresh() async {
-        guard !isDemoMode, !isRefreshing else { return }
+    /// - Returns: `true`, wenn der Stand erfolgreich übernommen wurde.
+    @discardableResult
+    func refresh() async -> Bool {
+        guard !isDemoMode, !isRefreshing else { return false }
         isRefreshing = true
         defer { isRefreshing = false }
 
@@ -106,16 +148,20 @@ final class PullRequestStore {
                 timeout: 30
             )
             let parsed = try PullRequestParser.parse(data)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return false }
             viewer = parsed.viewer
             if prs != parsed.prs {
                 prs = parsed.prs
             }
             lastUpdatedAt = Date()
+            lastFullRefreshAt = lastUpdatedAt
             errorMessage = nil
+            return true
         } catch {
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled else { return false }
             errorMessage = Self.friendlyErrorMessage(for: error)
+            lastFullRefreshAt = nil
+            return false
         }
     }
 

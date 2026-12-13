@@ -14,9 +14,137 @@ nonisolated enum DemoMode {
     }
 }
 
-/// Feste, neutrale Demodaten für alle sechs Bereiche (z. B. für README-Screenshots).
+/// Feste, neutrale Demodaten für alle sieben Bereiche (z. B. für README-Screenshots).
 nonisolated enum DemoData {
     static let defaultPricePerKWh = 0.35
+
+    static func agentSessions(now: Date = Date()) -> [AgentSession] {
+        let claudeMainID = "demo-claude-dashboard"
+        return [
+            AgentSession(
+                id: "demo-claude-api",
+                tool: .claude,
+                parentID: nil,
+                title: "API-Client refaktorieren",
+                role: nil,
+                model: "Opus 5.5",
+                effort: "high",
+                project: "App-Core",
+                projectPath: "/demo/App-Core",
+                isDelegated: false,
+                state: .waiting,
+                activity: "Bash: swift test --filter ClientTests",
+                activities: [
+                    AgentActivity(id: "d1-1", timestamp: now.addingTimeInterval(-50), tool: "Bash", summary: "swift test --filter ClientTests"),
+                    AgentActivity(id: "d1-2", timestamp: now.addingTimeInterval(-120), tool: "Edit", summary: "APIClient.swift"),
+                    AgentActivity(id: "d1-3", timestamp: now.addingTimeInterval(-210), tool: "Read", summary: "RetryPolicy.swift"),
+                ],
+                startedAt: now.addingTimeInterval(-18 * 60),
+                updatedAt: now.addingTimeInterval(-45)
+            ),
+            AgentSession(
+                id: claudeMainID,
+                tool: .claude,
+                parentID: nil,
+                title: "Widget-Layout erweitern",
+                role: nil,
+                model: "Sonnet 4.6",
+                effort: "medium",
+                project: "Dashboard",
+                projectPath: "/demo/Dashboard",
+                isDelegated: false,
+                state: .working,
+                activity: "Edit: AgentsSection.swift",
+                activities: [
+                    AgentActivity(id: "d2-1", timestamp: now.addingTimeInterval(-6), tool: "Edit", summary: "AgentsSection.swift"),
+                    AgentActivity(id: "d2-2", timestamp: now.addingTimeInterval(-35), tool: "Read", summary: "WidgetCard.swift"),
+                    AgentActivity(id: "d2-3", timestamp: now.addingTimeInterval(-90), tool: "Bash", summary: "xcodebuild test"),
+                    AgentActivity(id: "d2-4", timestamp: now.addingTimeInterval(-180), tool: "Grep", summary: "DeckSection"),
+                ],
+                startedAt: now.addingTimeInterval(-12 * 60),
+                updatedAt: now.addingTimeInterval(-5)
+            ),
+            AgentSession(
+                id: "demo-claude-sub-explore",
+                tool: .claude,
+                parentID: claudeMainID,
+                title: "Komponenten prüfen",
+                role: "Explore",
+                model: "Haiku 4.5",
+                effort: nil,
+                project: "Dashboard",
+                projectPath: "/demo/Dashboard",
+                isDelegated: false,
+                state: .working,
+                activity: "Read: DetailSheet.swift",
+                activities: [
+                    AgentActivity(id: "d3-1", timestamp: now.addingTimeInterval(-10), tool: "Read", summary: "DetailSheet.swift"),
+                    AgentActivity(id: "d3-2", timestamp: now.addingTimeInterval(-42), tool: "Glob", summary: "Widgets/*.swift"),
+                ],
+                startedAt: now.addingTimeInterval(-4 * 60),
+                updatedAt: now.addingTimeInterval(-9)
+            ),
+            AgentSession(
+                id: "demo-codex-delegated",
+                tool: .codex,
+                parentID: nil,
+                title: "Delegiert · G-016 Parser-Tests ergänzen",
+                role: "Delegiert",
+                model: "GPT-6 Luna",
+                effort: "high",
+                project: "Dashboard-tests",
+                projectPath: "/demo/Dashboard-tests",
+                isDelegated: true,
+                state: .working,
+                activity: "Shell: swift test",
+                activities: [
+                    AgentActivity(id: "d4-1", timestamp: now.addingTimeInterval(-12), tool: "Shell", summary: "swift test"),
+                    AgentActivity(id: "d4-2", timestamp: now.addingTimeInterval(-55), tool: "Patch", summary: "AgentTests.swift"),
+                ],
+                startedAt: now.addingTimeInterval(-6 * 60),
+                updatedAt: now.addingTimeInterval(-12)
+            ),
+            AgentSession(
+                id: "demo-agy-research",
+                tool: .antigravity,
+                parentID: nil,
+                title: "Architektur-Übersicht erstellen",
+                role: "research",
+                model: "Gemini 4 Hydrogen",
+                effort: "xhigh",
+                project: "Doku-Portal",
+                projectPath: "/demo/Doku-Portal",
+                isDelegated: false,
+                state: .working,
+                activity: "14 Schritte",
+                activities: [
+                    AgentActivity(id: "d5-1", timestamp: now.addingTimeInterval(-8), tool: "Läuft", summary: "14 Schritte"),
+                ],
+                startedAt: now.addingTimeInterval(-9 * 60),
+                updatedAt: now.addingTimeInterval(-8)
+            ),
+            AgentSession(
+                id: "demo-copilot-finished",
+                tool: .copilot,
+                parentID: nil,
+                title: "Lint-Skript ergänzen",
+                role: nil,
+                model: "GPT-5.3 Codex",
+                effort: nil,
+                project: "CLI-Tools",
+                projectPath: "/demo/CLI-Tools",
+                isDelegated: false,
+                state: .finished,
+                activity: "Edit: lint.sh",
+                activities: [
+                    AgentActivity(id: "d6-1", timestamp: now.addingTimeInterval(-180), tool: "Edit", summary: "lint.sh"),
+                    AgentActivity(id: "d6-2", timestamp: now.addingTimeInterval(-240), tool: "Bash", summary: "shellcheck lint.sh"),
+                ],
+                startedAt: now.addingTimeInterval(-22 * 60),
+                updatedAt: now.addingTimeInterval(-180)
+            ),
+        ]
+    }
 
     static func systemSnapshot() -> SystemSnapshot {
         SystemSnapshot(
@@ -335,6 +463,7 @@ nonisolated enum DemoData {
     /// Befüllt alle Stores mit den Demodaten und schaltet Helfer sowie Netzwerk aus.
     @MainActor
     static func apply(
+        agents: AgentStore,
         systemStats: SystemStatsProvider,
         plugs: PlugStore,
         robot: RobotStore,
@@ -343,6 +472,7 @@ nonisolated enum DemoData {
         deckStore: DeckConfigStore,
         now: Date = Date()
     ) {
+        agents.applyDemo(sessions: agentSessions(now: now), now: now)
         systemStats.applyDemo(snapshot: systemSnapshot(), downloadHistory: downloadHistory(), machineSubtitle: "MacBook Air")
         plugs.applyDemo(snapshot: plugSnapshot(now: now), pricePerKWh: defaultPricePerKWh)
         robot.applyDemo(snapshot: robotSnapshot(now: now))

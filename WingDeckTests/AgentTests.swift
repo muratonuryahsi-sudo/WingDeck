@@ -1,0 +1,542 @@
+//
+//  AgentTests.swift
+//  WingDeckTests
+//
+//  Tests für Modellnamen, Parser aller vier Agenten-Quellen, Zustände, Baum/Delegation,
+//  Sortierung und Abschnitts-Reihenfolge. Nur synthetische Beispieldaten.
+//
+
+import CoreGraphics
+import Foundation
+import SQLite3
+import Testing
+@testable import WingDeck
+
+// MARK: - Modellnamen
+
+struct ModelNameTests {
+    @Test func formatiertClaudeModelle() {
+        let opus = ModelName.display("claude-opus-5-5")
+        #expect(opus.name == "Opus 5.5")
+        #expect(opus.effort == nil)
+
+        let sonnet = ModelName.display("claude-sonnet-4-6")
+        #expect(sonnet.name == "Sonnet 4.6")
+        #expect(sonnet.effort == nil)
+
+        let haiku = ModelName.display("claude-haiku-4-5-20251001")
+        #expect(haiku.name == "Haiku 4.5")
+        #expect(haiku.effort == nil)
+
+        let legacy = ModelName.display("claude-3-5-sonnet-20241022")
+        #expect(legacy.name == "Sonnet 3.5")
+        #expect(legacy.effort == nil)
+    }
+
+    @Test func formatiertCodexUndGPTModelle() {
+        let luna = ModelName.display("gpt-6-luna")
+        #expect(luna.name == "GPT-6 Luna")
+        #expect(luna.effort == nil)
+
+        let codex = ModelName.display("gpt-5.3-codex-high")
+        #expect(codex.name == "GPT-5.3 Codex")
+        #expect(codex.effort == "high")
+    }
+
+    @Test func formatiertGeminiModelleMitStufe() {
+        let neon = ModelName.display("gemini-4-neon")
+        #expect(neon.name == "Gemini 4 Neon")
+        #expect(neon.effort == nil)
+
+        let hydrogen = ModelName.display("gemini-4-hydrogen-tiered-xhigh")
+        #expect(hydrogen.name == "Gemini 4 Hydrogen")
+        #expect(hydrogen.effort == "xhigh")
+
+        let flash = ModelName.display("gemini-2.5-flash-low")
+        #expect(flash.name == "Gemini 2.5 Flash")
+        #expect(flash.effort == "low")
+    }
+}
+
+// MARK: - Claude Code Parser
+
+struct ClaudeSessionReaderTests {
+    private let baseNow = Date(timeIntervalSince1970: 1_797_180_000)
+
+    @Test func parstAktiveSitzungMitWerkzeugaufrufUndCustomTitle() throws {
+        let lines = [
+            #"{"type":"user","timestamp":"2026-12-13T17:00:00.000Z","cwd":"/tmp/demo/ProjektAlpha","message":{"role":"user","content":"Bitte Fehler beheben"}}"#,
+            #"{"type":"assistant","timestamp":"2026-12-13T17:01:00.000Z","cwd":"/tmp/demo/ProjektAlpha","message":{"role":"assistant","model":"claude-opus-5-5","stop_reason":"tool_use","content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"/tmp/demo/ProjektAlpha/Main.swift"}}]}}"#,
+        ].joined(separator: "\n")
+
+        let customTitle = ClaudeSessionReader.parseCustomTitle(Data(#"{"customTitle":"Bugfix Hauptansicht"}"#.utf8))
+        #expect(customTitle == "Bugfix Hauptansicht")
+
+        let session = try #require(ClaudeSessionReader.parseSession(
+            id: "sess-1",
+            tailData: Data(lines.utf8),
+            headData: Data(lines.utf8),
+            customTitle: customTitle,
+            fileModifiedAt: baseNow.addingTimeInterval(-8),
+            now: baseNow
+        ))
+
+        #expect(session.tool == .claude)
+        #expect(session.title == "Bugfix Hauptansicht")
+        #expect(session.model == "Opus 5.5")
+        #expect(session.project == "ProjektAlpha")
+        #expect(session.state == .working)
+        #expect(session.activity == "Edit: Main.swift")
+        #expect(session.activities.count == 1)
+    }
+
+    @Test func erkenntWartendeUndBeendeteZustaende() throws {
+        let lines = [
+            #"{"type":"user","timestamp":"2026-12-13T17:00:00.000Z","cwd":"/tmp/demo/ProjektBeta","message":{"role":"user","content":"Kurze Frage"}}"#,
+            #"{"type":"assistant","timestamp":"2026-12-13T17:00:10.000Z","cwd":"/tmp/demo/ProjektBeta","message":{"role":"assistant","model":"claude-sonnet-4-6","stop_reason":"end_turn","content":[{"type":"text","text":"Fertig."}]}}"#,
+        ].joined(separator: "\n")
+        let data = Data(lines.utf8)
+
+        // Unter 20 s nach letzter Änderung: noch im Zug (arbeitet).
+        let fresh = try #require(ClaudeSessionReader.parseSession(
+            id: "sess-wait",
+            tailData: data,
+            fileModifiedAt: baseNow.addingTimeInterval(-10),
+            now: baseNow
+        ))
+        #expect(fresh.state == .working)
+        #expect(fresh.title == "Kurze Frage")
+
+        // 45 s unverändert nach Assistant-Antwort ohne offenen tool_use -> wartet auf dich.
+        let waiting = try #require(ClaudeSessionReader.parseSession(
+            id: "sess-wait",
+            tailData: data,
+            fileModifiedAt: baseNow.addingTimeInterval(-45),
+            now: baseNow
+        ))
+        #expect(waiting.state == .waiting)
+
+        // Älter als 2 min -> fertig.
+        let finished = try #require(ClaudeSessionReader.parseSession(
+            id: "sess-wait",
+            tailData: data,
+            fileModifiedAt: baseNow.addingTimeInterval(-180),
+            now: baseNow
+        ))
+        #expect(finished.state == .finished)
+    }
+
+    @Test func parstSubagentMetaUndVerlauf() throws {
+        let meta = #"{"description":"Logik pruefen","agentType":"Explore","model":"claude-haiku-4-5-20251001","pickedEffortModel":"high","finished":false}"#
+        let log = #"{"type":"assistant","timestamp":"2026-12-13T17:02:00.000Z","message":{"role":"assistant","content":[{"type":"tool_use","id":"sub1","name":"Bash","input":{"command":"swift test --filter ModelTests"}}]}}"#
+
+        let sub = try #require(ClaudeSessionReader.parseSubagent(
+            id: "agent-01",
+            parentID: "claude:sess-1",
+            metaData: Data(meta.utf8),
+            jsonlTailData: Data(log.utf8),
+            project: "ProjektAlpha",
+            projectPath: "/tmp/demo/ProjektAlpha",
+            fileModifiedAt: baseNow.addingTimeInterval(-5),
+            now: baseNow
+        ))
+
+        #expect(sub.parentID == "claude:sess-1")
+        #expect(sub.title == "Logik pruefen")
+        #expect(sub.role == "Explore")
+        #expect(sub.model == "Haiku 4.5")
+        #expect(sub.effort == "high")
+        #expect(sub.state == .working)
+        #expect(sub.activity == "Bash: swift test --filter ModelTests")
+
+        let finishedMeta = meta.replacingOccurrences(of: "\"finished\":false", with: "\"finished\":true")
+        let doneSub = try #require(ClaudeSessionReader.parseSubagent(
+            id: "agent-01",
+            parentID: "claude:sess-1",
+            metaData: Data(finishedMeta.utf8),
+            jsonlTailData: Data(log.utf8),
+            project: "ProjektAlpha",
+            projectPath: "/tmp/demo/ProjektAlpha",
+            fileModifiedAt: baseNow.addingTimeInterval(-5),
+            now: baseNow
+        ))
+        #expect(doneSub.state == .finished)
+    }
+}
+
+// MARK: - Codex Parser
+
+struct CodexSessionReaderTests {
+    private let baseNow = Date(timeIntervalSince1970: 1_797_180_000)
+
+    @Test func parstDelegierteCodexSitzungMitModellEffortUndBefehl() throws {
+        let lines = [
+            #"{"timestamp":"2026-12-13T17:00:00.000Z","type":"session_meta","payload":{"id":"codex-42","cwd":"/tmp/demo/App-tests","originator":"codex_exec"}}"#,
+            #"{"timestamp":"2026-12-13T17:00:02.000Z","type":"turn_context","payload":{"model":"gpt-6-luna","effort":"high"}}"#,
+            #"{"timestamp":"2026-12-13T17:00:03.000Z","type":"response_item","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Du bist ein delegierter Agent.\n\n# G-015: Neues UI im Stil der Apple-Widgets\nDetails hier."}]}}"#,
+            #"{"timestamp":"2026-12-13T17:01:00.000Z","type":"response_item","payload":{"type":"function_call","call_id":"call-1","name":"exec_command","arguments":"{\"cmd\":\"git status --short\"}"}}"#,
+        ].joined(separator: "\n")
+        let data = Data(lines.utf8)
+
+        let session = try #require(CodexSessionReader.parse(
+            id: "rollout-demo",
+            headData: data,
+            tailData: data,
+            fileModifiedAt: baseNow.addingTimeInterval(-10),
+            now: baseNow
+        ))
+
+        #expect(session.id == "codex:codex-42")
+        #expect(session.tool == .codex)
+        #expect(session.isDelegated)
+        #expect(session.title == "Delegiert · G-015 Neues UI im Stil der Apple-Widgets")
+        #expect(session.model == "GPT-6 Luna")
+        #expect(session.effort == "high")
+        #expect(session.project == "App-tests")
+        #expect(session.state == .working)
+        #expect(session.activity == "Shell: git status --short")
+    }
+
+    @Test func erkenntInteraktiveCodexWarteUndFertigZustaende() throws {
+        let lines = [
+            #"{"timestamp":"2026-12-13T17:00:00.000Z","type":"session_meta","payload":{"id":"codex-cli","cwd":"/tmp/demo/App","originator":"codex_cli_rs"}}"#,
+            #"{"timestamp":"2026-12-13T17:00:05.000Z","type":"event_msg","payload":{"type":"user_message","message":"Tests pruefen"}}"#,
+            #"{"timestamp":"2026-12-13T17:00:30.000Z","type":"event_msg","payload":{"type":"task_complete"}}"#,
+        ].joined(separator: "\n")
+        let data = Data(lines.utf8)
+
+        let waiting = try #require(CodexSessionReader.parse(
+            id: "rollout-cli",
+            headData: data,
+            tailData: data,
+            fileModifiedAt: baseNow.addingTimeInterval(-40),
+            now: baseNow
+        ))
+        #expect(waiting.state == .waiting)
+        #expect(!waiting.isDelegated)
+
+        let finished = try #require(CodexSessionReader.parse(
+            id: "rollout-cli",
+            headData: data,
+            tailData: data,
+            fileModifiedAt: baseNow.addingTimeInterval(-200),
+            now: baseNow
+        ))
+        #expect(finished.state == .finished)
+    }
+}
+
+// MARK: - Antigravity Parser & SQLite-Kopie
+
+struct AntigravitySessionReaderTests {
+    private let baseNow = Date(timeIntervalSince1970: 1_797_180_000)
+
+    @Test func extrahiertHaeufigstesModellAusBlobs() throws {
+        let blob1 = Data([0x0A, 0x1E]) + Data("gemini-4-hydrogen-tiered-xhigh".utf8) + Data([0x12, 0x04])
+        let blob2 = Data("prefix gemini-4-neon suffix gemini-4-hydrogen-tiered-xhigh".utf8)
+
+        let result = try #require(AntigravitySessionReader.parseModel(fromBlobs: [blob1, blob2]))
+        #expect(result.name == "Gemini 4 Hydrogen")
+        #expect(result.effort == "xhigh")
+    }
+
+    @Test func parstSummaryZeilenUndZustaende() {
+        let runningRow = AntigravitySessionReader.SummaryRow(
+            conversationID: "conv-1",
+            title: "Analyse starten",
+            status: "CASCADE_RUN_STATUS_RUNNING",
+            agentName: "research",
+            parentConversationID: nil,
+            nestingDepth: 0,
+            notFullyIdle: false,
+            stepCount: 9,
+            lastModifiedTime: baseNow.addingTimeInterval(-15),
+            workspaceURIs: #"["file:///tmp/demo/DokuProjekt"]"#
+        )
+        let running = AntigravitySessionReader.buildSession(
+            from: runningRow,
+            modelInfo: ("Gemini 4 Neon", nil),
+            now: baseNow
+        )
+        #expect(running.state == .working)
+        #expect(running.project == "DokuProjekt")
+        #expect(running.role == "research")
+        #expect(running.activity == "9 Schritte")
+
+        let idleChildRow = AntigravitySessionReader.SummaryRow(
+            conversationID: "conv-2",
+            title: "Unteraufgabe",
+            status: "CASCADE_RUN_STATUS_IDLE",
+            agentName: "self",
+            parentConversationID: "conv-1",
+            nestingDepth: 1,
+            notFullyIdle: false,
+            stepCount: 3,
+            lastModifiedTime: baseNow.addingTimeInterval(-30),
+            workspaceURIs: nil
+        )
+        let child = AntigravitySessionReader.buildSession(from: idleChildRow, modelInfo: nil, now: baseNow)
+        #expect(child.parentID == "antigravity:conv-1")
+        #expect(child.state == .finished)
+
+        let idleRootRow = AntigravitySessionReader.SummaryRow(
+            conversationID: "conv-3",
+            title: "Wartet auf Feedback",
+            status: "CASCADE_RUN_STATUS_IDLE",
+            agentName: nil,
+            parentConversationID: nil,
+            nestingDepth: 0,
+            notFullyIdle: false,
+            stepCount: 5,
+            lastModifiedTime: baseNow.addingTimeInterval(-40),
+            workspaceURIs: nil
+        )
+        let waiting = AntigravitySessionReader.buildSession(from: idleRootRow, modelInfo: nil, now: baseNow)
+        #expect(waiting.state == .waiting)
+    }
+
+    @Test func liestSQLiteUeberKopieUndIgnoriertDaemonOrdner() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("WingDeckAgyTest-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: root.appendingPathComponent("conversations", isDirectory: true), withIntermediateDirectories: true)
+        try fm.createDirectory(at: root.appendingPathComponent("daemon", isDirectory: true), withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        // daemon/*.json darf niemals eingelesen werden (synthetischer Platzhalter).
+        try Data(#"{"token":"secret-do-not-read"}"#.utf8).write(
+            to: root.appendingPathComponent("daemon/server.json")
+        )
+
+        let recentEpoch = Int64(baseNow.addingTimeInterval(-10).timeIntervalSince1970)
+        let oldEpoch = Int64(baseNow.addingTimeInterval(-30 * 3600).timeIntervalSince1970)
+
+        let summariesDB = root.appendingPathComponent("conversation_summaries.db")
+        try executeSQL(at: summariesDB, sql: """
+        CREATE TABLE conversation_summaries (
+            conversation_id TEXT,
+            title TEXT,
+            status TEXT,
+            agent_name TEXT,
+            parent_conversation_id TEXT,
+            nesting_depth INTEGER,
+            not_fully_idle INTEGER,
+            step_count INTEGER,
+            last_modified_time INTEGER,
+            workspace_uris TEXT
+        );
+        INSERT INTO conversation_summaries VALUES
+            ('c-active', 'Synthetische Aufgabe', 'CASCADE_RUN_STATUS_RUNNING', 'research', '', 0, 0, 7, \(recentEpoch), '["file:///tmp/demo/RepoA"]'),
+            ('c-old', 'Veraltete Aufgabe', 'CASCADE_RUN_STATUS_IDLE', '', '', 0, 0, 2, \(oldEpoch), '["file:///tmp/demo/RepoOld"]');
+        """)
+
+        let convDB = root.appendingPathComponent("conversations/c-active.db")
+        // Hex für "gemini-4-neon"
+        let hexModel = Data("gemini-4-neon".utf8).map { String(format: "%02X", $0) }.joined()
+        try executeSQL(at: convDB, sql: """
+        CREATE TABLE gen_metadata (id INTEGER, payload BLOB);
+        INSERT INTO gen_metadata VALUES (1, X'\(hexModel)');
+        """)
+
+        let scanned = AntigravitySessionReader.scan(rootDirectory: root, now: baseNow)
+        #expect(scanned.count == 1)
+        let first = try #require(scanned.first)
+        #expect(first.id == "antigravity:c-active")
+        #expect(first.model == "Gemini 4 Neon")
+        #expect(first.project == "RepoA")
+        #expect(first.state == .working)
+    }
+
+    private func executeSQL(at url: URL, sql: String) throws {
+        var db: OpaquePointer?
+        let openResult = sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE, nil)
+        #expect(openResult == SQLITE_OK)
+        defer { if let db { sqlite3_close(db) } }
+        let execResult = sqlite3_exec(db, sql, nil, nil, nil)
+        #expect(execResult == SQLITE_OK)
+    }
+}
+
+// MARK: - Copilot Parser
+
+struct CopilotSessionReaderTests {
+    private let baseNow = Date(timeIntervalSince1970: 1_797_180_000)
+
+    @Test func parstWorkspaceYamlUndEvents() throws {
+        let yaml = """
+        cwd: /tmp/demo/ServiceHub
+        name: "Unit-Tests stabilisieren"
+        client_name: copilot-cli
+        created_at: 2026-12-13T17:00:00Z
+        """
+        let events = [
+            #"{"type":"session.start","timestamp":"2026-12-13T17:00:00Z","data":{"selectedModel":"gpt-5.3-codex","reasoningEffort":"medium"}}"#,
+            #"{"type":"tool.execution_start","timestamp":"2026-12-13T17:01:00Z","data":{"toolCallId":"tc-1","toolName":"Edit","arguments":{"file_path":"/tmp/demo/ServiceHub/Worker.swift"}}}"#,
+        ].joined(separator: "\n")
+
+        let session = try #require(CopilotSessionReader.parse(
+            id: "cp-1",
+            workspaceYAML: yaml,
+            eventsHeadData: Data(events.utf8),
+            eventsTailData: Data(events.utf8),
+            fileModifiedAt: baseNow.addingTimeInterval(-12),
+            now: baseNow
+        ))
+
+        #expect(session.id == "copilot:cp-1")
+        #expect(session.tool == .copilot)
+        #expect(session.title == "Unit-Tests stabilisieren")
+        #expect(session.model == "GPT-5.3 Codex")
+        #expect(session.effort == "medium")
+        #expect(session.project == "ServiceHub")
+        #expect(session.state == .working)
+        #expect(session.activity == "Edit: Worker.swift")
+    }
+
+    @Test func erkenntDelegationUndIdleWartezustand() throws {
+        let yaml = """
+        cwd: /tmp/demo/ServiceHub-review
+        name: |
+          Du bist ein delegierter Agent.
+          # G-021: Schnittstelle pruefen
+        """
+        let events = [
+            #"{"type":"session.start","timestamp":"2026-12-13T17:00:00Z","data":{"selectedModel":"claude-sonnet-4-6"}}"#,
+            #"{"type":"session.idle","timestamp":"2026-12-13T17:02:00Z","data":{}}"#,
+        ].joined(separator: "\n")
+
+        let session = try #require(CopilotSessionReader.parse(
+            id: "cp-2",
+            workspaceYAML: yaml,
+            eventsTailData: Data(events.utf8),
+            fileModifiedAt: baseNow.addingTimeInterval(-45),
+            now: baseNow
+        ))
+
+        #expect(session.isDelegated)
+        #expect(session.title == "Delegiert · G-021 Schnittstelle pruefen")
+        #expect(session.state == .waiting)
+    }
+}
+
+// MARK: - Baumaufbau, Delegation, Sortierung & Aufbewahrung
+
+struct AgentTreeTests {
+    private let baseNow = Date(timeIntervalSince1970: 1_797_180_000)
+
+    private func makeSession(
+        id: String,
+        tool: AgentTool = .claude,
+        parentID: String? = nil,
+        project: String? = "Projekt",
+        projectPath: String? = "/tmp/demo/Projekt",
+        isDelegated: Bool = false,
+        state: AgentState = .working,
+        startedOffset: TimeInterval = -300,
+        updatedOffset: TimeInterval = -10
+    ) -> AgentSession {
+        AgentSession(
+            id: id,
+            tool: tool,
+            parentID: parentID,
+            title: "Sitzung \(id)",
+            project: project,
+            projectPath: projectPath,
+            isDelegated: isDelegated,
+            state: state,
+            startedAt: baseNow.addingTimeInterval(startedOffset),
+            updatedAt: baseNow.addingTimeInterval(updatedOffset)
+        )
+    }
+
+    @Test func sortiertWartetVorArbeitetVorFertigUndNachUpdatedAt() {
+        let finishedNew = makeSession(id: "f-new", state: .finished, updatedOffset: -5)
+        let workingOld = makeSession(id: "w-old", state: .working, updatedOffset: -30)
+        let workingNew = makeSession(id: "w-new", state: .working, updatedOffset: -5)
+        let waitingOld = makeSession(id: "wait-old", state: .waiting, updatedOffset: -60)
+        let waitingNew = makeSession(id: "wait-new", state: .waiting, updatedOffset: -25)
+
+        let roots = AgentTree.build([finishedNew, workingOld, workingNew, waitingOld, waitingNew])
+        #expect(roots.map(\.id) == ["wait-new", "wait-old", "w-new", "w-old", "f-new"])
+    }
+
+    @Test func haengtSubagentenUndDelegationenPerWorktreeGeschwisterEin() throws {
+        let claudeRoot = makeSession(
+            id: "claude:root",
+            tool: .claude,
+            project: "WingDeck",
+            projectPath: "/tmp/demo/WingDeck",
+            state: .working,
+            startedOffset: -600,
+            updatedOffset: -5
+        )
+        let claudeSub = makeSession(
+            id: "claude-sub:1",
+            tool: .claude,
+            parentID: "claude:root",
+            project: "WingDeck",
+            projectPath: "/tmp/demo/WingDeck",
+            state: .working,
+            startedOffset: -200,
+            updatedOffset: -8
+        )
+        let delegatedCodex = makeSession(
+            id: "codex:del-1",
+            tool: .codex,
+            project: "WingDeck-agents",
+            projectPath: "/tmp/demo/WingDeck-agents",
+            isDelegated: true,
+            state: .working,
+            startedOffset: -180,
+            updatedOffset: -3
+        )
+        let unmatchedDelegated = makeSession(
+            id: "copilot:del-2",
+            tool: .copilot,
+            project: "AnderesProjekt",
+            projectPath: "/tmp/demo/AnderesProjekt",
+            isDelegated: true,
+            state: .working,
+            startedOffset: -100,
+            updatedOffset: -2
+        )
+
+        let roots = AgentTree.build([claudeRoot, claudeSub, delegatedCodex, unmatchedDelegated])
+        #expect(roots.count == 2)
+        let rootClaudeNode = try #require(roots.first { $0.id == "claude:root" })
+        #expect(rootClaudeNode.children.map(\.id) == ["codex:del-1", "claude-sub:1"])
+        #expect(roots.contains { $0.id == "copilot:del-2" })
+    }
+
+    @Test func blendetAlteBeendeteNachZehnMinutenAusUndZaehltLetzteStunde() {
+        let working = makeSession(id: "w1", state: .working, updatedOffset: -5)
+        let waiting = makeSession(id: "wait1", state: .waiting, updatedOffset: -30)
+        let finishedRecent = makeSession(id: "f-5m", state: .finished, updatedOffset: -300)
+        let finishedHalfHour = makeSession(id: "f-30m", state: .finished, updatedOffset: -1800)
+        let finishedOld = makeSession(id: "f-2h", state: .finished, updatedOffset: -7200)
+
+        let all = [working, waiting, finishedRecent, finishedHalfHour, finishedOld]
+        let visible = AgentTree.visibleNodes(from: all, now: baseNow)
+        #expect(visible.map(\.id) == ["wait1", "w1", "f-5m"])
+
+        let overview = AgentTree.overview(from: all, now: baseNow)
+        #expect(overview.workingCount == 1)
+        #expect(overview.waitingCount == 1)
+        #expect(overview.finishedLastHourCount == 2)
+        #expect(overview.subtitle == "1 aktiv · 1 wartet")
+    }
+}
+
+// MARK: - Abschnitt-Reihenfolge
+
+struct AgentDeckSectionTests {
+    @Test func agentenIstErsterAbschnittMitHotkeyEins() {
+        #expect(DeckSection.allCases.first == .agents)
+        #expect(DeckSection.agents.title == "Agenten")
+        #expect(DeckSection(number: 1) == .agents)
+        #expect(DeckSection(number: 2) == .system)
+        #expect(DeckSection(number: 7) == .actions)
+        #expect(DeckSection(number: 8) == nil)
+        #expect(DeckSection(storedValue: "Agenten") == .agents)
+        #expect(DeckSection(storedValue: "System") == .system)
+    }
+}

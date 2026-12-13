@@ -44,22 +44,24 @@ struct WidgetGridTests {
 
 struct DeckSectionTests {
     @Test func reihenfolgeUndDeutscheTitel() {
-        #expect(DeckSection.allCases == [.system, .power, .robot, .light, .usage, .actions])
-        #expect(DeckSection.allCases.map(\.title) == ["System", "Strom", "Roborock", "Licht", "KI", "Aktionen"])
+        #expect(DeckSection.allCases == [.agents, .system, .power, .robot, .light, .usage, .actions])
+        #expect(DeckSection.allCases.map(\.title) == ["Agenten", "System", "Strom", "Roborock", "Licht", "KI", "Aktionen"])
     }
 
     @Test func hotkeyNummerZuAbschnitt() {
-        #expect(DeckSection(number: 1) == .system)
-        #expect(DeckSection(number: 2) == .power)
-        #expect(DeckSection(number: 3) == .robot)
-        #expect(DeckSection(number: 4) == .light)
-        #expect(DeckSection(number: 5) == .usage)
-        #expect(DeckSection(number: 6) == .actions)
+        #expect(DeckSection(number: 1) == .agents)
+        #expect(DeckSection(number: 2) == .system)
+        #expect(DeckSection(number: 3) == .power)
+        #expect(DeckSection(number: 4) == .robot)
+        #expect(DeckSection(number: 5) == .light)
+        #expect(DeckSection(number: 6) == .usage)
+        #expect(DeckSection(number: 7) == .actions)
         #expect(DeckSection(number: 0) == nil)
-        #expect(DeckSection(number: 7) == nil)
+        #expect(DeckSection(number: 8) == nil)
     }
 
     @Test func alteUndNeueGespeicherteWerteAbbilden() {
+        #expect(DeckSection(storedValue: "Agenten") == .agents)
         #expect(DeckSection(storedValue: "System") == .system)
         #expect(DeckSection(storedValue: "Strom") == .power)
         #expect(DeckSection(storedValue: "Roborock") == .robot)
@@ -73,21 +75,21 @@ struct DeckSectionTests {
     }
 
     @Test func abschnittAusScrollposition() {
-        // Ganz oben: nur System liegt oberhalb der Schwelle.
+        // Ganz oben: nur Agenten liegt oberhalb der Schwelle.
         let top: [DeckSection: CGFloat] = [
-            .system: 76, .power: 350, .robot: 630, .light: 910, .usage: 1190, .actions: 1470,
+            .agents: 76, .system: 350, .power: 630, .robot: 910, .light: 1190, .usage: 1470, .actions: 1750,
         ]
-        #expect(DeckSection.activeSection(positions: top, threshold: 200) == .system)
+        #expect(DeckSection.activeSection(positions: top, threshold: 200) == .agents)
 
         // Strom-Titel oben angekommen.
         let atPower: [DeckSection: CGFloat] = [
-            .system: -200, .power: 80, .robot: 360, .light: 640, .usage: 920, .actions: 1200,
+            .agents: -480, .system: -200, .power: 80, .robot: 360, .light: 640, .usage: 920, .actions: 1200,
         ]
         #expect(DeckSection.activeSection(positions: atPower, threshold: 200) == .power)
 
         // Mehrere Titel über der Schwelle: letzter in Dokumentreihenfolge gewinnt.
         let atLight: [DeckSection: CGFloat] = [
-            .system: -750, .power: -470, .robot: -190, .light: 120, .usage: 400, .actions: 680,
+            .agents: -1030, .system: -750, .power: -470, .robot: -190, .light: 120, .usage: 400, .actions: 680,
         ]
         #expect(DeckSection.activeSection(positions: atLight, threshold: 200) == .light)
 
@@ -95,8 +97,8 @@ struct DeckSectionTests {
         #expect(DeckSection.activeSection(positions: atLight, threshold: 200, isAtBottom: true) == .actions)
 
         // Über den Anfang hinaus gezogen: Fallback auf ersten Abschnitt.
-        let overscrolled: [DeckSection: CGFloat] = [.system: 260, .power: 540]
-        #expect(DeckSection.activeSection(positions: overscrolled, threshold: 200) == .system)
+        let overscrolled: [DeckSection: CGFloat] = [.agents: 260, .system: 540]
+        #expect(DeckSection.activeSection(positions: overscrolled, threshold: 200) == .agents)
     }
 
     @MainActor

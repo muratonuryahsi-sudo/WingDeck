@@ -17,6 +17,7 @@ final class DeckWindow: NSPanel {
 /// Erstellt das Dashboard-Fenster selbst, weil SwiftUI-Szenen sich nicht gezielt auf einem Bildschirm platzieren lassen.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let displayManager: DisplayManager
+    let agents = AgentStore()
     let systemStats = SystemStatsProvider()
     let deckStore = DeckConfigStore()
     let accessibility = AccessibilityPermission()
@@ -52,6 +53,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let hostingView = NSHostingView(rootView: DeckView(runner: actionRunner)
                 .environment(displayManager)
+                .environment(agents)
                 .environment(systemStats)
                 .environment(deckStore)
                 .environment(accessibility)
@@ -71,6 +73,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if DemoMode.isEnabled() {
             actionRunner.isDemoMode = true
             DemoData.apply(
+                agents: agents,
                 systemStats: systemStats,
                 plugs: plugs,
                 robot: robot,
@@ -84,8 +87,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         systemStats.start()
         deckStore.load()
         deckStore.startWatching()
-        // Unter Tests keine Abfragen (Schlüsselbund-Dialoge, gh/agy-Prozesse).
+        // Unter Tests keine Abfragen (Schlüsselbund-Dialoge, gh/agy-Prozesse, Agent-Verzeichnisse).
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            agents.start()
             usage.start()
             plugs.start()
             robot.start()
@@ -93,8 +97,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         accessibility.startMonitoring()
     }
 
-    /// Helfer für die Steckdosen mit beenden (er endet sonst selbst, sobald WingDeck weg ist).
+    /// Helfer und Hintergrund-Scans beim Beenden sauber stoppen.
     func applicationWillTerminate(_ notification: Notification) {
+        agents.stop()
         plugs.stop()
         robot.stop()
     }
@@ -115,7 +120,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.displayManager.moveToNextDisplay()
             },
         ]
-        let digits = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6]
+        let digits = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7]
         for (index, section) in DeckSection.allCases.enumerated() where index < digits.count {
             shortcuts.append(.init(keyCode: digits[index], title: section.title) { [weak self] in
                 DeckNavigation.shared.select(section)

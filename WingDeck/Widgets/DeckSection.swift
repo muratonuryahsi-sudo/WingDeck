@@ -9,8 +9,9 @@ import CoreGraphics
 import Foundation
 import Observation
 
-/// Die sechs Abschnitte des Dashboards in ihrer festen Reihenfolge von oben nach unten.
+/// Die sieben Abschnitte des Dashboards in ihrer festen Reihenfolge von oben nach unten.
 nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hashable {
+    case agents = "Agenten"
     case system = "System"
     case power = "Strom"
     case robot = "Roborock"
@@ -36,6 +37,7 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
 
     var symbol: String {
         switch self {
+        case .agents: "person.3.sequence.fill"
         case .system: "gauge.with.dots.needle.67percent"
         case .power: "bolt.fill"
         case .robot: "robotic.vacuum.fill"
@@ -45,7 +47,7 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
         }
     }
 
-    /// Abschnitt 1…6 für die globalen Hotkeys ⌃⌥⌘1–6.
+    /// Abschnitt 1…7 für die globalen Hotkeys ⌃⌥⌘1–7.
     init?(number: Int) {
         let sections = Self.allCases
         guard number >= 1, number <= sections.count else { return nil }
@@ -79,7 +81,7 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
         if isAtBottom, let last = ordered.last(where: { positions[$0] != nil }) {
             return last
         }
-        var current = ordered.first ?? .system
+        var current = ordered.first ?? .agents
         for section in ordered {
             if let y = positions[section], y <= threshold {
                 current = section
@@ -89,7 +91,7 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
     }
 }
 
-/// Gemeinsamer Navigationszustand für die schwebende Leiste und globale Hotkeys ⌃⌥⌘1–6.
+/// Gemeinsamer Navigationszustand für die schwebende Leiste und globale Hotkeys ⌃⌥⌘1–7.
 @Observable
 final class DeckNavigation {
     static let shared = DeckNavigation()
@@ -119,9 +121,9 @@ final class DeckNavigation {
         self.persistsSelection = persistsSelection
         if persistsSelection {
             let stored = defaults.string(forKey: DeckSection.storageKey)
-            self.activeSection = stored.flatMap(DeckSection.init(storedValue:)) ?? .system
+            self.activeSection = stored.flatMap(DeckSection.init(storedValue:)) ?? .agents
         } else {
-            self.activeSection = .system
+            self.activeSection = .agents
         }
     }
 

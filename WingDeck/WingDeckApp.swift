@@ -17,6 +17,7 @@ struct WingDeckApp: App {
         Settings {
             SettingsView()
                 .environment(displays)
+                .environment(appDelegate.agents)
                 .environment(appDelegate.light)
                 .environment(appDelegate.accessibility)
                 .environment(appDelegate.plugs)

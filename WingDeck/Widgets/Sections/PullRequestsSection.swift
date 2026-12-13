@@ -201,72 +201,78 @@ private struct PullRequestCard: View {
         let isHighlighted = pr.reviewRequestedFromViewer
 
         Button(action: onSelect) {
-            VStack(alignment: .leading, spacing: 5) {
-                // Zeile 1: Repo · #Nummer, optional „Review von dir“, rechts Status-Kapsel + Alter.
-                HStack(alignment: .center, spacing: 6) {
-                    Text(repoTitle)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(Color.white.opacity(0.92))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+            HStack(alignment: .top, spacing: 12) {
+                // Wie auf GitHub: Pull-Request-Symbol links, grün offen, grau als Entwurf.
+                Image(systemName: "arrow.triangle.pull")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(pr.isDraft ? GitHubColors.draft : GitHubColors.open)
+                    .frame(width: 22)
+                    .padding(.top, 1)
 
-                    Text("· #\(pr.number)")
-                        .font(.system(size: 13, weight: .medium, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(WidgetPalette.secondaryText)
-                        .lineLimit(1)
-                        .layoutPriority(1)
+                VStack(alignment: .leading, spacing: 6) {
+                    // Zeile 1: Repository (Link-Blau), optional „Review von dir“, rechts Status.
+                    HStack(alignment: .center, spacing: 6) {
+                        Text(repoTitle)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(GitHubColors.link)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
 
-                    if pr.reviewRequestedFromViewer {
-                        Text("Review von dir")
-                            .font(.system(size: 10.5, weight: .semibold))
-                            .foregroundStyle(WidgetPalette.blue)
+                        if pr.reviewRequestedFromViewer {
+                            Text("Review von dir")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(WidgetPalette.blue)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(WidgetPalette.blue.opacity(0.18), in: Capsule())
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                        }
+
+                        Spacer(minLength: 6)
+
+                        PRStatusCapsule(status: pr.status)
+                    }
+
+                    // Zeile 2: Nummer gut sichtbar + Titel groß.
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("#\(pr.number)")
+                            .font(.system(size: 15, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
-                            .background(WidgetPalette.blue.opacity(0.18), in: Capsule())
-                            .lineLimit(1)
+                            .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                             .layoutPriority(1)
+
+                        Text(pr.title)
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
                     }
 
-                    Spacer(minLength: 6)
+                    // Zeile 3 (grau): wie GitHub „geöffnet vor … von …“, Branches, +/−.
+                    HStack(alignment: .center, spacing: 6) {
+                        Text("vor \(pr.ageText(at: now)) von \(pr.author) · \(pr.headRef) → \(pr.baseRef)")
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(WidgetPalette.secondaryText)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
 
-                    PRStatusCapsule(status: pr.status)
+                        Spacer(minLength: 6)
 
-                    Text(pr.ageText(at: now))
-                        .font(.system(size: 12, design: .rounded))
+                        HStack(spacing: 4) {
+                            Text("+\(pr.additions)")
+                                .foregroundStyle(GitHubColors.open)
+                            Text("−\(pr.deletions)")
+                                .foregroundStyle(GitHubColors.deleted)
+                        }
+                        .font(.system(size: 12.5, weight: .semibold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(WidgetPalette.secondaryText)
                         .lineLimit(1)
                         .layoutPriority(1)
-                }
-
-                // Zeile 2: Titel (streng einzeilig, damit alle Karten gleich hoch bleiben).
-                Text(pr.title)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                // Zeile 3 (grau): Autor · head → base · +120 −30.
-                HStack(alignment: .center, spacing: 6) {
-                    Text("\(pr.author) · \(pr.headRef) → \(pr.baseRef)")
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(WidgetPalette.secondaryText)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-
-                    Spacer(minLength: 6)
-
-                    HStack(spacing: 4) {
-                        Text("+\(pr.additions)")
-                            .foregroundStyle(WidgetPalette.green.opacity(0.9))
-                        Text("−\(pr.deletions)")
-                            .foregroundStyle(WidgetPalette.red.opacity(0.9))
                     }
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .layoutPriority(1)
                 }
             }
             .padding(16)
@@ -402,6 +408,8 @@ struct PullRequestDetailView: View {
     let now: Date
     let isBusy: Bool
     let actionError: String?
+    var comments: [PRComment]? = nil
+    var commentsError: String? = nil
     let onRequestMerge: () -> Void
     let onRequestApprove: () -> Void
 
@@ -410,9 +418,64 @@ struct PullRequestDetailView: View {
             VStack(alignment: .leading, spacing: 18) {
                 summaryCard
                 actionsCard
+                conversationCard
                 checksCard
             }
         }
+    }
+
+    // MARK: Unterhaltung
+
+    /// Kommentare, Reviews und Inline-Kommentare chronologisch wie auf GitHub.
+    private var conversationCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "bubble.left.and.bubble.right.fill")
+                    .foregroundStyle(GitHubColors.link)
+                Text("Unterhaltung")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                if let comments, !comments.isEmpty {
+                    Text("\(comments.count)")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 1)
+                        .background(Color.white.opacity(0.12), in: Capsule())
+                }
+                Spacer()
+            }
+
+            if let comments {
+                if comments.isEmpty {
+                    Text("Noch keine Kommentare.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(comments) { comment in
+                            PRCommentRow(comment: comment, isAuthor: comment.author == pr.author, now: now)
+                        }
+                    }
+                }
+            } else if let commentsError {
+                Text(commentsError)
+                    .font(.system(size: 13))
+                    .foregroundStyle(WidgetPalette.red)
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Kommentare werden geladen …")
+                        .font(.system(size: 13))
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(WidgetPalette.cardPlain, in: shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5))
     }
 
     private var summaryCard: some View {
@@ -441,7 +504,7 @@ struct PullRequestDetailView: View {
                     .lineLimit(1)
             }
 
-            Text(pr.title)
+            (Text(pr.title).foregroundStyle(.white) + Text("  #\(pr.number)").foregroundStyle(WidgetPalette.secondaryText))
                 .font(.system(size: 18, weight: .bold))
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
@@ -647,5 +710,398 @@ struct PullRequestDetailView: View {
         case .pending: Color(red: 255 / 255, green: 214 / 255, blue: 10 / 255)
         case .neutral: WidgetPalette.secondaryText
         }
+    }
+}
+
+
+/// Farben im Stil von GitHub (dunkles Thema).
+enum GitHubColors {
+    static let open = Color(red: 0.247, green: 0.725, blue: 0.314)      // #3fb950
+    static let draft = Color(red: 0.569, green: 0.596, blue: 0.631)     // #9198a1
+    static let link = Color(red: 0.267, green: 0.576, blue: 0.973)      // #4493f8
+    static let deleted = Color(red: 0.973, green: 0.318, blue: 0.286)   // #f85149
+}
+
+
+/// Ein Eintrag der Unterhaltung: Kopfzeile wie GitHub („autor hat kommentiert · vor 2 h“), Text als Markdown.
+struct PRCommentRow: View {
+    let comment: PRComment
+    let isAuthor: Bool
+    let now: Date
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(String(comment.author.prefix(1)).uppercased())
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(avatarColor, in: Circle())
+                Text(comment.author)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(action)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(WidgetPalette.secondaryText)
+                    .lineLimit(1)
+                if isAuthor {
+                    Text("Autor")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.2), lineWidth: 0.75))
+                }
+                Spacer(minLength: 6)
+                Text("vor \(PullRequest.relativeAge(from: comment.createdAt, to: now))")
+                    .font(.system(size: 12, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(WidgetPalette.secondaryText)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(headerTint, in: UnevenRoundedRectangle(topLeadingRadius: 12, topTrailingRadius: 12))
+
+            if case .inline(let path, let line) = comment.kind, !path.isEmpty {
+                Text(line.map { "\(path):\($0)" } ?? path)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(GitHubColors.link)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+            }
+
+            if !comment.body.isEmpty {
+                MarkdownBlocksView(text: comment.body)
+                    .padding(12)
+            } else if comment.kind == .description {
+                Text("Keine Beschreibung.")
+                    .font(.system(size: 13.5).italic())
+                    .foregroundStyle(WidgetPalette.secondaryText)
+                    .padding(12)
+            }
+        }
+        .background(Color.white.opacity(0.03), in: shape)
+        .overlay(shape.strokeBorder(borderColor, lineWidth: 0.75))
+    }
+
+    private var action: String {
+        switch comment.kind {
+        case .description: "hat den PR geöffnet"
+        case .comment: "hat kommentiert"
+        case .review(let state): PRComment.reviewTitle(state)
+        case .inline: "hat im Code kommentiert"
+        }
+    }
+
+    private var reviewState: String? {
+        if case .review(let state) = comment.kind { return state.uppercased() }
+        return nil
+    }
+
+    private var borderColor: Color {
+        if comment.kind == .description { return GitHubColors.link.opacity(0.45) }
+        return switch reviewState {
+        case "APPROVED": GitHubColors.open.opacity(0.6)
+        case "CHANGES_REQUESTED": GitHubColors.deleted.opacity(0.6)
+        default: Color.white.opacity(0.10)
+        }
+    }
+
+    private var headerTint: Color {
+        if comment.kind == .description { return GitHubColors.link.opacity(0.14) }
+        return switch reviewState {
+        case "APPROVED": GitHubColors.open.opacity(0.14)
+        case "CHANGES_REQUESTED": GitHubColors.deleted.opacity(0.14)
+        default: Color.white.opacity(0.05)
+        }
+    }
+
+    private var avatarColor: Color {
+        let palette: [Color] = [WidgetPalette.blue, WidgetPalette.purple, WidgetPalette.orange, WidgetPalette.green, WidgetPalette.indigo]
+        let sum = comment.author.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+        return palette[sum % palette.count]
+    }
+
+    /// GitHub-Markdown grob darstellen (fett, Code, Links); Zeilenumbrüche bleiben erhalten.
+    static func markdown(_ text: String) -> AttributedString {
+        (try? AttributedString(
+            markdown: text,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
+        )) ?? AttributedString(text)
+    }
+}
+
+
+/// Stellt GitHub-Markdown vollständig dar (ohne Kürzen): Überschriften, Listen, Aufgaben, Zitate,
+/// Codeblöcke, Absätze. Inline-Formatierung (fett, kursiv, `Code`, Links) pro Block.
+struct MarkdownBlocksView: View {
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(MarkdownBlock.parse(text).enumerated()), id: \.offset) { _, block in
+                blockView(block)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+    }
+
+    @ViewBuilder
+    private func blockView(_ block: MarkdownBlock) -> some View {
+        switch block {
+        case .heading(let level, let content):
+            Text(Self.inline(content))
+                .font(.system(size: level <= 1 ? 19 : (level == 2 ? 17 : 15), weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.top, 4)
+        case .paragraph(let content):
+            Text(Self.inline(content))
+                .font(.system(size: 13.5))
+                .foregroundStyle(Color.white.opacity(0.9))
+                .fixedSize(horizontal: false, vertical: true)
+        case .listItem(let marker, let indent, let content):
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text(marker)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(marker == "☑" ? GitHubColors.open : WidgetPalette.secondaryText)
+                Text(Self.inline(content))
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(Color.white.opacity(0.9))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, CGFloat(indent) * 16)
+        case .quote(let content):
+            Text(Self.inline(content))
+                .font(.system(size: 13.5))
+                .foregroundStyle(WidgetPalette.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 10)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(Color.white.opacity(0.25)).frame(width: 3)
+                }
+        case .code(let content):
+            Text(content)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(Color.white.opacity(0.9))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        case .rule:
+            Rectangle().fill(Color.white.opacity(0.15)).frame(height: 1)
+        case .table(let header, let alignments, let rows):
+            MarkdownTableView(header: header, alignments: alignments, rows: rows)
+        }
+    }
+
+    static func inline(_ text: String) -> AttributedString {
+        (try? AttributedString(
+            markdown: text,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
+        )) ?? AttributedString(text)
+    }
+}
+
+/// Einfache Zerlegung von GitHub-Markdown in Blöcke.
+nonisolated enum MarkdownBlock: Equatable {
+    case heading(level: Int, text: String)
+    case paragraph(String)
+    case listItem(marker: String, indent: Int, text: String)
+    case quote(String)
+    case code(String)
+    case table(header: [String], alignments: [TableAlignment], rows: [[String]])
+    case rule
+
+    enum TableAlignment: Equatable { case leading, center, trailing }
+
+    static func parse(_ raw: String) -> [MarkdownBlock] {
+        // HTML-Kommentare (z. B. aus PR-Vorlagen) ausblenden.
+        var source = raw.replacingOccurrences(of: "\r\n", with: "\n")
+        while let start = source.range(of: "<!--"), let end = source.range(of: "-->", range: start.upperBound..<source.endIndex) {
+            source.removeSubrange(start.lowerBound..<end.upperBound)
+        }
+
+        var blocks: [MarkdownBlock] = []
+        var paragraph: [String] = []
+        var quote: [String] = []
+        var code: [String]?
+
+        func flush() {
+            if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))); paragraph = [] }
+            if !quote.isEmpty { blocks.append(.quote(quote.joined(separator: "\n"))); quote = [] }
+        }
+
+        let lines = source.components(separatedBy: "\n")
+        var index = 0
+        while index < lines.count {
+            let line = lines[index]
+            index += 1
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            // Tabelle: Kopfzeile mit |, darunter Trennzeile aus -, : und |.
+            if code == nil, trimmed.contains("|"), index < lines.count,
+               let alignments = tableAlignments(lines[index]) {
+                let header = tableCells(trimmed)
+                if header.count == alignments.count || header.count > 1 {
+                    flush()
+                    index += 1
+                    var rows: [[String]] = []
+                    while index < lines.count {
+                        let rowLine = lines[index].trimmingCharacters(in: .whitespaces)
+                        guard !rowLine.isEmpty, rowLine.contains("|") else { break }
+                        var cells = tableCells(rowLine)
+                        if cells.count < header.count { cells += Array(repeating: "", count: header.count - cells.count) }
+                        rows.append(Array(cells.prefix(header.count)))
+                        index += 1
+                    }
+                    let fitted = (0..<header.count).map { $0 < alignments.count ? alignments[$0] : .leading }
+                    blocks.append(.table(header: header, alignments: fitted, rows: rows))
+                    continue
+                }
+            }
+            if trimmed.hasPrefix("```") {
+                if let open = code {
+                    blocks.append(.code(open.joined(separator: "\n")))
+                    code = nil
+                } else {
+                    flush()
+                    code = []
+                }
+                continue
+            }
+            if code != nil { code?.append(line); continue }
+
+            if trimmed.isEmpty { flush(); continue }
+            if trimmed.hasPrefix("#") {
+                let level = trimmed.prefix(while: { $0 == "#" }).count
+                let rest = trimmed.dropFirst(level)
+                if level <= 6, rest.first == " " {
+                    flush()
+                    blocks.append(.heading(level: level, text: rest.trimmingCharacters(in: .whitespaces)))
+                    continue
+                }
+            }
+            if trimmed == "---" || trimmed == "***" || trimmed == "___" { flush(); blocks.append(.rule); continue }
+            if trimmed.hasPrefix(">") {
+                if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))); paragraph = [] }
+                quote.append(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
+                continue
+            }
+            let indent = (line.prefix(while: { $0 == " " }).count) / 2
+            if let item = listItem(trimmed) {
+                flush()
+                blocks.append(.listItem(marker: item.marker, indent: indent, text: item.text))
+                continue
+            }
+            if !quote.isEmpty { blocks.append(.quote(quote.joined(separator: "\n"))); quote = [] }
+            paragraph.append(trimmed)
+        }
+        if let open = code { blocks.append(.code(open.joined(separator: "\n"))) }
+        flush()
+        return blocks
+    }
+
+    /// Zellen einer Tabellenzeile; führende/abschließende | sind optional, \| bleibt Text.
+    static func tableCells(_ line: String) -> [String] {
+        var text = line.trimmingCharacters(in: .whitespaces)
+        if text.hasPrefix("|") { text.removeFirst() }
+        if text.hasSuffix("|") && !text.hasSuffix("\\|") { text.removeLast() }
+        var cells: [String] = []
+        var current = ""
+        var escaped = false
+        for character in text {
+            if escaped { current.append(character); escaped = false; continue }
+            if character == "\\" { escaped = true; continue }
+            if character == "|" { cells.append(current.trimmingCharacters(in: .whitespaces)); current = ""; continue }
+            current.append(character)
+        }
+        cells.append(current.trimmingCharacters(in: .whitespaces))
+        return cells
+    }
+
+    /// Trennzeile wie `| --- | :---: | ---: |` → Ausrichtungen, sonst nil.
+    static func tableAlignments(_ line: String) -> [TableAlignment]? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.contains("-"), trimmed.allSatisfy({ "|-: ".contains($0) }) else { return nil }
+        let cells = tableCells(trimmed)
+        guard !cells.isEmpty, cells.allSatisfy({ !$0.isEmpty && $0.contains("-") }) else { return nil }
+        return cells.map { cell in
+            switch (cell.hasPrefix(":"), cell.hasSuffix(":")) {
+            case (true, true): .center
+            case (false, true): .trailing
+            default: .leading
+            }
+        }
+    }
+
+    private static func listItem(_ line: String) -> (marker: String, text: String)? {
+        for bullet in ["- ", "* ", "+ "] where line.hasPrefix(bullet) {
+            let rest = String(line.dropFirst(2))
+            if rest.hasPrefix("[ ] ") { return ("☐", String(rest.dropFirst(4))) }
+            if rest.lowercased().hasPrefix("[x] ") { return ("☑", String(rest.dropFirst(4))) }
+            return ("•", rest)
+        }
+        let digits = line.prefix(while: \.isNumber)
+        if !digits.isEmpty, line.dropFirst(digits.count).hasPrefix(". ") {
+            return ("\(digits).", String(line.dropFirst(digits.count + 2)))
+        }
+        return nil
+    }
+}
+
+
+/// Markdown-Tabelle wie auf GitHub: Kopfzeile fett, Rahmenlinien, abwechselnde Zeilen; breit → horizontal scrollbar.
+struct MarkdownTableView: View {
+    let header: [String]
+    let alignments: [MarkdownBlock.TableAlignment]
+    let rows: [[String]]
+
+    var body: some View {
+        // Passt die Tabelle in die Breite, normal zeigen; sonst seitlich scrollbar.
+        ViewThatFits(in: .horizontal) {
+            grid
+            ScrollView(.horizontal, showsIndicators: false) { grid }
+        }
+    }
+
+    private var grid: some View {
+        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+            GridRow {
+                ForEach(header.indices, id: \.self) { column in
+                    cell(header[column], column: column, bold: true)
+                }
+            }
+            .background(Color.white.opacity(0.08))
+            ForEach(rows.indices, id: \.self) { row in
+                GridRow {
+                    ForEach(header.indices, id: \.self) { column in
+                        cell(rows[row][column], column: column, bold: false)
+                    }
+                }
+                .background(row % 2 == 1 ? Color.white.opacity(0.04) : Color.clear)
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func cell(_ text: String, column: Int, bold: Bool) -> some View {
+        let alignment = alignments[column]
+        return Text(MarkdownBlocksView.inline(text))
+            .font(.system(size: 13, weight: bold ? .semibold : .regular))
+            .foregroundStyle(Color.white.opacity(bold ? 1 : 0.9))
+            .multilineTextAlignment(alignment == .trailing ? .trailing : (alignment == .center ? .center : .leading))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 60, maxWidth: 320,
+                   alignment: alignment == .trailing ? .trailing : (alignment == .center ? .center : .leading))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .gridCellAnchor(alignment == .trailing ? .trailing : (alignment == .center ? .center : .leading))
+            .overlay(alignment: .trailing) { Rectangle().fill(Color.white.opacity(0.10)).frame(width: 0.75) }
+            .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.10)).frame(height: 0.75) }
     }
 }

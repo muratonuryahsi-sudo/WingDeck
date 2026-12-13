@@ -20,6 +20,12 @@ final class PullRequestStore {
     private(set) var isDemoMode = false
     private(set) var busyIDs: Set<String> = []
     private(set) var isRefreshing = false
+    /// Geladene Unterhaltungen je PR-ID, mit dem `updatedAt`-Stand, zu dem sie geladen wurden.
+    private(set) var comments: [String: [PRComment]] = [:]
+    private(set) var commentErrors: [String: String] = [:]
+    @ObservationIgnored private var commentStamps: [String: Date] = [:]
+    /// Laufende Abrufe je PR (Stand `updatedAt`), damit nichts doppelt startet und Altes nichts überschreibt.
+    @ObservationIgnored private var commentRequests: [String: Date] = [:]
 
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var demoReferenceDate: Date?
@@ -199,6 +205,36 @@ final class PullRequestStore {
         }
 
         await refresh()
+    }
+
+    /// Lädt die Unterhaltung eines PRs, wenn sie fehlt oder der PR seitdem aktualisiert wurde.
+    func loadComments(for pr: PullRequest) async {
+        if isDemoMode {
+            if comments[pr.id] == nil { comments[pr.id] = DemoData.pullRequestComments(for: pr) }
+            return
+        }
+        if comments[pr.id] != nil, commentStamps[pr.id] == pr.updatedAt { return }
+        guard commentRequests[pr.id] != pr.updatedAt,
+              let arguments = PullRequestCommentParser.arguments(repo: pr.repo, number: pr.number) else { return }
+        commentRequests[pr.id] = pr.updatedAt
+        let result: Result<[PRComment], Error>
+        do {
+            let data = try await CommandLine.run("gh", arguments, timeout: 30)
+            result = .success(try PullRequestCommentParser.parse(data))
+        } catch {
+            result = .failure(error)
+        }
+        // Inzwischen wurde ein neuerer Stand angefragt: dieses Ergebnis verwerfen.
+        guard commentRequests[pr.id] == pr.updatedAt else { return }
+        commentRequests[pr.id] = nil
+        switch result {
+        case .success(let parsed):
+            comments[pr.id] = parsed
+            commentStamps[pr.id] = pr.updatedAt
+            commentErrors[pr.id] = nil
+        case .failure(let error):
+            commentErrors[pr.id] = Self.friendlyErrorMessage(for: error)
+        }
     }
 
     /// Aktueller Bezugszeitpunkt (im Demomodus fest, damit Beispieldaten nicht altern).

@@ -349,3 +349,106 @@ struct HotkeyDescriptionTests {
         #expect(text == "Zum Abschnitt (Mac 1–5 · Zuhause 6–8)")
     }
 }
+
+struct PullRequestCommentTests {
+    @Test func unterhaltungParsen() throws {
+        let json = """
+        {"data":{"repository":{"pullRequest":{
+          "comments":{"nodes":[{"id":"c1","author":{"login":"anna"},"body":"Erster","createdAt":"2026-01-01T10:00:00Z"}]},
+          "reviews":{"nodes":[
+            {"id":"r1","author":{"login":"ben"},"body":"","state":"COMMENTED","submittedAt":"2026-01-01T11:00:00Z",
+             "comments":{"nodes":[{"id":"i1","author":{"login":"ben"},"body":"Hier","path":"a.swift","line":3,"createdAt":"2026-01-01T11:00:00Z"}]}},
+            {"id":"r2","author":null,"body":"","state":"APPROVED","submittedAt":"2026-01-01T12:00:00Z","comments":{"nodes":[]}}
+          ]}
+        }}}}
+        """
+        let comments = try PullRequestCommentParser.parse(Data(json.utf8))
+        #expect(comments.map(\.id) == ["c1", "i1", "r2"])
+        #expect(comments[1].kind == .inline(path: "a.swift", line: 3))
+        #expect(comments[2].kind == .review(state: "APPROVED"))
+        #expect(comments[2].author == "ghost")
+    }
+
+    @Test func graphQLFehlerWerden() {
+        let json = #"{"data":{"repository":{"pullRequest":{"comments":{"nodes":[]},"reviews":{"nodes":[]}}}},"errors":[{"message":"rate limit"}]}"#
+        #expect(throws: PullRequestError.self) { try PullRequestCommentParser.parse(Data(json.utf8)) }
+    }
+
+    @Test func argumenteFuerRepo() {
+        let args = PullRequestCommentParser.arguments(repo: "owner/app", number: 7) ?? []
+        #expect(args.contains("owner=owner"))
+        #expect(args.contains("name=app"))
+        #expect(args.contains("number=7"))
+        #expect(PullRequestCommentParser.arguments(repo: "kaputt", number: 1) == nil)
+    }
+}
+
+struct MarkdownBlockTests {
+    @Test func bloeckeErkennen() {
+        let text = """
+        <!-- Vorlage -->
+        ## Was
+
+        Erster Absatz
+        mit zweiter Zeile.
+
+        - [x] erledigt
+        - [ ] offen
+        1. eins
+
+        > Zitat
+
+        ```swift
+        let a = 1
+        ```
+        ---
+        """
+        let blocks = MarkdownBlock.parse(text)
+        #expect(blocks == [
+            .heading(level: 2, text: "Was"),
+            .paragraph("Erster Absatz\nmit zweiter Zeile."),
+            .listItem(marker: "☑", indent: 0, text: "erledigt"),
+            .listItem(marker: "☐", indent: 0, text: "offen"),
+            .listItem(marker: "1.", indent: 0, text: "eins"),
+            .quote("Zitat"),
+            .code("let a = 1"),
+            .rule,
+        ])
+    }
+
+    @Test func beschreibungZuerst() throws {
+        let json = """
+        {"data":{"repository":{"pullRequest":{"id":"pr1","body":"Beschreibung","createdAt":"2026-01-01T09:00:00Z","author":{"login":"anna"},
+          "comments":{"nodes":[{"id":"c1","author":{"login":"ben"},"body":"früher?","createdAt":"2025-12-31T10:00:00Z"}]},
+          "reviews":{"nodes":[]}}}}}
+        """
+        let comments = try PullRequestCommentParser.parse(Data(json.utf8))
+        #expect(comments.first?.kind == .description)
+        #expect(comments.first?.body == "Beschreibung")
+    }
+}
+
+
+struct MarkdownTableTests {
+    @Test func tabelleErkennen() {
+        let text = """
+        Messung:
+
+        | Fall | Zeit (s) | Ergebnis |
+        |:-----|-----:|:---:|
+        | klein | 1,2 | ok |
+        | groß | 8 |
+        Danach.
+        """
+        #expect(MarkdownBlock.parse(text) == [
+            .paragraph("Messung:"),
+            .table(header: ["Fall", "Zeit (s)", "Ergebnis"], alignments: [.leading, .trailing, .center],
+                   rows: [["klein", "1,2", "ok"], ["groß", "8", ""]]),
+            .paragraph("Danach."),
+        ])
+    }
+
+    @Test func pipeOhneTrennzeileBleibtText() {
+        #expect(MarkdownBlock.parse("a | b") == [.paragraph("a | b")])
+    }
+}

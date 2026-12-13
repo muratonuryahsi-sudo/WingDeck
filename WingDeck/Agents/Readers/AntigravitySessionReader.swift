@@ -84,8 +84,22 @@ nonisolated enum AntigravitySessionReader {
         }
 
         let conversationsDir = rootDirectory.appendingPathComponent("conversations", isDirectory: true)
+        var processRuns: [AgyProcessModels.Run]?
         return rows.map { row in
-            buildSession(from: row, modelInfo: model(for: row, in: conversationsDir, now: now), now: now)
+            let stored = model(for: row, in: conversationsDir, now: now)
+            var session = buildSession(from: row, modelInfo: stored, now: now)
+            // Laufende CLI-Läufe speichern kein Modell: aus den Prozessargumenten ergänzen.
+            if stored == nil, session.state == .working {
+                if processRuns == nil { processRuns = AgyProcessModels.runningRuns() }
+                if let run = AgyProcessModels.match(projectPath: session.projectPath, in: processRuns ?? []) {
+                    session = buildSession(
+                        from: row,
+                        modelInfo: (run.model.map(AgyProcessModels.displayName) ?? "Antigravity", run.effort),
+                        now: now
+                    )
+                }
+            }
+            return session
         }
     }
 

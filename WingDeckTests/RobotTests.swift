@@ -9,26 +9,26 @@ import Testing
 
 struct RobotTests {
     static let sample = """
-    {"updated_at": 1797178987.5, "interval": 15, "name": "Roborock Qrevo Curv", "model": "roborock.vacuum.a135",
-     "status": {"state": "charging", "battery": 100, "clean_time": 4115, "clean_area_m2": 64.3, "error": null,
+    {"updated_at": 1700000000, "interval": 15, "name": "Testroboter", "model": "roborock.vacuum.test",
+     "status": {"state": "charging", "battery": 100, "clean_time": 3600, "clean_area_m2": 50.5, "error": null,
                 "in_cleaning": false, "in_returning": false, "dock_state": "full", "wash_status": 0, "dry_status": 1},
      "consumables": [
-       {"id": "main_brush_work_time", "title": "Hauptbürste", "used": 1155429, "life": 1080000, "unit": "s"},
-       {"id": "side_brush_work_time", "title": "Seitenbürste", "used": 5789, "life": 720000, "unit": "s"},
-       {"id": "strainer_work_times", "title": "Sieb der Station", "used": 73, "life": 150, "unit": "x"}],
-     "summary": {"count": 476, "hours": 490.7, "area_m2": 20824, "dust_collections": 355},
-     "records": [{"begin": 1796991865, "duration": 4115, "area_m2": 64.3, "complete": true, "error": 0, "type": "all_zone"}],
+       {"id": "main_brush_work_time", "title": "Hauptbürste", "used": 1155600, "life": 1080000, "unit": "s"},
+       {"id": "side_brush_work_time", "title": "Seitenbürste", "used": 7200, "life": 720000, "unit": "s"},
+       {"id": "strainer_work_times", "title": "Sieb der Station", "used": 70, "life": 150, "unit": "x"}],
+     "summary": {"count": 100, "hours": 50, "area_m2": 1000, "dust_collections": 80},
+     "records": [{"begin": 1700000000, "duration": 3600, "area_m2": 50.5, "complete": true, "error": 0, "type": "all_zone"}],
      "error": null}
     """
 
     @Test func dekodiertHelferDatei() throws {
         let snapshot = try RobotSnapshot.decode(Data(Self.sample.utf8))
-        #expect(snapshot.name == "Roborock Qrevo Curv")
+        #expect(snapshot.name == "Testroboter")
         #expect(snapshot.status?.battery == 100)
         #expect(snapshot.status?.isDrying == true)
         #expect(snapshot.status?.isBusy == false)
-        #expect(snapshot.summary?.count == 476)
-        #expect(snapshot.records?.first?.areaM2 == 64.3)
+        #expect(snapshot.summary?.count == 100)
+        #expect(snapshot.records?.first?.areaM2 == 50.5)
     }
 
     @Test func dekodiertVerbindungsfehlerOhneStatus() throws {
@@ -45,7 +45,7 @@ struct RobotTests {
         #expect(parts[0].remainingText == "seit 21 h überfällig")
         #expect(!parts[1].isDue)
         #expect(parts[1].remainingText == "noch 198 h")
-        #expect(parts[2].remainingText == "noch 77 ×")
+        #expect(parts[2].remainingText == "noch 80 ×")
     }
 
     @Test func zustaendeAufDeutsch() {
@@ -59,7 +59,7 @@ struct RobotTests {
         #expect(RobotText.duration(4115) == "1 h 8 min")
         #expect(RobotText.duration(900) == "15 min")
         #expect(RobotText.area(64.3) == "64,3 m²")
-        #expect(RobotText.area(20824) == "20.824 m²")
+        #expect(RobotText.area(12345) == "12.345 m²")
     }
 }
 

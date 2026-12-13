@@ -115,6 +115,18 @@ struct UsageSection: View {
         // Primäres Meter: höchster effektiver Verbrauch, bei Gleichstand das erste.
         if let meter = primaryMeter(in: usage.meters, at: now) {
             let remaining = min(max(1 - meter.effectiveUsed(at: now), 0), 1)
+            // Veraltete Werte (z. B. Claude-Bridge seit Tagen ohne Update) nicht als aktuell ausgeben.
+            if let age = UsageFreshness.staleAge(updatedAt: usage.updatedAt, now: now) {
+                return GaugeEntry(
+                    id: entryID,
+                    fraction: remaining,
+                    color: WidgetPalette.secondaryText,
+                    centerText: "\(Int((remaining * 100).rounded())) %",
+                    sourceID: sourceID,
+                    title: usage.name,
+                    subtitle: "Stand vor \(shortCountdown(to: now, from: now.addingTimeInterval(-age)))"
+                )
+            }
             return GaugeEntry(
                 id: entryID,
                 fraction: remaining,
@@ -301,5 +313,18 @@ enum AgentAppIcon {
         }
         cache[key] = found
         return found
+    }
+}
+
+
+/// Ab wann Kontingentwerte als veraltet gelten.
+nonisolated enum UsageFreshness {
+    static let maxAge: TimeInterval = 3600
+
+    /// Alter in Sekunden, wenn älter als `maxAge`, sonst nil.
+    static func staleAge(updatedAt: Date?, now: Date) -> TimeInterval? {
+        guard let updatedAt else { return nil }
+        let age = now.timeIntervalSince(updatedAt)
+        return age > maxAge ? age : nil
     }
 }

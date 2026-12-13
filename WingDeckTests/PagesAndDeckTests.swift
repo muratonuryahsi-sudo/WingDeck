@@ -363,3 +363,13 @@ struct AgentAppIconTests {
         #expect(AgentAppIcon.candidates(sourceID: "Antigravity", usageName: "Claude and GPT models").first == "Antigravity")
     }
 }
+
+
+struct UsageFreshnessTests {
+    @Test func altNurUeberEinerStunde() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        #expect(UsageFreshness.staleAge(updatedAt: now.addingTimeInterval(-600), now: now) == nil)
+        #expect(UsageFreshness.staleAge(updatedAt: now.addingTimeInterval(-7200), now: now) == 7200)
+        #expect(UsageFreshness.staleAge(updatedAt: nil, now: now) == nil)
+    }
+}

@@ -87,6 +87,7 @@ private struct ConnectionSettings: View {
     @Environment(LightController.self) private var light
     @Environment(AccessibilityPermission.self) private var accessibility
     @Environment(PlugStore.self) private var plugs
+    @Environment(RobotStore.self) private var robot
     @State private var hasGoveeKey = GoveeKeychain.readKey() != nil
 
     private var bridgeInstalled: Bool {
@@ -126,6 +127,17 @@ private struct ConnectionSettings: View {
                 }
                 if let error = plugs.error {
                     Text(error).font(.callout).foregroundStyle(.red)
+                }
+            }
+            Section("Roborock") {
+                status("Helfer eingerichtet (~/.roborock-local, Anmeldung, Skript)", ok: robot.isConfigured)
+                if let name = robot.snapshot?.name {
+                    LabeledContent("Roboter", value: name)
+                }
+                if !robot.isConfigured {
+                    Text("Einmal im Terminal anmelden: ~/.roborock-local/venv/bin/roborock login --email …")
+                        .font(.callout.monospaced())
+                        .textSelection(.enabled)
                 }
             }
             Section("Claude") {

@@ -1,0 +1,100 @@
+//
+//  RobotStore.swift
+//  WingDeck
+//
+//  Roborock-Seite: startet den Helfer, liest dessen Status und schickt Befehle.
+//
+
+import Foundation
+import Observation
+
+@Observable
+final class RobotStore {
+    private(set) var snapshot: RobotSnapshot?
+    private(set) var error: String?
+    /// Befehl, der gerade läuft.
+    private(set) var pending: RobotCommand?
+
+    nonisolated static var supportDirectory: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/WingDeck")
+    }
+    nonisolated static var liveFile: URL { supportDirectory.appending(path: "roborock-live.json") }
+    nonisolated static var logFile: URL { supportDirectory.appending(path: "roborock.log") }
+    nonisolated static var helper: URL { supportDirectory.appending(path: "bin/wingdeck-roborock.py") }
+    nonisolated static var python: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appending(path: ".roborock-local/venv/bin/python")
+    }
+    /// Anmeldung aus `roborock login` (E-Mail-Code), nur lokal.
+    nonisolated static var login: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appending(path: ".roborock")
+    }
+
+    var isConfigured: Bool { helperProcess.isConfigured }
+
+    @ObservationIgnored private let helperProcess = HelperProcess(python: RobotStore.python, script: RobotStore.helper,
+                                                                  logFile: RobotStore.logFile, requiredFiles: [RobotStore.login])
+    @ObservationIgnored private var timer: Timer?
+
+    func start() {
+        guard timer == nil else { return }
+        reload()
+        ensureDaemon()
+        // Der Timer läuft auf dem Haupt-RunLoop, also bereits auf dem MainActor.
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.reload()
+                self?.ensureDaemon()
+            }
+        }
+    }
+
+    func stop() {
+        timer?.invalidate()
+        timer = nil
+        helperProcess.stop()
+    }
+
+    func reload() {
+        guard let data = try? Data(contentsOf: Self.liveFile),
+              let fresh = try? RobotSnapshot.decode(data) else { return }
+        if fresh != snapshot { snapshot = fresh }
+    }
+
+    private func ensureDaemon() {
+        switch helperProcess.ensureRunning() {
+        case .notConfigured:
+            error = "Roborock nicht eingerichtet (Python-Umgebung, Skript oder Anmeldung fehlen)."
+        case .failed(let message):
+            error = "Helfer startet nicht: \(message)"
+        case .started:
+            error = nil
+        case .running, .waiting:
+            break
+        }
+    }
+
+    /// Setzt Modus und Stärken und startet die Reinigung (gewählte Räume oder alles).
+    func clean(_ plan: RobotCleanPlan) async {
+        guard pending == nil else { return }
+        pending = .start
+        defer { pending = nil }
+        do {
+            _ = try await helperProcess.run(plan.arguments, timeout: 60)
+            error = nil
+        } catch {
+            self.error = "Starten: \(error.localizedDescription)"
+        }
+    }
+
+    func send(_ command: RobotCommand) async {
+        guard pending == nil else { return }
+        pending = command
+        defer { pending = nil }
+        do {
+            _ = try await helperProcess.run(["cmd", command.rawValue], timeout: 45)
+            error = nil
+        } catch {
+            self.error = "\(command.title): \(error.localizedDescription)"
+        }
+    }
+}

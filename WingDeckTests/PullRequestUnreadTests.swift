@@ -110,4 +110,21 @@ struct PullRequestUnreadTests {
         store.apply([pr(1)])
         #expect(store.unreadCount == 0)
     }
+
+    @Test func parserLiestZaehlerUndHeadCommit() throws {
+        let json = """
+        {"data": {"viewer": {"login": "alice", "repositories": {"nodes": [{
+          "nameWithOwner": "alice/app-core",
+          "pullRequests": {"nodes": [{
+            "number": 5, "title": "Beispiel", "url": "https://github.com/alice/app-core/pull/5",
+            "createdAt": "2026-12-10T10:00:00Z", "updatedAt": "2026-12-11T10:00:00Z",
+            "headRefOid": "abc123",
+            "comments": {"totalCount": 3}, "reviews": {"totalCount": 2},
+            "commits": {"totalCount": 7, "nodes": []}
+          }]}
+        }]}}}}
+        """
+        let parsed = try #require(try PullRequestParser.parse(Data(json.utf8)).prs.first)
+        #expect(PRSeenState(parsed) == PRSeenState(pr(commits: 7, comments: 3, reviews: 2, oid: "abc123")))
+    }
 }

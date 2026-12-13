@@ -553,10 +553,12 @@ struct DeckView: View {
                         }
                     }
                 )
+                // Geöffnet heißt gelesen, auch was währenddessen dazukommt.
+                .onChange(of: current, initial: true) { _, shown in
+                    pullRequests.markRead(shown)
+                }
                 // Unterhaltung beim Öffnen und nach jeder Aktualisierung des PRs (neue Kommentare) laden.
                 .task(id: "\(current.id)|\(current.updatedAt.timeIntervalSince1970)") {
-                    // Geöffnet heißt gelesen, auch was währenddessen dazukommt.
-                    pullRequests.markRead(current)
                     await pullRequests.loadComments(for: current)
                 }
             }

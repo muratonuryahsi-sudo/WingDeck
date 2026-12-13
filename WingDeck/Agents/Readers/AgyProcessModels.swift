@@ -57,7 +57,9 @@ nonisolated enum AgyProcessModels {
                 return hit
             }
         }
-        return allowSingleFallback && runs.count == 1 ? runs.first : nil
+        // Nur ein Lauf mit unbekanntem Ordner darf ohne Ordnervergleich zugeordnet werden.
+        guard allowSingleFallback, runs.count == 1, let only = runs.first, only.workingDirectory == nil else { return nil }
+        return only
     }
 
     /// „gemini-4-neon“ → „Gemini 4 Neon“.

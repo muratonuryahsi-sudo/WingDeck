@@ -101,7 +101,7 @@ nonisolated enum AntigravitySessionReader {
                 let info = stored ?? (run.model.map(AgyProcessModels.displayName) ?? "Antigravity", run.effort)
                 session = buildSession(from: row, modelInfo: info, now: now)
                 session.state = .working
-            } else if stored == nil, session.state == .working,
+            } else if stored == nil, session.state == .working, row.parentConversationID?.isEmpty ?? true,
                       let run = AgyProcessModels.match(projectPath: path, in: processRuns) {
                 session = buildSession(
                     from: row,

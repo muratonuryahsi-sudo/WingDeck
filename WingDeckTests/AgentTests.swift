@@ -606,6 +606,8 @@ struct AgyProcessModelTests {
         let b = AgyProcessModels.Run(workingDirectory: "/tmp/b", model: "m2", effort: nil)
         #expect(AgyProcessModels.match(projectPath: "/tmp/b", in: [a, b]) == b)
         #expect(AgyProcessModels.match(projectPath: "/tmp/c", in: [a, b]) == nil)
-        #expect(AgyProcessModels.match(projectPath: nil, in: [a]) == a)
+        #expect(AgyProcessModels.match(projectPath: nil, in: [a]) == nil)
+        let unknown = AgyProcessModels.Run(workingDirectory: nil, model: "m3", effort: nil)
+        #expect(AgyProcessModels.match(projectPath: "/tmp/x", in: [unknown]) == unknown)
     }
 }

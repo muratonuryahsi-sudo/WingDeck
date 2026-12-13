@@ -19,18 +19,32 @@ final class ModalPresenter {
         let on: Bool
     }
 
+    struct PRMergeConfirmation: Equatable {
+        let pr: PullRequest
+        var method: MergeMethod
+        var deleteBranch: Bool
+    }
+
     var plugConfirmation: PlugConfirmation?
     var robotStartConfirmation = false
     var saveLightPreset = false
+    var prMergeConfirmation: PRMergeConfirmation?
+    var prApproveConfirmation: PullRequest?
 
     var hasActiveModal: Bool {
-        plugConfirmation != nil || robotStartConfirmation || saveLightPreset
+        plugConfirmation != nil
+            || robotStartConfirmation
+            || saveLightPreset
+            || prMergeConfirmation != nil
+            || prApproveConfirmation != nil
     }
 
     func dismissAll() {
         plugConfirmation = nil
         robotStartConfirmation = false
         saveLightPreset = false
+        prMergeConfirmation = nil
+        prApproveConfirmation = nil
     }
 }
 
@@ -324,6 +338,120 @@ struct SavePresetOverlay: View {
                 }
             }
             .frame(maxWidth: 340)
+            .background(.ultraThinMaterial, in: shape)
+            .background(Color(red: 36 / 255, green: 36 / 255, blue: 38 / 255).opacity(0.84), in: shape)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
+            .shadow(color: .black.opacity(0.55), radius: 30, y: 14)
+            .padding(24)
+        }
+        .onKeyPress(.escape) {
+            onCancel()
+            return .handled
+        }
+    }
+}
+
+/// iOS-Alert-artiges Bestätigungs-Overlay zum Mergen eines Pull Requests mit Methodenwahl und Branch-Option.
+struct PRMergeConfirmOverlay: View {
+    let pr: PullRequest
+    let displayRepo: String
+    @Binding var method: MergeMethod
+    @Binding var deleteBranch: Bool
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+
+        ZStack {
+            Color.black.opacity(0.58)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onCancel)
+
+            VStack(spacing: 0) {
+                VStack(spacing: 12) {
+                    Image(systemName: "arrow.triangle.merge")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundStyle(WidgetPalette.green)
+                        .padding(.bottom, 2)
+
+                    Text("\(displayRepo) #\(pr.number) mergen?")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    Text(pr.title)
+                        .font(.system(size: 13))
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+
+                    if pr.mergeMethods.count > 1 {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Methode")
+                                .font(.system(size: 11.5, weight: .medium))
+                                .foregroundStyle(WidgetPalette.secondaryText)
+                            Picker("Methode", selection: $method) {
+                                ForEach(pr.mergeMethods) { option in
+                                    Text(option.title).tag(option)
+                                }
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 2)
+                    } else {
+                        Text("Methode: \(method.title)")
+                            .font(.system(size: 12.5, weight: .medium))
+                            .foregroundStyle(WidgetPalette.secondaryText)
+                    }
+
+                    Toggle(isOn: $deleteBranch) {
+                        Text("Branch löschen")
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(.white)
+                    }
+                    .toggleStyle(.switch)
+                    .tint(WidgetPalette.green)
+                    .padding(.top, 2)
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 20)
+
+                Rectangle()
+                    .fill(WidgetPalette.separator)
+                    .frame(height: 0.5)
+
+                HStack(spacing: 0) {
+                    Button(action: onCancel) {
+                        Text("Abbrechen")
+                            .font(.system(size: 16, weight: .regular))
+                            .foregroundStyle(WidgetPalette.blue)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Rectangle()
+                        .fill(WidgetPalette.separator)
+                        .frame(width: 0.5, height: 48)
+
+                    Button(action: onConfirm) {
+                        Text("Mergen")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(WidgetPalette.green)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(maxWidth: 370)
             .background(.ultraThinMaterial, in: shape)
             .background(Color(red: 36 / 255, green: 36 / 255, blue: 38 / 255).opacity(0.84), in: shape)
             .clipShape(shape)

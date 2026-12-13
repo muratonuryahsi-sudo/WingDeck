@@ -18,6 +18,7 @@ final class DeckWindow: NSPanel {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let displayManager: DisplayManager
     let agents = AgentStore()
+    let pullRequests = PullRequestStore()
     let systemStats = SystemStatsProvider()
     let deckStore = DeckConfigStore()
     let iconProvider = DeckIconProvider()
@@ -57,6 +58,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hostingView = NSHostingView(rootView: DeckView(runner: actionRunner)
                 .environment(displayManager)
                 .environment(agents)
+                .environment(pullRequests)
                 .environment(systemStats)
                 .environment(deckStore)
                 .environment(iconProvider)
@@ -80,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             iconProvider.isDemoMode = true
             DemoData.apply(
                 agents: agents,
+                pullRequests: pullRequests,
                 systemStats: systemStats,
                 plugs: plugs,
                 robot: robot,
@@ -97,6 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Unter Tests keine Abfragen (Schlüsselbund-Dialoge, gh/agy-Prozesse, Agent-Verzeichnisse, osascript).
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             agents.start()
+            pullRequests.start()
             usage.start()
             plugs.start()
             robot.start()
@@ -109,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Helfer und Hintergrund-Scans beim Beenden sauber stoppen.
     func applicationWillTerminate(_ notification: Notification) {
         agents.stop()
+        pullRequests.stop()
         plugs.stop()
         robot.stop()
         liveState.stop()
@@ -130,7 +135,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.displayManager.moveToNextDisplay()
             },
         ]
-        let digits = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7]
+        let digits = [
+            kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4,
+            kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8,
+        ]
         for (index, section) in DeckSection.allCases.enumerated() where index < digits.count {
             shortcuts.append(.init(keyCode: digits[index], title: section.title) { [weak self] in
                 DeckNavigation.shared.select(section)

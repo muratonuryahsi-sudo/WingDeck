@@ -1,0 +1,651 @@
+//
+//  PullRequestsSection.swift
+//  WingDeck
+//
+//  Abschnitt „PRs“: offene Pull Requests im Karten-Raster, große Übersichtsliste
+//  und Detailblatt mit Checks sowie Merge-/Approve-Aktionen.
+//
+
+import AppKit
+import CoreGraphics
+import Foundation
+import SwiftUI
+
+/// Abschnitt „PRs“ direkt unter „Agenten“ auf der Mac-Seite.
+struct PullRequestsSection: View {
+    @Environment(PullRequestStore.self) private var store
+    @Environment(\.widgetGrid) private var grid
+
+    var onSelectPR: (PullRequest) -> Void
+    var onShowAll: () -> Void
+
+    private static let maxVisible = 8
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let now = store.referenceDate(for: context.date)
+            let visible = Array(store.prs.prefix(Self.maxVisible))
+            let overflowCount = max(0, store.prs.count - visible.count)
+
+            VStack(alignment: .leading, spacing: grid.spacing) {
+                if store.prs.isEmpty {
+                    if let error = store.errorMessage {
+                        errorCard(error)
+                    } else {
+                        emptyCard
+                    }
+                } else {
+                    if let error = store.errorMessage {
+                        WidgetSectionNotice(
+                            symbol: "exclamationmark.triangle.fill",
+                            color: WidgetPalette.orange,
+                            text: error
+                        )
+                    }
+
+                    prCards(visible, now: now)
+
+                    if overflowCount > 0 {
+                        Button(action: onShowAll) {
+                            Text("+ \(overflowCount) weitere")
+                                .font(.system(size: 13, weight: .medium))
+                                .foregroundStyle(WidgetPalette.secondaryText)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Color.white.opacity(0.08), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+
+    // MARK: - Leer- & Fehlerkarte
+
+    private var emptyCard: some View {
+        let width = grid.frame(for: .medium).width
+        let shape = RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous)
+
+        return HStack(spacing: 12) {
+            Image(systemName: "arrow.triangle.pull")
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(WidgetPalette.secondaryText)
+
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Keine offenen Pull Requests")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(WidgetPalette.secondaryText)
+
+                if let updatedAt = store.lastUpdatedAt {
+                    Text("Stand \(updatedAt.formatted(date: .omitted, time: .shortened))")
+                        .font(.system(size: 12.5))
+                        .monospacedDigit()
+                        .foregroundStyle(WidgetPalette.secondaryText.opacity(0.8))
+                } else if store.isRefreshing {
+                    Text("Abfrage läuft …")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(WidgetPalette.secondaryText.opacity(0.8))
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 18)
+        .frame(width: width, alignment: .leading)
+        .background(WidgetPalette.cardPlain, in: shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5))
+    }
+
+    private func errorCard(_ message: String) -> some View {
+        let width = grid.frame(for: .medium).width
+        let shape = RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous)
+
+        return HStack(alignment: .center, spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(WidgetPalette.orange)
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Pull Requests nicht abrufbar")
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(message)
+                    .font(.system(size: 13))
+                    .foregroundStyle(WidgetPalette.secondaryText)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Spacer(minLength: 8)
+
+            if !store.isDemoMode {
+                CapsuleButton(
+                    title: "Neu laden",
+                    symbol: "arrow.clockwise",
+                    isLoading: store.isRefreshing
+                ) {
+                    Task { await store.refresh() }
+                }
+            }
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 16)
+        .frame(width: width, alignment: .leading)
+        .background(WidgetPalette.cardPlain, in: shape)
+        .overlay(shape.strokeBorder(WidgetPalette.orange.opacity(0.45), lineWidth: 0.75))
+    }
+
+    // MARK: - Karten-Raster
+
+    @ViewBuilder
+    private func prCards(_ items: [PullRequest], now: Date) -> some View {
+        let cardWidth = grid.frame(for: .medium).width
+
+        if grid.orientation == .landscape {
+            let rows = chunked(items, size: 2)
+            VStack(alignment: .leading, spacing: grid.spacing) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, pair in
+                    HStack(alignment: .top, spacing: grid.spacing) {
+                        ForEach(pair) { pr in
+                            PullRequestCard(
+                                pr: pr,
+                                viewer: store.viewer,
+                                now: now,
+                                width: cardWidth,
+                                cornerRadius: grid.cornerRadius,
+                                onSelect: { onSelectPR(pr) }
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            VStack(alignment: .leading, spacing: grid.spacing) {
+                ForEach(items) { pr in
+                    PullRequestCard(
+                        pr: pr,
+                        viewer: store.viewer,
+                        now: now,
+                        width: cardWidth,
+                        cornerRadius: grid.cornerRadius,
+                        onSelect: { onSelectPR(pr) }
+                    )
+                }
+            }
+        }
+    }
+
+    private func chunked<T>(_ items: [T], size: Int) -> [[T]] {
+        guard size > 0, !items.isEmpty else { return [] }
+        return stride(from: 0, to: items.count, by: size).map { start in
+            Array(items[start..<min(start + size, items.count)])
+        }
+    }
+}
+
+// MARK: - PR-Karte (fest 3 Zeilen, gleiche Höhe)
+
+private struct PullRequestCard: View {
+    let pr: PullRequest
+    let viewer: String
+    let now: Date
+    let width: CGFloat?
+    let cornerRadius: CGFloat
+    let onSelect: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        let repoTitle = PullRequestParser.displayRepo(pr.repo, viewer: viewer)
+        let isHighlighted = pr.reviewRequestedFromViewer
+
+        Button(action: onSelect) {
+            VStack(alignment: .leading, spacing: 5) {
+                // Zeile 1: Repo · #Nummer, optional „Review von dir“, rechts Status-Kapsel + Alter.
+                HStack(alignment: .center, spacing: 6) {
+                    Text(repoTitle)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.92))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+
+                    Text("· #\(pr.number)")
+                        .font(.system(size: 13, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+
+                    if pr.reviewRequestedFromViewer {
+                        Text("Review von dir")
+                            .font(.system(size: 10.5, weight: .semibold))
+                            .foregroundStyle(WidgetPalette.blue)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 2)
+                            .background(WidgetPalette.blue.opacity(0.18), in: Capsule())
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    PRStatusCapsule(status: pr.status)
+
+                    Text(pr.ageText(at: now))
+                        .font(.system(size: 12, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                }
+
+                // Zeile 2: Titel (streng einzeilig, damit alle Karten gleich hoch bleiben).
+                Text(pr.title)
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                // Zeile 3 (grau): Autor · head → base · +120 −30.
+                HStack(alignment: .center, spacing: 6) {
+                    Text("\(pr.author) · \(pr.headRef) → \(pr.baseRef)")
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+
+                    Spacer(minLength: 6)
+
+                    HStack(spacing: 4) {
+                        Text("+\(pr.additions)")
+                            .foregroundStyle(WidgetPalette.green.opacity(0.9))
+                        Text("−\(pr.deletions)")
+                            .foregroundStyle(WidgetPalette.red.opacity(0.9))
+                    }
+                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .layoutPriority(1)
+                }
+            }
+            .padding(16)
+            .frame(minWidth: width, maxWidth: width ?? .infinity, alignment: .leading)
+            .background {
+                ZStack {
+                    shape.fill(WidgetPalette.cardPlain)
+                    if isHighlighted {
+                        shape.fill(
+                            LinearGradient(
+                                colors: [WidgetPalette.blue.opacity(0.14), WidgetPalette.blue.opacity(0.03)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                    }
+                }
+            }
+            .clipShape(shape)
+            .overlay {
+                shape.strokeBorder(
+                    isHighlighted ? WidgetPalette.blue.opacity(0.6) : Color.white.opacity(0.06),
+                    lineWidth: isHighlighted ? 1.2 : 0.5
+                )
+            }
+            .opacity(pr.status == .draft ? 0.72 : 1)
+            .contentShape(shape)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// Farbige Status-Kapsel für Pull Requests.
+private struct PRStatusCapsule: View {
+    let status: PRStatus
+    var large: Bool = false
+
+    var body: some View {
+        Text(status.title)
+            .font(.system(size: large ? 13 : 11, weight: .semibold))
+            .foregroundStyle(status.color)
+            .padding(.horizontal, large ? 10 : 8)
+            .padding(.vertical, large ? 4 : 3)
+            .background(status.color.opacity(0.18), in: Capsule())
+            .lineLimit(1)
+            .layoutPriority(1)
+    }
+}
+
+// MARK: - Große Übersichtsliste für DetailSheet (.section(.pulls))
+
+/// Alle offenen Pull Requests in großer Listen-/Rasteransicht innerhalb eines `DetailSheet`.
+struct PullRequestsPageView: View {
+    @Environment(PullRequestStore.self) private var store
+    let orientation: Orientation
+    var onSelectPR: (PullRequest) -> Void
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            let now = store.referenceDate(for: context.date)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    HStack {
+                        if let updatedAt = store.lastUpdatedAt {
+                            Text("Stand \(updatedAt.formatted(date: .omitted, time: .shortened))")
+                                .font(.system(size: 14, weight: .medium))
+                                .monospacedDigit()
+                                .foregroundStyle(WidgetPalette.secondaryText)
+                        } else {
+                            Text("Offene Pull Requests")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(WidgetPalette.secondaryText)
+                        }
+
+                        Spacer()
+
+                        if !store.isDemoMode {
+                            CapsuleButton(
+                                title: "Aktualisieren",
+                                symbol: "arrow.clockwise",
+                                isLoading: store.isRefreshing
+                            ) {
+                                Task { await store.refresh() }
+                            }
+                        }
+                    }
+
+                    if let error = store.errorMessage {
+                        WidgetSectionNotice(
+                            symbol: "exclamationmark.triangle.fill",
+                            color: WidgetPalette.orange,
+                            text: error
+                        )
+                    }
+
+                    if store.prs.isEmpty {
+                        Text("Keine offenen Pull Requests.")
+                            .font(.system(size: 14))
+                            .foregroundStyle(WidgetPalette.secondaryText)
+                            .padding(.top, 12)
+                    } else {
+                        LazyVGrid(
+                            columns: Array(
+                                repeating: GridItem(.flexible(), spacing: 14),
+                                count: orientation == .portrait ? 1 : 2
+                            ),
+                            spacing: 14
+                        ) {
+                            ForEach(store.prs) { pr in
+                                PullRequestCard(
+                                    pr: pr,
+                                    viewer: store.viewer,
+                                    now: now,
+                                    width: nil,
+                                    cornerRadius: 20,
+                                    onSelect: { onSelectPR(pr) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Detailblatt für einzelnen Pull Request
+
+/// Inhalt für `DetailSheet`: Metadaten, Aktionen (Mergen, Approven, GitHub) und CI-Checks.
+struct PullRequestDetailView: View {
+    let pr: PullRequest
+    let viewer: String
+    let now: Date
+    let isBusy: Bool
+    let actionError: String?
+    let onRequestMerge: () -> Void
+    let onRequestApprove: () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                summaryCard
+                actionsCard
+                checksCard
+            }
+        }
+    }
+
+    private var summaryCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                PRStatusCapsule(status: pr.status, large: true)
+
+                if pr.reviewRequestedFromViewer {
+                    Text("Review von dir")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(WidgetPalette.blue)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(WidgetPalette.blue.opacity(0.18), in: Capsule())
+                        .lineLimit(1)
+                }
+
+                Spacer(minLength: 8)
+
+                Text("Erstellt vor \(pr.ageText(at: now)) · Aktualisiert vor \(pr.updatedAgeText(at: now))")
+                    .font(.system(size: 12.5, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(WidgetPalette.secondaryText)
+                    .lineLimit(1)
+            }
+
+            Text(pr.title)
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(.white)
+                .fixedSize(horizontal: false, vertical: true)
+
+            LazyVGrid(
+                columns: [GridItem(.adaptive(minimum: 150), alignment: .leading)],
+                alignment: .leading,
+                spacing: 12
+            ) {
+                metaChip(title: "Repository", value: pr.repo)
+                metaChip(title: "Autor", value: pr.author)
+                metaChip(title: "Branches", value: "\(pr.headRef) → \(pr.baseRef)")
+                metaChip(
+                    title: "Änderungen",
+                    value: "+\(pr.additions) −\(pr.deletions) · \(pr.changedFiles) \(pr.changedFiles == 1 ? "Datei" : "Dateien")"
+                )
+                metaChip(title: "Review", value: reviewLabel.text, valueColor: reviewLabel.color)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(WidgetPalette.cardPlain, in: shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5))
+    }
+
+    private var actionsCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let blockReason = pr.mergeBlockReason
+
+        return VStack(alignment: .leading, spacing: 12) {
+            if let actionError, !actionError.isEmpty {
+                WidgetSectionNotice(
+                    symbol: "exclamationmark.triangle.fill",
+                    color: WidgetPalette.red,
+                    text: actionError
+                )
+            }
+
+            HStack(spacing: 10) {
+                CapsuleButton(
+                    title: "Mergen",
+                    symbol: "arrow.triangle.merge",
+                    background: WidgetPalette.green,
+                    foreground: .black,
+                    isLoading: isBusy,
+                    isDisabled: blockReason != nil || isBusy
+                ) {
+                    onRequestMerge()
+                }
+
+                if pr.canApprove(viewer: viewer) {
+                    CapsuleButton(
+                        title: "Approven",
+                        symbol: "checkmark.seal.fill",
+                        background: WidgetPalette.blue.opacity(0.24),
+                        foreground: WidgetPalette.blue,
+                        isLoading: isBusy,
+                        isDisabled: isBusy
+                    ) {
+                        onRequestApprove()
+                    }
+                }
+
+                CapsuleButton(
+                    title: "Auf GitHub öffnen",
+                    symbol: "arrow.up.right.square",
+                    background: Color.white.opacity(0.14),
+                    foreground: .white
+                ) {
+                    NSWorkspace.shared.open(pr.url)
+                }
+
+                Spacer(minLength: 0)
+            }
+
+            if let blockReason {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 12.5, weight: .medium))
+                    Text("Mergen nicht möglich: \(blockReason)")
+                        .font(.system(size: 13))
+                }
+                .foregroundStyle(WidgetPalette.secondaryText)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(WidgetPalette.cardPlain, in: shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5))
+    }
+
+    private var checksCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        let passedCount = pr.checks.filter { $0.state == .success }.count
+
+        return VStack(alignment: .leading, spacing: 10) {
+            WidgetLabel(
+                title: "Checks",
+                symbol: "checkmark.shield",
+                color: checksHeaderColor,
+                trailing: pr.checks.isEmpty ? nil : "\(passedCount)/\(pr.checks.count)"
+            )
+
+            if pr.checks.isEmpty {
+                Text("Keine Checks gemeldet.")
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(WidgetPalette.secondaryText)
+                    .padding(.vertical, 4)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(pr.checks.enumerated()), id: \.offset) { index, check in
+                        VStack(spacing: 0) {
+                            HStack(spacing: 10) {
+                                Text(checkGlyph(for: check.state))
+                                    .font(.system(size: 13, weight: .bold))
+                                    .foregroundStyle(checkColor(for: check.state))
+                                    .frame(width: 22, height: 22)
+                                    .background(checkColor(for: check.state).opacity(0.18), in: Circle())
+
+                                Text(check.name)
+                                    .font(.system(size: 13.5))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+
+                                Spacer(minLength: 8)
+
+                                Text(checkStateTitle(for: check.state))
+                                    .font(.system(size: 12.5, weight: .medium))
+                                    .foregroundStyle(checkColor(for: check.state))
+                                    .lineLimit(1)
+                                    .layoutPriority(1)
+                            }
+                            .padding(.vertical, 8)
+
+                            if index < pr.checks.count - 1 {
+                                Rectangle()
+                                    .fill(WidgetPalette.separator)
+                                    .frame(height: 0.5)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(WidgetPalette.cardPlain, in: shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5))
+    }
+
+    private func metaChip(title: String, value: String, valueColor: Color = .white) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(WidgetPalette.secondaryText)
+            Text(value)
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(valueColor)
+                .lineLimit(1)
+                .truncationMode(.middle)
+        }
+    }
+
+    private var reviewLabel: (text: String, color: Color) {
+        switch pr.reviewDecision {
+        case "APPROVED": ("Freigegeben", WidgetPalette.green)
+        case "CHANGES_REQUESTED": ("Änderungen erbeten", WidgetPalette.orange)
+        case "REVIEW_REQUIRED": ("Review nötig", WidgetPalette.blue)
+        default: ("Ausstehend", WidgetPalette.secondaryText)
+        }
+    }
+
+    private var checksHeaderColor: Color {
+        if pr.hasFailedChecks { return WidgetPalette.red }
+        if pr.hasPendingChecks { return Color(red: 255 / 255, green: 214 / 255, blue: 10 / 255) }
+        if !pr.checks.isEmpty { return WidgetPalette.green }
+        return WidgetPalette.secondaryText
+    }
+
+    private func checkGlyph(for state: PullRequest.Check.State) -> String {
+        switch state {
+        case .success: "✓"
+        case .failure: "✗"
+        case .pending: "…"
+        case .neutral: "–"
+        }
+    }
+
+    private func checkStateTitle(for state: PullRequest.Check.State) -> String {
+        switch state {
+        case .success: "Bestanden"
+        case .failure: "Fehlgeschlagen"
+        case .pending: "Läuft"
+        case .neutral: "Neutral"
+        }
+    }
+
+    private func checkColor(for state: PullRequest.Check.State) -> Color {
+        switch state {
+        case .success: WidgetPalette.green
+        case .failure: WidgetPalette.red
+        case .pending: Color(red: 255 / 255, green: 214 / 255, blue: 10 / 255)
+        case .neutral: WidgetPalette.secondaryText
+        }
+    }
+}

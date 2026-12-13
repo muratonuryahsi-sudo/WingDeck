@@ -1,0 +1,226 @@
+//
+//  PullRequestStore.swift
+//  WingDeck
+//
+//  Lädt offene Pull Requests aller zugänglichen GitHub-Repositories über `gh api graphql`
+//  und führt Merge- und Approve-Aktionen über die GitHub CLI aus.
+//
+
+import Foundation
+import Observation
+
+/// Zentraler Store für den Abschnitt „PRs“. CLI-Aufrufe laufen asynchron im Hintergrund,
+/// Zustandsänderungen landen gebündelt auf dem MainActor.
+@Observable
+final class PullRequestStore {
+    private(set) var prs: [PullRequest] = []
+    private(set) var viewer: String = ""
+    private(set) var lastUpdatedAt: Date?
+    private(set) var errorMessage: String?
+    private(set) var isDemoMode = false
+    private(set) var busyIDs: Set<String> = []
+    private(set) var isRefreshing = false
+
+    @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var demoReferenceDate: Date?
+
+    /// GraphQL-Abfrage für alle offenen PRs des angemeldeten Kontos.
+    nonisolated static let graphQLQuery = """
+    query {
+      viewer {
+        login
+        repositories(first: 100, affiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], ownerAffiliations: [OWNER, COLLABORATOR, ORGANIZATION_MEMBER], isArchived: false, orderBy: {field: PUSHED_AT, direction: DESC}) {
+          nodes {
+            nameWithOwner
+            mergeCommitAllowed squashMergeAllowed rebaseMergeAllowed
+            pullRequests(states: OPEN, first: 20, orderBy: {field: UPDATED_AT, direction: DESC}) {
+              nodes {
+                number title url isDraft createdAt updatedAt additions deletions changedFiles
+                author { login }
+                headRefName baseRefName
+                mergeable mergeStateStatus reviewDecision viewerCanUpdate
+                reviewRequests(first: 10) { nodes { requestedReviewer { ... on User { login } } } }
+                commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 30) { nodes { ... on CheckRun { name conclusion status } ... on StatusContext { context state } } } } } } }
+              }
+            }
+          }
+        }
+      }
+    }
+    """
+
+    /// Einheitlicher Hinweis, wenn `gh` fehlt oder nicht angemeldet ist.
+    nonisolated static let authErrorMessage = "GitHub CLI nicht angemeldet – im Terminal gh auth login"
+
+    /// Untertitel für Abschnitts-Überschrift und Detailblatt.
+    var subtitle: String {
+        prs.isEmpty ? "keine offenen" : "\(prs.count) offen"
+    }
+
+    /// Befüllt den Store mit festen, neutralen Demodaten und beendet laufende Abfragen.
+    func applyDemo(prs: [PullRequest], viewer: String, now: Date = Date()) {
+        stop()
+        isDemoMode = true
+        demoReferenceDate = now
+        self.viewer = viewer
+        self.prs = PullRequestParser.sorted(prs)
+        self.lastUpdatedAt = now
+        self.errorMessage = nil
+        self.busyIDs = []
+    }
+
+    /// Startet die zyklische Abfrage über `gh` (Standard: alle 60 Sekunden).
+    func start(interval: Duration = .seconds(60)) {
+        guard !isDemoMode, task == nil else { return }
+
+        task = Task { [weak self] in
+            while !Task.isCancelled {
+                await self?.refresh()
+                try? await Task.sleep(for: interval)
+            }
+        }
+    }
+
+    /// Beendet die laufende Hintergrund-Abfrage.
+    func stop() {
+        task?.cancel()
+        task = nil
+    }
+
+    /// Lädt alle offenen Pull Requests einmalig über `gh api graphql`.
+    func refresh() async {
+        guard !isDemoMode, !isRefreshing else { return }
+        isRefreshing = true
+        defer { isRefreshing = false }
+
+        do {
+            let data = try await CommandLine.run(
+                "gh",
+                ["api", "graphql", "-f", "query=\(Self.graphQLQuery)"],
+                timeout: 30
+            )
+            let parsed = try PullRequestParser.parse(data)
+            guard !Task.isCancelled else { return }
+            viewer = parsed.viewer
+            if prs != parsed.prs {
+                prs = parsed.prs
+            }
+            lastUpdatedAt = Date()
+            errorMessage = nil
+        } catch {
+            guard !Task.isCancelled else { return }
+            errorMessage = Self.friendlyErrorMessage(for: error)
+        }
+    }
+
+    /// Mergt den Pull Request über `gh pr merge` und aktualisiert die Liste sofort danach.
+    func merge(_ pr: PullRequest, method: MergeMethod, deleteBranch: Bool) async throws {
+        guard !busyIDs.contains(pr.id) else { return }
+        busyIDs.insert(pr.id)
+        defer { busyIDs.remove(pr.id) }
+
+        if isDemoMode {
+            try? await Task.sleep(for: .milliseconds(200))
+            prs.removeAll { $0.id == pr.id }
+            return
+        }
+
+        var arguments = [
+            "pr", "merge",
+            String(pr.number),
+            "-R", pr.repo,
+            method.flag,
+        ]
+        if deleteBranch {
+            arguments.append("--delete-branch")
+        }
+
+        do {
+            _ = try await CommandLine.run("gh", arguments, timeout: 30)
+        } catch {
+            let mapped = Self.friendlyErrorMessage(for: error)
+            throw PullRequestError(message: mapped)
+        }
+
+        await refresh()
+    }
+
+    /// Gibt den Pull Request über `gh pr review --approve` frei und aktualisiert die Liste sofort danach.
+    func approve(_ pr: PullRequest) async throws {
+        guard !busyIDs.contains(pr.id) else { return }
+        busyIDs.insert(pr.id)
+        defer { busyIDs.remove(pr.id) }
+
+        if isDemoMode {
+            try? await Task.sleep(for: .milliseconds(200))
+            if let index = prs.firstIndex(where: { $0.id == pr.id }) {
+                let current = prs[index]
+                let updated = PullRequest(
+                    repo: current.repo,
+                    number: current.number,
+                    title: current.title,
+                    url: current.url,
+                    isDraft: current.isDraft,
+                    createdAt: current.createdAt,
+                    updatedAt: current.updatedAt,
+                    additions: current.additions,
+                    deletions: current.deletions,
+                    changedFiles: current.changedFiles,
+                    author: current.author,
+                    headRef: current.headRef,
+                    baseRef: current.baseRef,
+                    mergeable: current.mergeable,
+                    mergeStateStatus: current.mergeStateStatus == "BLOCKED" ? "CLEAN" : current.mergeStateStatus,
+                    reviewDecision: "APPROVED",
+                    viewerCanUpdate: current.viewerCanUpdate,
+                    reviewRequestedFromViewer: false,
+                    checksState: current.checksState,
+                    checks: current.checks,
+                    mergeMethods: current.mergeMethods
+                )
+                prs[index] = updated
+                prs = PullRequestParser.sorted(prs)
+            }
+            return
+        }
+
+        let arguments = [
+            "pr", "review",
+            String(pr.number),
+            "-R", pr.repo,
+            "--approve",
+        ]
+
+        do {
+            _ = try await CommandLine.run("gh", arguments, timeout: 30)
+        } catch {
+            let mapped = Self.friendlyErrorMessage(for: error)
+            throw PullRequestError(message: mapped)
+        }
+
+        await refresh()
+    }
+
+    /// Aktueller Bezugszeitpunkt (im Demomodus fest, damit Beispieldaten nicht altern).
+    func referenceDate(for now: Date = Date()) -> Date {
+        demoReferenceDate ?? now
+    }
+
+    /// Sucht einen Pull Request anhand seiner ID (für Live-Updates im Detailblatt).
+    func pullRequest(withID id: String) -> PullRequest? {
+        prs.first { $0.id == id }
+    }
+
+    /// Übersetzt fehlendes `gh` oder fehlende Anmeldung in einen klaren Hinweis.
+    nonisolated static func friendlyErrorMessage(for error: Error) -> String {
+        let raw = error.localizedDescription
+        let lower = raw.lowercased()
+        if lower.contains("gh nicht gefunden")
+            || lower.contains("auth")
+            || lower.contains("not logged")
+            || lower.contains("authentication") {
+            return authErrorMessage
+        }
+        return raw
+    }
+}

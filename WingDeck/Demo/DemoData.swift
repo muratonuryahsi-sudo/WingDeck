@@ -14,9 +14,120 @@ nonisolated enum DemoMode {
     }
 }
 
-/// Feste, neutrale Demodaten für alle sieben Bereiche (z. B. für README-Screenshots).
+/// Feste, neutrale Demodaten für alle acht Bereiche (z. B. für README-Screenshots).
 nonisolated enum DemoData {
     static let defaultPricePerKWh = 0.35
+    static let demoGitHubViewer = "alex"
+
+    static func pullRequests(now: Date = Date()) -> [PullRequest] {
+        PullRequestParser.sorted([
+            PullRequest(
+                repo: "alex/wingdeck",
+                number: 42,
+                title: "Abschnitt für offene Pull Requests ergänzen",
+                url: URL(string: "https://github.com/alex/wingdeck/pull/42")!,
+                isDraft: false,
+                createdAt: now.addingTimeInterval(-3 * 3600),
+                updatedAt: now.addingTimeInterval(-12 * 60),
+                additions: 340,
+                deletions: 48,
+                changedFiles: 6,
+                author: "alex",
+                headRef: "feature/pull-requests",
+                baseRef: "main",
+                mergeable: "MERGEABLE",
+                mergeStateStatus: "CLEAN",
+                reviewDecision: "APPROVED",
+                viewerCanUpdate: true,
+                reviewRequestedFromViewer: false,
+                checksState: "SUCCESS",
+                checks: [
+                    PullRequest.Check(name: "Build macOS", state: .success),
+                    PullRequest.Check(name: "Unit-Tests", state: .success),
+                    PullRequest.Check(name: "SwiftLint", state: .success),
+                ],
+                mergeMethods: [.merge, .squash, .rebase]
+            ),
+            PullRequest(
+                repo: "team-ui/notes-app",
+                number: 7,
+                title: "Offline-Suche mit Volltextindex beschleunigen",
+                url: URL(string: "https://github.com/team-ui/notes-app/pull/7")!,
+                isDraft: false,
+                createdAt: now.addingTimeInterval(-19 * 3600),
+                updatedAt: now.addingTimeInterval(-25 * 60),
+                additions: 120,
+                deletions: 30,
+                changedFiles: 4,
+                author: "sam",
+                headRef: "feat/search-index",
+                baseRef: "main",
+                mergeable: "MERGEABLE",
+                mergeStateStatus: "BLOCKED",
+                reviewDecision: "REVIEW_REQUIRED",
+                viewerCanUpdate: true,
+                reviewRequestedFromViewer: true,
+                checksState: "SUCCESS",
+                checks: [
+                    PullRequest.Check(name: "Tests", state: .success),
+                    PullRequest.Check(name: "Formatierung", state: .success),
+                ],
+                mergeMethods: [.squash, .rebase]
+            ),
+            PullRequest(
+                repo: "alex/cli-tools",
+                number: 19,
+                title: "Export-Befehl um JSON-Ausgabe erweitern",
+                url: URL(string: "https://github.com/alex/cli-tools/pull/19")!,
+                isDraft: false,
+                createdAt: now.addingTimeInterval(-5 * 3600),
+                updatedAt: now.addingTimeInterval(-4 * 60),
+                additions: 84,
+                deletions: 12,
+                changedFiles: 3,
+                author: "alex",
+                headRef: "feat/json-export",
+                baseRef: "main",
+                mergeable: "MERGEABLE",
+                mergeStateStatus: "CLEAN",
+                reviewDecision: nil,
+                viewerCanUpdate: true,
+                reviewRequestedFromViewer: false,
+                checksState: "PENDING",
+                checks: [
+                    PullRequest.Check(name: "Build", state: .success),
+                    PullRequest.Check(name: "Integrationstests", state: .pending),
+                ],
+                mergeMethods: [.squash]
+            ),
+            PullRequest(
+                repo: "team-ui/design-kit",
+                number: 104,
+                title: "Farbpalette für Hochkontrastmodus anpassen",
+                url: URL(string: "https://github.com/team-ui/design-kit/pull/104")!,
+                isDraft: false,
+                createdAt: now.addingTimeInterval(-2 * 86_400),
+                updatedAt: now.addingTimeInterval(-2 * 3600),
+                additions: 46,
+                deletions: 29,
+                changedFiles: 5,
+                author: "robin",
+                headRef: "fix/contrast-tokens",
+                baseRef: "main",
+                mergeable: "MERGEABLE",
+                mergeStateStatus: "UNSTABLE",
+                reviewDecision: "CHANGES_REQUESTED",
+                viewerCanUpdate: true,
+                reviewRequestedFromViewer: false,
+                checksState: "FAILURE",
+                checks: [
+                    PullRequest.Check(name: "Build", state: .success),
+                    PullRequest.Check(name: "Snapshot-Tests", state: .failure),
+                ],
+                mergeMethods: [.merge, .squash]
+            ),
+        ])
+    }
 
     static func agentSessions(now: Date = Date()) -> [AgentSession] {
         let claudeMainID = "demo-claude-dashboard"
@@ -486,6 +597,7 @@ nonisolated enum DemoData {
     @MainActor
     static func apply(
         agents: AgentStore,
+        pullRequests: PullRequestStore? = nil,
         systemStats: SystemStatsProvider,
         plugs: PlugStore,
         robot: RobotStore,
@@ -496,6 +608,7 @@ nonisolated enum DemoData {
         now: Date = Date()
     ) {
         agents.applyDemo(sessions: agentSessions(now: now), now: now)
+        pullRequests?.applyDemo(prs: Self.pullRequests(now: now), viewer: demoGitHubViewer, now: now)
         systemStats.applyDemo(snapshot: systemSnapshot(), downloadHistory: downloadHistory(), machineSubtitle: "MacBook Air")
         plugs.applyDemo(snapshot: plugSnapshot(now: now), pricePerKWh: defaultPricePerKWh)
         robot.applyDemo(snapshot: robotSnapshot(now: now))

@@ -88,9 +88,20 @@ struct DemoDataTests {
         #expect(config.groupedButtons().map(\.name) == ["Apps", "Medien", "System", "Fokus", "Licht"])
     }
 
+    @Test func pullRequestsDemodatenVollstaendig() {
+        let now = Date(timeIntervalSince1970: 1_797_173_400)
+        let prs = DemoData.pullRequests(now: now)
+        #expect(prs.count >= 3)
+        #expect(prs.first?.reviewRequestedFromViewer == true)
+        #expect(prs.contains { $0.status == .ready })
+        #expect(prs.contains { $0.status == .ciRunning })
+        #expect(prs.contains { $0.status == .ciFailed })
+    }
+
     @MainActor
     @Test func applyBefuelltAlleStoresImDemomodus() async {
         let agents = AgentStore()
+        let pullRequests = PullRequestStore()
         let systemStats = SystemStatsProvider()
         let plugs = PlugStore()
         let robot = RobotStore()
@@ -101,6 +112,7 @@ struct DemoDataTests {
 
         DemoData.apply(
             agents: agents,
+            pullRequests: pullRequests,
             systemStats: systemStats,
             plugs: plugs,
             robot: robot,
@@ -111,6 +123,7 @@ struct DemoDataTests {
         )
 
         #expect(agents.isDemoMode && !agents.sessions.isEmpty && !agents.visibleNodes().isEmpty)
+        #expect(pullRequests.isDemoMode && pullRequests.prs.count >= 3 && !pullRequests.viewer.isEmpty)
         #expect(systemStats.isDemoMode && systemStats.snapshot != nil && systemStats.downloadHistory.count == 60)
         #expect(plugs.isDemoMode && plugs.isConfigured && (plugs.snapshot?.plugs.count ?? 0) >= 3)
         #expect(robot.isDemoMode && robot.isConfigured && robot.snapshot?.status != nil && !robot.plan.rooms.isEmpty)

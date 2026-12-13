@@ -53,9 +53,9 @@ struct GoveeMessageTests {
 
     @Test func parstScanAntwort() throws {
         // Echte Antwort der H60A1.
-        let response = #"{"msg":{"cmd":"scan","data":{"ip":"192.168.2.92","device":"0F:28:D0:C9:07:15:4A:DA","sku":"H60A1","bleVersionHard":"1.02.00"}}}"#
+        let response = #"{"msg":{"cmd":"scan","data":{"ip":"10.0.0.20","device":"AA:BB:CC:DD:EE:FF:00:11","sku":"H60A1","bleVersionHard":"1.02.00"}}}"#
         let device = try #require(GoveeMessage.parseScan(Data(response.utf8)))
-        #expect(device == GoveeDevice(id: "0F:28:D0:C9:07:15:4A:DA", ip: "192.168.2.92", sku: "H60A1"))
+        #expect(device == GoveeDevice(id: "AA:BB:CC:DD:EE:FF:00:11", ip: "10.0.0.20", sku: "H60A1"))
     }
 
     @Test func parstStatusAntwort() throws {
@@ -71,8 +71,8 @@ struct GoveeMessageTests {
 }
 
 struct GoveeDeviceMatchTests {
-    private let lamp = GoveeDevice(id: "0F:28:D0:C9:07:15:4A:DA", ip: "192.168.2.92", sku: "H60A1")
-    private let strip = GoveeDevice(id: "AA:BB", ip: "192.168.2.50", sku: "H6159")
+    private let lamp = GoveeDevice(id: "AA:BB:CC:DD:EE:FF:00:11", ip: "10.0.0.20", sku: "H60A1")
+    private let strip = GoveeDevice(id: "AA:BB", ip: "10.0.0.21", sku: "H6159")
 
     @Test func ohneAngabeNurBeiGenauEinemGeraet() {
         #expect(GoveeDevice.select(nil, from: [lamp]) == lamp)
@@ -81,8 +81,8 @@ struct GoveeDeviceMatchTests {
     }
 
     @Test func passtAufIPIdOderSku() {
-        #expect(GoveeDevice.select("192.168.2.50", from: [lamp, strip]) == strip)
-        #expect(GoveeDevice.select("0f:28:d0:c9:07:15:4a:da", from: [lamp, strip]) == lamp)
+        #expect(GoveeDevice.select("10.0.0.21", from: [lamp, strip]) == strip)
+        #expect(GoveeDevice.select("aa:bb:cc:dd:ee:ff:00:11", from: [lamp, strip]) == lamp)
         #expect(GoveeDevice.select("h6159", from: [lamp, strip]) == strip)
         #expect(GoveeDevice.select("H9999", from: [lamp, strip]) == nil)
     }

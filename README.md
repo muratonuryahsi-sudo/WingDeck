@@ -1,0 +1,74 @@
+# WingDeck
+
+Ein persönliches Dashboard für macOS, das neben dem Hauptbildschirm lebt: auf dem iPad über Sidecar oder auf einem
+hochkant gestellten Monitor. Es zeigt den Zustand des Mac, den Stand meiner KI-Tools, den Stromverbrauch in der
+Wohnung und steuert Licht, Steckdosen und den Saugroboter. Alles lokal, ohne eigenen Server.
+
+Entstanden als Alternative zu einem Stream Deck, das nur Knöpfe kann: WingDeck zeigt auch, *was gerade los ist*.
+
+## Seiten
+
+| Seite | Inhalt |
+|---|---|
+| **System** | CPU, Arbeitsspeicher, Akku, Netzwerk, Laufzeit, Laufwerke und die Prozesse mit der höchsten Last |
+| **Actions** | Frei belegbare Knöpfe: Apps, Dateien, URLs, Kurzbefehle, Shell-Skripte, Tastenkombinationen, Licht |
+| **Light** | Govee-Leuchte über die lokale LAN-API: Ein/Aus, Helligkeit, Weißton, Farbe, Segmente, Szenen |
+| **AI** | Verbleibende Limits und Reset-Countdown für Claude, Codex, Copilot und Antigravity |
+| **Strom** | Drei Smart-Life-Steckdosen: Live-Leistung, Kosten heute/gestern/Monat, Hochrechnung, 30-Tage-Verlauf, Schalten mit Sicherheitsabfrage |
+| **Roborock** | Status, Akku, Start/Pause/Station, Räume und Modus (Saugen, Wischen, Stärke, Wasser), Verbrauchsteile, letzte Reinigungen |
+
+Bedienung per Finger wie am iPhone: Seiten folgen dem Wischen und rasten ein. Dazu globale Tastenkürzel
+(⌃⌥⌘W ein-/ausblenden, ⌃⌥⌘→ nächster Bildschirm, ⌃⌥⌘1–6 Seite wählen).
+
+## Technik
+
+- **Swift 6, SwiftUI und AppKit**, Observation, Swift Charts; macOS 27, keine Fremdbibliotheken in der App
+- **Fenster:** nicht aktivierendes `NSPanel`, das sich auf den gewählten Bildschirm legt und dem Hauptfenster
+  den Fokus nicht wegnimmt; Bildschirmwechsel und Sidecar-Verbindungen werden erkannt
+- **Seitenwechsel:** eigener Pager auf Basis der Scroll-Ereignisse, mit Richtungssperre, Vorhersage über die
+  Wischgeschwindigkeit und Gummiband am Rand
+- **Systemwerte** direkt aus Mach, `sysctl`, `getifaddrs` und IOKit
+- **Geräte im Heimnetz:**
+  - Govee in Swift über UDP (LAN-API), Szenen über die Govee-Cloud
+  - Steckdosen (Tuya-Protokoll 3.4) und Roborock über kleine Python-Helfer (`scripts/`), die WingDeck als
+    Kindprozesse startet und überwacht. Sie schreiben JSON, die App liest es und schickt Befehle
+  - Verbrauch der Steckdosen wird lokal in SQLite mitgezählt, weil die Hersteller-Cloud keine Historie herausgibt
+- **KI-Limits** aus lokalen Dateien und Kommandozeilen der Tools; Zugangsdaten nur aus dem Schlüsselbund
+- **Tests:** knapp 90 Tests mit Swift Testing für die reine Logik (Rechenregeln, Parser, Pager-Mathematik,
+  Befehlsaufbau). Systemaufrufe und Netzwerk sind davon getrennt, damit die Logik ohne Geräte testbar bleibt
+
+```
+WingDeck/
+  Views/      Seiten und Einstellungen (SwiftUI)
+  Display/    Fenster, Bildschirmwahl, Sidecar
+  System/     Systemwerte (Sampler + reine Rechenlogik)
+  Actions/    Knöpfe, Tastenkombinationen, Govee-LAN
+  Light/      Govee-Cloud und Lichtsteuerung
+  Usage/      KI-Limits
+  Plugs/      Steckdosen
+  Roborock/   Saugroboter
+  Helpers/    Python-Helfer als Kindprozess
+scripts/      Installation, Python-Helfer, Icon-Generator
+```
+
+## Datenschutz
+
+Schlüssel, Tokens und Anmeldungen liegen nur auf dem Mac (Schlüsselbund bzw. Dateien mit `chmod 600` im
+Home-Verzeichnis), nie im Repository. Die Geräte werden im lokalen Netz angesprochen.
+
+## Selbst bauen
+
+Gebaut für mein eigenes Setup, daher ohne Installer. Mit Xcode 27:
+
+```bash
+./scripts/install.sh   # Release-Build nach ~/Applications/WingDeck.app
+```
+
+Die Seiten für Steckdosen und Roborock brauchen zusätzlich eine Python-Umgebung mit `tinytuya` bzw.
+`python-roborock` und die eigenen Gerätezugänge. Ohne sie zeigen die Seiten, was fehlt.
+
+Tests:
+
+```bash
+xcodebuild -project WingDeck.xcodeproj -scheme WingDeck -destination 'platform=macOS' -only-testing:WingDeckTests test
+```

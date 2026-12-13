@@ -204,7 +204,7 @@ nonisolated enum AgentText {
         }
 
         // Datenschutz: keine Prompts, Suchanfragen oder ganzen URLs; nur Beschreibung/Typ, bei URLs der Host.
-        for key in ["description", "subagent_type", "pattern"] {
+        for key in ["description", "subagent_type"] {
             if let value = input[key] as? String, !value.isEmpty {
                 return truncate(value, maxLength: 52)
             }
@@ -222,7 +222,14 @@ nonisolated enum AgentText {
             let text = String(word)
             return text.contains("/") ? (text.split(separator: "/").last.map(String.init) ?? text) : text
         }
-        return truncate(words.joined(separator: " "), maxLength: 40)
+        guard let program = words.first else { return "" }
+        // Zweites Wort nur, wenn es ein harmloses Unterkommando ist (git status, swift test),
+        // keine Zuweisung, kein Wert, keine Option mit Inhalt.
+        if words.count > 1, let sub = words.last, sub.count <= 16, !sub.contains("="),
+           sub.allSatisfy({ $0.isLetter || $0 == "-" }), sub.first?.isLetter == true {
+            return truncate("\(program) \(sub)", maxLength: 40)
+        }
+        return truncate(program, maxLength: 40)
     }
 
     /// Parst einen JSON-Argument-String (wie bei Codex/Copilot) und extrahiert einen kurzen Parameter.

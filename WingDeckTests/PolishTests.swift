@@ -44,24 +44,27 @@ struct WidgetGridTests {
 
 struct DeckSectionTests {
     @Test func reihenfolgeUndDeutscheTitel() {
-        #expect(DeckSection.allCases == [.agents, .system, .usage, .actions, .light, .robot, .power])
-        #expect(DeckSection.allCases.map(\.title) == ["Agenten", "System", "KI", "Deck", "Licht", "Roborock", "Strom"])
+        #expect(DeckSection.allCases == [.agents, .pulls, .system, .usage, .actions, .light, .robot, .power])
+        #expect(DeckSection.allCases.map(\.title) == ["Agenten", "PRs", "System", "KI", "Deck", "Licht", "Roborock", "Strom"])
     }
 
     @Test func hotkeyNummerZuAbschnitt() {
         #expect(DeckSection(number: 1) == .agents)
-        #expect(DeckSection(number: 2) == .system)
-        #expect(DeckSection(number: 3) == .usage)
-        #expect(DeckSection(number: 4) == .actions)
-        #expect(DeckSection(number: 5) == .light)
-        #expect(DeckSection(number: 6) == .robot)
-        #expect(DeckSection(number: 7) == .power)
+        #expect(DeckSection(number: 2) == .pulls)
+        #expect(DeckSection(number: 3) == .system)
+        #expect(DeckSection(number: 4) == .usage)
+        #expect(DeckSection(number: 5) == .actions)
+        #expect(DeckSection(number: 6) == .light)
+        #expect(DeckSection(number: 7) == .robot)
+        #expect(DeckSection(number: 8) == .power)
         #expect(DeckSection(number: 0) == nil)
-        #expect(DeckSection(number: 8) == nil)
+        #expect(DeckSection(number: 9) == nil)
     }
 
     @Test func alteUndNeueGespeicherteWerteAbbilden() {
         #expect(DeckSection(storedValue: "Agenten") == .agents)
+        #expect(DeckSection(storedValue: "PRs") == .pulls)
+        #expect(DeckSection(storedValue: "Pull Requests") == .pulls)
         #expect(DeckSection(storedValue: "System") == .system)
         #expect(DeckSection(storedValue: "Strom") == .power)
         #expect(DeckSection(storedValue: "Roborock") == .robot)

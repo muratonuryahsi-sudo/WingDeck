@@ -17,10 +17,12 @@ struct DeckView: View {
     private enum ActiveDetail: Equatable {
         case section(DeckSection)
         case agentSession(AgentSession)
+        case pullRequest(PullRequest)
     }
 
     @Environment(DisplayManager.self) private var displays
     @Environment(AgentStore.self) private var agents
+    @Environment(PullRequestStore.self) private var pullRequests
     @Environment(SystemStatsProvider.self) private var systemStats
     @Environment(PlugStore.self) private var plugs
     @Environment(RobotStore.self) private var robot
@@ -35,6 +37,8 @@ struct DeckView: View {
     @State private var newPresetName = ""
     /// Geöffnetes Detailblatt.
     @State private var activeDetail: ActiveDetail?
+    /// Fehlermeldung der letzten PR-Aktion im geöffneten Detailblatt.
+    @State private var prActionError: String?
 
     var body: some View {
         GeometryReader { proxy in
@@ -136,6 +140,7 @@ struct DeckView: View {
             withAnimation(.easeOut(duration: 0.16)) {
                 modals.dismissAll()
                 activeDetail = nil
+                prActionError = nil
             }
         }
     }
@@ -330,6 +335,74 @@ struct DeckView: View {
             .transition(.opacity)
             .onAppear { newPresetName = "" }
         }
+
+        if let mergeRequest = modals.prMergeConfirmation {
+            let repoName = PullRequestParser.displayRepo(mergeRequest.pr.repo, viewer: pullRequests.viewer)
+            PRMergeConfirmOverlay(
+                pr: mergeRequest.pr,
+                displayRepo: repoName,
+                method: Binding(
+                    get: { modals.prMergeConfirmation?.method ?? mergeRequest.method },
+                    set: { modals.prMergeConfirmation?.method = $0 }
+                ),
+                deleteBranch: Binding(
+                    get: { modals.prMergeConfirmation?.deleteBranch ?? mergeRequest.deleteBranch },
+                    set: { modals.prMergeConfirmation?.deleteBranch = $0 }
+                ),
+                onCancel: {
+                    withAnimation(.easeOut(duration: 0.16)) { modals.prMergeConfirmation = nil }
+                },
+                onConfirm: {
+                    let request = modals.prMergeConfirmation ?? mergeRequest
+                    withAnimation(.easeOut(duration: 0.16)) { modals.prMergeConfirmation = nil }
+                    prActionError = nil
+                    Task {
+                        do {
+                            try await pullRequests.merge(
+                                request.pr,
+                                method: request.method,
+                                deleteBranch: request.deleteBranch
+                            )
+                            if case .pullRequest(let openPR) = activeDetail, openPR.id == request.pr.id {
+                                closeDetail()
+                            }
+                        } catch {
+                            prActionError = error.localizedDescription
+                        }
+                    }
+                }
+            )
+            .transition(.opacity)
+        }
+
+        if let approvePR = modals.prApproveConfirmation {
+            let repoName = PullRequestParser.displayRepo(approvePR.repo, viewer: pullRequests.viewer)
+            AlertConfirmOverlay(
+                title: "\(repoName) #\(approvePR.number) approven?",
+                message: approvePR.title,
+                detail: "Von \(approvePR.author) · \(approvePR.headRef) → \(approvePR.baseRef)",
+                symbol: "checkmark.seal.fill",
+                symbolColor: WidgetPalette.green,
+                confirmTitle: "Approven",
+                confirmStyle: .accent(WidgetPalette.green),
+                onCancel: {
+                    withAnimation(.easeOut(duration: 0.16)) { modals.prApproveConfirmation = nil }
+                },
+                onConfirm: {
+                    let target = approvePR
+                    withAnimation(.easeOut(duration: 0.16)) { modals.prApproveConfirmation = nil }
+                    prActionError = nil
+                    Task {
+                        do {
+                            try await pullRequests.approve(target)
+                        } catch {
+                            prActionError = error.localizedDescription
+                        }
+                    }
+                }
+            )
+            .transition(.opacity)
+        }
     }
 
     // MARK: - Abschnitte
@@ -341,6 +414,15 @@ struct DeckView: View {
             AgentsSection { session in
                 openAgentDetail(session)
             }
+        case .pulls:
+            PullRequestsSection(
+                onSelectPR: { pr in
+                    openPullRequestDetail(pr)
+                },
+                onShowAll: {
+                    openDetail(.pulls)
+                }
+            )
         case .system:
             SystemSection { openDetail(.system) }
         case .power:
@@ -373,9 +455,17 @@ struct DeckView: View {
         }
     }
 
+    private func openPullRequestDetail(_ pr: PullRequest) {
+        prActionError = nil
+        withAnimation(.easeOut(duration: 0.18)) {
+            activeDetail = .pullRequest(pr)
+        }
+    }
+
     private func closeDetail() {
         withAnimation(.easeOut(duration: 0.18)) {
             activeDetail = nil
+            prActionError = nil
         }
     }
 
@@ -394,6 +484,10 @@ struct DeckView: View {
                 switch section {
                 case .agents:
                     EmptyView()
+                case .pulls:
+                    PullRequestsPageView(orientation: orientation) { pr in
+                        openPullRequestDetail(pr)
+                    }
                 case .system:
                     SystemPageView(orientation: orientation)
                 case .power:
@@ -422,6 +516,42 @@ struct DeckView: View {
             ) {
                 AgentSessionDetailView(session: current, now: agents.referenceDate())
             }
+
+        case .pullRequest(let tapped):
+            let current = pullRequests.pullRequest(withID: tapped.id) ?? tapped
+            let repoName = PullRequestParser.displayRepo(current.repo, viewer: pullRequests.viewer)
+            DetailSheet(
+                title: "\(repoName) #\(current.number)",
+                subtitle: "\(current.author) · \(current.headRef) → \(current.baseRef)",
+                symbol: DeckSection.pulls.symbol,
+                accent: current.status.color,
+                isBlockedByModal: modals.hasActiveModal,
+                onClose: closeDetail
+            ) {
+                PullRequestDetailView(
+                    pr: current,
+                    viewer: pullRequests.viewer,
+                    now: pullRequests.referenceDate(),
+                    isBusy: pullRequests.busyIDs.contains(current.id),
+                    actionError: prActionError,
+                    onRequestMerge: {
+                        if let method = current.preferredMergeMethod {
+                            withAnimation(.easeOut(duration: 0.16)) {
+                                modals.prMergeConfirmation = ModalPresenter.PRMergeConfirmation(
+                                    pr: current,
+                                    method: method,
+                                    deleteBranch: true
+                                )
+                            }
+                        }
+                    },
+                    onRequestApprove: {
+                        withAnimation(.easeOut(duration: 0.16)) {
+                            modals.prApproveConfirmation = current
+                        }
+                    }
+                )
+            }
         }
     }
 
@@ -436,6 +566,7 @@ struct DeckView: View {
     private func accentColor(for section: DeckSection) -> Color {
         switch section {
         case .agents: WidgetPalette.orange
+        case .pulls: WidgetPalette.green
         case .system: WidgetPalette.blue
         case .power: WidgetPalette.green
         case .robot: WidgetPalette.cyan
@@ -449,6 +580,8 @@ struct DeckView: View {
         switch section {
         case .agents:
             agents.overview().subtitle
+        case .pulls:
+            pullRequests.subtitle
         case .system:
             systemStats.machineSubtitle
         case .power:

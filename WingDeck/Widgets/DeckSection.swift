@@ -34,7 +34,7 @@ nonisolated enum DeckPage: String, CaseIterable, Identifiable, Sendable, Hashabl
     /// Die Abschnitte dieser Seite in fester Reihenfolge von oben nach unten.
     var sections: [DeckSection] {
         switch self {
-        case .mac: [.agents, .system, .usage, .actions]
+        case .mac: [.agents, .pulls, .system, .usage, .actions]
         case .home: [.light, .robot, .power]
         }
     }
@@ -53,9 +53,10 @@ nonisolated enum DeckPage: String, CaseIterable, Identifiable, Sendable, Hashabl
     }
 }
 
-/// Die sieben Abschnitte des Dashboards in fester Hotkey-Reihenfolge (Mac 1–4, Zuhause 5–7).
+/// Die acht Abschnitte des Dashboards in fester Hotkey-Reihenfolge (Mac 1–5, Zuhause 6–8).
 nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hashable {
     case agents = "Agenten"
+    case pulls = "PRs"
     case system = "System"
     case usage = "KI"
     case actions = "Deck"
@@ -71,7 +72,7 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
     /// Zugehörige Hauptseite (Mac oder Zuhause).
     var page: DeckPage {
         switch self {
-        case .agents, .system, .usage, .actions: .mac
+        case .agents, .pulls, .system, .usage, .actions: .mac
         case .light, .robot, .power: .home
         }
     }
@@ -82,6 +83,7 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
     /// Überschrift des Abschnitts im Feed.
     var heading: String {
         switch self {
+        case .pulls: "Pull Requests"
         case .usage: "KI-Limits"
         default: rawValue
         }
@@ -90,6 +92,7 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
     var symbol: String {
         switch self {
         case .agents: "person.3.sequence.fill"
+        case .pulls: "arrow.triangle.pull"
         case .system: "gauge.with.dots.needle.67percent"
         case .usage: "sparkles"
         case .actions: "square.grid.2x2.fill"
@@ -99,7 +102,7 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
         }
     }
 
-    /// Abschnitt 1…7 für die globalen Hotkeys ⌃⌥⌘1–7 (Mac zuerst, dann Zuhause).
+    /// Abschnitt 1…8 für die globalen Hotkeys ⌃⌥⌘1–8 (Mac zuerst, dann Zuhause).
     init?(number: Int) {
         let sections = Self.allCases
         guard number >= 1, number <= sections.count else { return nil }
@@ -113,6 +116,7 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
             return
         }
         switch storedValue {
+        case "Pull Requests", "Pulls": self = .pulls
         case "Aktionen", "Actions": self = .actions
         case "Light": self = .light
         case "AI": self = .usage
@@ -170,7 +174,7 @@ nonisolated enum PageSwipeDetector {
     }
 }
 
-/// Gemeinsamer Navigationszustand für Seitenwechsel, schwebende Leiste und globale Hotkeys ⌃⌥⌘1–7.
+/// Gemeinsamer Navigationszustand für Seitenwechsel, schwebende Leiste und globale Hotkeys ⌃⌥⌘1–8.
 @Observable
 final class DeckNavigation {
     static let shared = DeckNavigation()

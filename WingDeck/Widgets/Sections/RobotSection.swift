@@ -183,11 +183,13 @@ struct RobotSection: View {
     }
 
     private func statusSubtitle(snapshot: RobotSnapshot, status: RobotStatus) -> String {
-        if status.cleanAreaM2 != nil || status.cleanTime != nil {
-            let prefix = status.isBusy ? "Aktiv" : "Zuletzt"
-            let area = RobotText.area(status.cleanAreaM2 ?? 0)
-            let duration = RobotText.duration(status.cleanTime ?? 0)
-            return "\(prefix): \(area) · \(duration)"
+        // Während der Reinigung die laufenden Werte; sonst die letzte Reinigung aus dem Verlauf,
+        // weil der Roboter seine Statuswerte nach dem Andocken teils auf 0 setzt.
+        if status.isBusy {
+            return "Aktiv: \(RobotText.area(status.cleanAreaM2 ?? 0)) · \(RobotText.duration(status.cleanTime ?? 0))"
+        }
+        if let last = snapshot.records?.first {
+            return "Zuletzt: \(RobotText.area(last.areaM2)) · \(RobotText.duration(last.duration))"
         }
         return snapshot.name ?? "Saugroboter"
     }

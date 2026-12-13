@@ -37,6 +37,17 @@ struct PlugTests {
         #expect(PlugKind(name: "Kühlschrank") == .fridge)
         #expect(PlugKind(name: "Onur Bütün Sistem") == .system)
         #expect(PlugKind(name: "tv") == .normal)
+        #expect(PlugKind(name: "tv+ps5+roborock") == .strip)
+    }
+
+    @Test func mehrfachsteckdoseNachPlusGetrennt() throws {
+        var snapshot = try PlugSnapshot.decode(Data(Self.sample.utf8))
+        #expect(snapshot.plugs[1].devices.isEmpty)
+        #expect(snapshot.plugs[1].title == "tv")
+        let json = Self.sample.replacingOccurrences(of: #""name": "tv""#, with: #""name": "tv+ps5 + roborock ""#)
+        snapshot = try PlugSnapshot.decode(Data(json.utf8))
+        #expect(snapshot.plugs[1].devices == ["tv", "ps5", "roborock"])
+        #expect(snapshot.plugs[1].title == "tv · ps5 · roborock")
     }
 
     @Test func kostenUndHochrechnung() {

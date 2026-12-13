@@ -48,11 +48,21 @@ nonisolated struct PlugReading: Decodable, Identifiable, Sendable, Equatable {
     let error: String?
 
     var kind: PlugKind { PlugKind(name: name) }
+
+    /// Geräte an einer Mehrfachsteckdose, in der Smart-Life-App mit „+“ getrennt benannt
+    /// („tv+ps5+roborock“). Bei einem einzelnen Namen leer.
+    var devices: [String] { PlugKind.devices(in: name) }
+
+    /// Anzeigename: bei Mehrfachsteckdosen „tv · ps5 · …“.
+    var title: String {
+        let parts = devices
+        return parts.isEmpty ? name.trimmingCharacters(in: .whitespaces) : parts.joined(separator: " · ")
+    }
 }
 
 /// Steckdosen, deren Abschalten mehr als ein Gerät trifft, bekommen eine deutlichere Warnung.
 nonisolated enum PlugKind: Equatable, Sendable {
-    case system, fridge, normal
+    case system, fridge, strip, normal
 
     init(name: String) {
         let lower = name.lowercased()
@@ -60,15 +70,23 @@ nonisolated enum PlugKind: Equatable, Sendable {
             self = .system
         } else if lower.contains("buzdolab") || lower.contains("kühlschrank") || lower.contains("fridge") {
             self = .fridge
+        } else if !Self.devices(in: name).isEmpty {
+            self = .strip
         } else {
             self = .normal
         }
+    }
+
+    static func devices(in name: String) -> [String] {
+        let parts = name.split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        return parts.count > 1 ? parts : []
     }
 
     var symbol: String {
         switch self {
         case .system: "desktopcomputer"
         case .fridge: "refrigerator.fill"
+        case .strip: "poweroutlet.strip.fill"
         case .normal: "powerplug.fill"
         }
     }
@@ -81,6 +99,8 @@ nonisolated enum PlugKind: Equatable, Sendable {
             "mit den Monitoren; wieder einschalten geht dann über die Smart-Life-App."
         case .fridge:
             "Der Kühlschrank kühlt nicht mehr, bis du ihn wieder einschaltest."
+        case .strip:
+            "Die ganze Mehrfachsteckdose geht aus. Konsolen und Computer vorher herunterfahren."
         case .normal:
             "Alles, was an dieser Steckdose hängt, geht aus."
         }

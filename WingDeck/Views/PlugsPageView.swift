@@ -169,7 +169,7 @@ private struct PlugCard: View {
                 .frame(width: 36)
                 .foregroundStyle(isOn ? .yellow : .secondary)
             VStack(alignment: .leading, spacing: 2) {
-                Text(plug.name.trimmingCharacters(in: .whitespaces)).font(.title3.bold())
+                Text(plug.title).font(.title3.bold()).lineLimit(2)
                 Text(plug.online ? (isOn ? "Eingeschaltet" : "Ausgeschaltet") : "Nicht erreichbar")
                     .font(.caption)
                     .foregroundStyle(plug.online ? Color.secondary : Color.orange)
@@ -268,7 +268,7 @@ private struct ConfirmOverlay: View {
     let onCancel: () -> Void
     let onConfirm: () -> Void
 
-    private var name: String { confirmation.plug.name.trimmingCharacters(in: .whitespaces) }
+    private var name: String { confirmation.plug.title }
     private var kind: PlugKind { confirmation.plug.kind }
     private var isSevere: Bool { !confirmation.on && kind != .normal }
 
@@ -288,6 +288,12 @@ private struct ConfirmOverlay: View {
                     .multilineTextAlignment(.center)
                     .foregroundStyle(isSevere ? .white : .secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                if !confirmation.on, !confirmation.plug.devices.isEmpty {
+                    Text("Betroffen: " + confirmation.plug.devices.joined(separator: ", "))
+                        .font(.callout.bold())
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 HStack(spacing: 12) {
                     Button(action: onCancel) {
                         Text("Abbrechen").frame(maxWidth: .infinity).padding(.vertical, 14)

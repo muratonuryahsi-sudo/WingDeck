@@ -17,14 +17,17 @@ final class DeckWindow: NSPanel {
 /// Erstellt das Dashboard-Fenster selbst, weil SwiftUI-Szenen sich nicht gezielt auf einem Bildschirm platzieren lassen.
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let displayManager: DisplayManager
+    let agents = AgentStore()
     let systemStats = SystemStatsProvider()
     let deckStore = DeckConfigStore()
+    let iconProvider = DeckIconProvider()
+    let liveState = DeckLiveState()
     let accessibility = AccessibilityPermission()
     let light = LightController()
     let plugs = PlugStore()
     let robot = RobotStore()
     let usage = UsageStore()
-    private let actionRunner = ActionRunner()
+    private let actionRunner: ActionRunner
     private var window: DeckWindow?
     private let hotKeys = GlobalHotKeys()
 
@@ -34,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             LegacyMigration.run()
         }
         displayManager = DisplayManager()
+        actionRunner = ActionRunner(liveState: liveState)
         super.init()
     }
 
@@ -52,8 +56,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let hostingView = NSHostingView(rootView: DeckView(runner: actionRunner)
                 .environment(displayManager)
+                .environment(agents)
                 .environment(systemStats)
                 .environment(deckStore)
+                .environment(iconProvider)
+                .environment(liveState)
                 .environment(accessibility)
                 .environment(light)
                 .environment(usage)
@@ -70,13 +77,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if DemoMode.isEnabled() {
             actionRunner.isDemoMode = true
+            iconProvider.isDemoMode = true
             DemoData.apply(
+                agents: agents,
                 systemStats: systemStats,
                 plugs: plugs,
                 robot: robot,
                 light: light,
                 usage: usage,
-                deckStore: deckStore
+                deckStore: deckStore,
+                liveState: liveState
             )
             return
         }
@@ -84,19 +94,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         systemStats.start()
         deckStore.load()
         deckStore.startWatching()
-        // Unter Tests keine Abfragen (Schlüsselbund-Dialoge, gh/agy-Prozesse).
+        // Unter Tests keine Abfragen (Schlüsselbund-Dialoge, gh/agy-Prozesse, Agent-Verzeichnisse, osascript).
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            agents.start()
             usage.start()
             plugs.start()
             robot.start()
+        } else {
+            liveState.isSuspended = true
         }
         accessibility.startMonitoring()
     }
 
-    /// Helfer für die Steckdosen mit beenden (er endet sonst selbst, sobald WingDeck weg ist).
+    /// Helfer und Hintergrund-Scans beim Beenden sauber stoppen.
     func applicationWillTerminate(_ notification: Notification) {
+        agents.stop()
         plugs.stop()
         robot.stop()
+        liveState.stop()
     }
 
     /// Klick aufs Dock-Symbol holt das Dashboard zurück.
@@ -115,7 +130,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 self?.displayManager.moveToNextDisplay()
             },
         ]
-        let digits = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6]
+        let digits = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7]
         for (index, section) in DeckSection.allCases.enumerated() where index < digits.count {
             shortcuts.append(.init(keyCode: digits[index], title: section.title) { [weak self] in
                 DeckNavigation.shared.select(section)

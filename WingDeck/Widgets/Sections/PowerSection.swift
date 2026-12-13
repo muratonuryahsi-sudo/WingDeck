@@ -51,6 +51,16 @@ struct PowerSection: View {
 
     @ViewBuilder
     private func cards(now: Date) -> some View {
+        VStack(alignment: .leading, spacing: grid.spacing) {
+            mainCards(now: now)
+            if let snapshot = store.snapshot, !snapshot.plugs.isEmpty {
+                PlugUsageCard(plugs: snapshot.plugs, pricePerKWh: store.pricePerKWh, profiles: store.profiles, onTap: onOpenDetail)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func mainCards(now: Date) -> some View {
         if grid.orientation == .landscape {
             HStack(alignment: .top, spacing: grid.spacing) {
                 nowCard
@@ -197,5 +207,133 @@ struct PowerSection: View {
             return ("Aus", WidgetPalette.secondaryText)
         }
         return ("\(Int((plug.powerW ?? 0).rounded())) W", WidgetPalette.secondaryText)
+    }
+}
+
+
+// MARK: - Verbrauch je Steckdose
+
+/// Zeile der Verbrauchsübersicht: rein berechnet, damit testbar.
+nonisolated struct PlugUsageRow: Equatable, Identifiable, Sendable {
+    let id: String
+    let title: String
+    let liveText: String
+    let todayKwh: Double
+    let todayCost: Double
+    let monthKwh: Double
+    let monthCost: Double
+    /// Anteil an der aktuellen Gesamtleistung, 0…1 (reagiert sofort, anders als kWh-Zähler).
+    let share: Double
+    /// Stufe aus dem Lastprofil, z. B. „Desktop“ oder „Spielen“.
+    let loadLabel: String?
+    /// Kosten pro Stunde bei aktueller Leistung.
+    let hourlyCost: Double
+
+    /// Sortiert nach Monatsverbrauch absteigend.
+    static func rows(
+        for plugs: [PlugReading],
+        price: Double,
+        profiles: [String: PlugLoadProfile] = [:]
+    ) -> [PlugUsageRow] {
+        func liveWatts(_ plug: PlugReading) -> Double {
+            plug.online && plug.on != false ? max(0, plug.powerW ?? 0) : 0
+        }
+        let totalWatts = plugs.reduce(0.0) { $0 + liveWatts($1) }
+        return plugs.map { plug in
+            let watts = liveWatts(plug)
+            let live: String = if !plug.online {
+                "Offline"
+            } else if plug.on == false {
+                "Aus"
+            } else {
+                "\(Int((plug.powerW ?? 0).rounded())) W"
+            }
+            return PlugUsageRow(
+                id: plug.id,
+                title: plug.title,
+                liveText: live,
+                todayKwh: max(0, plug.todayKwh),
+                todayCost: PlugMath.cost(kwh: plug.todayKwh, price: price),
+                monthKwh: max(0, plug.monthKwh),
+                monthCost: PlugMath.cost(kwh: plug.monthKwh, price: price),
+                share: totalWatts > 0 ? watts / totalWatts : 0,
+                loadLabel: plug.online && plug.on != false ? profiles[plug.name]?.label(forWatts: watts) : nil,
+                hourlyCost: PlugMath.cost(kwh: watts / 1000, price: price)
+            )
+        }
+        .sorted { $0.monthKwh > $1.monthKwh }
+    }
+}
+
+/// Breite Karte: was jede Steckdose heute und diesen Monat verbraucht und kostet.
+private struct PlugUsageCard: View {
+    @Environment(\.widgetGrid) private var grid
+    let plugs: [PlugReading]
+    let pricePerKWh: Double
+    let profiles: [String: PlugLoadProfile]
+    let onTap: () -> Void
+
+    var body: some View {
+        let rows = PlugUsageRow.rows(for: plugs, price: pricePerKWh, profiles: profiles)
+        let shape = RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous)
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    WidgetLabel(title: "Verbrauch je Steckdose", symbol: "powerplug.fill", color: WidgetPalette.green)
+                    Spacer()
+                    Text("Balken: Anteil jetzt · Heute · Monat")
+                        .font(.system(size: 13))
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                }
+                ForEach(rows) { row in
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(row.title)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text(row.hourlyCost > 0
+                                 ? "\(row.liveText) · \(Int((row.hourlyCost * 100).rounded())) ct/h"
+                                 : row.liveText)
+                                .font(.system(size: 13))
+                                .monospacedDigit()
+                                .foregroundStyle(WidgetPalette.secondaryText)
+                            if let label = row.loadLabel {
+                                Text(label)
+                                    .font(.system(size: 12, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 2)
+                                    .background(WidgetPalette.green.opacity(0.35), in: Capsule())
+                            }
+                            Spacer(minLength: 8)
+                            Text("\(PlugMath.energy(row.todayKwh)) · \(PlugMath.euro(row.todayCost))")
+                                .font(.system(size: 14))
+                                .monospacedDigit()
+                                .foregroundStyle(WidgetPalette.secondaryText)
+                                .lineLimit(1)
+                            Text("\(PlugMath.energy(row.monthKwh)) · \(PlugMath.euro(row.monthCost))")
+                                .font(.system(size: 15, weight: .semibold))
+                                .monospacedDigit()
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .frame(minWidth: 150, alignment: .trailing)
+                        }
+                        GeometryReader { proxy in
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(Color.white.opacity(0.08))
+                                Capsule().fill(WidgetPalette.green)
+                                    .frame(width: max(4, proxy.size.width * row.share))
+                            }
+                        }
+                        .frame(height: 6)
+                    }
+                }
+            }
+            .padding(16)
+            .frame(width: grid.contentWidth, alignment: .leading)
+            .background(WidgetPalette.cardPlain, in: shape)
+        }
+        .buttonStyle(.plain)
     }
 }

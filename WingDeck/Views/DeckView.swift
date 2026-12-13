@@ -2,7 +2,8 @@
 //  DeckView.swift
 //  WingDeck
 //
-//  Hauptansicht: vertikal scrollender Widget-Feed mit schwebender Glas-Leiste oben.
+//  Hauptansicht: zwei Seiten (Mac · Zuhause) mit je eigenem vertikal scrollendem
+//  Widget-Feed, schwebender Glas-Leiste oben, Wischgeste und seitenspezifischer Tönung.
 //
 
 import AppKit
@@ -10,14 +11,21 @@ import CoreGraphics
 import Foundation
 import SwiftUI
 
-/// Hauptansicht des Dashboards: dunkler Verlauf, alle sechs Abschnitte untereinander,
-/// schwebende Kapsel-Leiste zum Springen und Nachverfolgen der Scrollposition.
+/// Hauptansicht des Dashboards: zwei Seiten (Mac und Zuhause), pro Seite ein vertikaler Feed,
+/// schwebende Kapsel-Leiste mit Segmentschalter und Abschnitts-Chips der aktiven Seite.
 struct DeckView: View {
+    private enum ActiveDetail: Equatable {
+        case section(DeckSection)
+        case agentSession(AgentSession)
+    }
+
     @Environment(DisplayManager.self) private var displays
+    @Environment(AgentStore.self) private var agents
     @Environment(SystemStatsProvider.self) private var systemStats
     @Environment(PlugStore.self) private var plugs
     @Environment(RobotStore.self) private var robot
     @Environment(LightController.self) private var light
+    @Environment(DeckLiveState.self) private var liveState
     @Environment(\.openSettings) private var openSettings
     let runner: ActionRunner
 
@@ -25,12 +33,8 @@ struct DeckView: View {
 
     @State private var modals = ModalPresenter()
     @State private var newPresetName = ""
-    @State private var sectionOffsets: [DeckSection: CGFloat] = [:]
-    @State private var isAtBottom = false
-    @State private var suppressScrollSyncUntil = Date.distantPast
-    @State private var didRestoreInitialSection = false
     /// Geöffnetes Detailblatt.
-    @State private var activeDetail: DeckSection?
+    @State private var activeDetail: ActiveDetail?
 
     var body: some View {
         GeometryReader { proxy in
@@ -38,52 +42,40 @@ struct DeckView: View {
             let grid = WidgetGrid(containerWidth: proxy.size.width, orientation: orientation)
 
             ZStack(alignment: .top) {
-                DeckBackground()
+                DeckBackground(page: navigation.activePage)
 
-                ScrollViewReader { scrollProxy in
-                    ScrollView(.vertical, showsIndicators: false) {
-                        // Feste sechs Abschnitte: VStack vermisst alle Köpfe sofort für präzises scrollTo.
-                        VStack(alignment: .leading, spacing: 28) {
-                            ForEach(DeckSection.allCases) { section in
-                                sectionBlock(section, grid: grid)
-                                    .id(section)
-                            }
+                ZStack {
+                    if navigation.activePage == .mac {
+                        PageFeedView(
+                            page: .mac,
+                            grid: grid,
+                            navigation: navigation,
+                            subtitle: { subtitle(for: $0) }
+                        ) { section in
+                            sectionContent(section)
                         }
-                        .padding(.horizontal, grid.margin)
-                    }
-                    .coordinateSpace(name: "deckFeed")
-                    .safeAreaPadding(.top, 76)
-                    .safeAreaPadding(.bottom, 40)
-                    .onScrollGeometryChange(for: Bool.self) { geo in
-                        let scrollable = geo.contentSize.height > geo.visibleRect.height + 20
-                        return scrollable && geo.visibleRect.maxY >= geo.contentSize.height - 20
-                    } action: { _, bottom in
-                        isAtBottom = bottom
-                        updateActiveSectionFromScroll()
-                    }
-                    .onChange(of: navigation.scrollRequest) { _, request in
-                        guard let request else { return }
-                        if activeDetail != nil || modals.hasActiveModal {
-                            withAnimation(.easeOut(duration: 0.16)) {
-                                modals.dismissAll()
-                                activeDetail = nil
-                            }
+                        .transition(.asymmetric(
+                            insertion: .move(edge: .leading).combined(with: .opacity),
+                            removal: .move(edge: .leading).combined(with: .opacity)
+                        ))
+                    } else {
+                        PageFeedView(
+                            page: .home,
+                            grid: grid,
+                            navigation: navigation,
+                            subtitle: { subtitle(for: $0) }
+                        ) { section in
+                            sectionContent(section)
                         }
-                        suppressScrollSyncUntil = Date().addingTimeInterval(0.45)
-                        withAnimation(.easeInOut(duration: 0.35)) {
-                            scrollProxy.scrollTo(request.section, anchor: .top)
-                        }
-                    }
-                    .onAppear {
-                        guard !didRestoreInitialSection else { return }
-                        didRestoreInitialSection = true
-                        let initial = navigation.activeSection
-                        if initial != .system {
-                            suppressScrollSyncUntil = Date().addingTimeInterval(0.45)
-                            scrollProxy.scrollTo(initial, anchor: .top)
-                        }
+                        .transition(.asymmetric(
+                            insertion: .move(edge: .trailing).combined(with: .opacity),
+                            removal: .move(edge: .trailing).combined(with: .opacity)
+                        ))
                     }
                 }
+                .frame(width: proxy.size.width, height: proxy.size.height)
+                .animation(.easeInOut(duration: 0.3), value: navigation.activePage)
+                .simultaneousGesture(pageSwipeGesture)
 
                 floatingBar
                     .padding(.top, 14)
@@ -103,24 +95,75 @@ struct DeckView: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .foregroundStyle(.white)
+        .onChange(of: navigation.scrollRequest) { _, request in
+            guard request != nil else { return }
+            dismissOverlays()
+        }
+        .onAppear {
+            liveState.setActive(navigation.activePage == .mac)
+        }
+        .onChange(of: navigation.activePage) { _, page in
+            liveState.setActive(page == .mac)
+        }
+        .onDisappear {
+            liveState.setActive(false)
+        }
+    }
+
+    // MARK: - Seitenwechsel & Gesten
+
+    private var pageSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 28, coordinateSpace: .local)
+            .onEnded { value in
+                guard activeDetail == nil, !modals.hasActiveModal else { return }
+                guard let target = PageSwipeDetector.targetPage(
+                    from: navigation.activePage,
+                    translation: value.translation
+                ) else { return }
+                switchPage(to: target)
+            }
+    }
+
+    private func switchPage(to page: DeckPage) {
+        dismissOverlays()
+        withAnimation(.easeInOut(duration: 0.3)) {
+            navigation.selectPage(page)
+        }
+    }
+
+    private func dismissOverlays() {
+        if activeDetail != nil || modals.hasActiveModal {
+            withAnimation(.easeOut(duration: 0.16)) {
+                modals.dismissAll()
+                activeDetail = nil
+            }
+        }
     }
 
     // MARK: - Schwebende Kapsel-Leiste
 
     private var floatingBar: some View {
         ViewThatFits(in: .horizontal) {
-            floatingBarRow(fontSize: 14, horizontalPadding: 14, buttonSize: 38, scrollable: false)
-            floatingBarRow(fontSize: 13, horizontalPadding: 9, buttonSize: 34, scrollable: false)
-            floatingBarRow(fontSize: 13, horizontalPadding: 9, buttonSize: 34, scrollable: true)
+            floatingBarRow(fontSize: 14, horizontalPadding: 13, buttonSize: 38, compactSwitcher: false, scrollableChips: false)
+            floatingBarRow(fontSize: 13, horizontalPadding: 9, buttonSize: 34, compactSwitcher: true, scrollableChips: false)
+            floatingBarRow(fontSize: 13, horizontalPadding: 9, buttonSize: 34, compactSwitcher: true, scrollableChips: true)
         }
     }
 
-    private func floatingBarRow(fontSize: CGFloat, horizontalPadding: CGFloat, buttonSize: CGFloat, scrollable: Bool) -> some View {
+    private func floatingBarRow(
+        fontSize: CGFloat,
+        horizontalPadding: CGFloat,
+        buttonSize: CGFloat,
+        compactSwitcher: Bool,
+        scrollableChips: Bool
+    ) -> some View {
         HStack(spacing: 8) {
             Spacer(minLength: 0)
 
-            let pillContent = HStack(spacing: 2) {
-                ForEach(DeckSection.allCases) { section in
+            pageSwitcherPill(fontSize: fontSize, horizontalPadding: horizontalPadding, compact: compactSwitcher)
+
+            let sectionChips = HStack(spacing: 2) {
+                ForEach(navigation.activePage.sections) { section in
                     let isSelected = navigation.activeSection == section
                     Button {
                         navigation.select(section)
@@ -146,12 +189,12 @@ struct DeckView: View {
             .padding(5)
 
             Group {
-                if scrollable {
+                if scrollableChips {
                     ScrollView(.horizontal, showsIndicators: false) {
-                        pillContent
+                        sectionChips
                     }
                 } else {
-                    pillContent
+                    sectionChips
                 }
             }
             .background(.ultraThinMaterial, in: Capsule())
@@ -160,6 +203,7 @@ struct DeckView: View {
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
             .animation(.easeOut(duration: 0.2), value: navigation.activeSection)
+            .animation(.easeOut(duration: 0.2), value: navigation.activePage)
 
             Button {
                 // Nicht aktivierendes Panel: App erst nach vorne holen, damit die Einstellungen sichtbar werden.
@@ -180,6 +224,44 @@ struct DeckView: View {
 
             Spacer(minLength: 0)
         }
+    }
+
+    private func pageSwitcherPill(fontSize: CGFloat, horizontalPadding: CGFloat, compact: Bool) -> some View {
+        HStack(spacing: 2) {
+            ForEach(DeckPage.allCases) { page in
+                let isSelected = navigation.activePage == page
+                Button {
+                    switchPage(to: page)
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: page.symbol)
+                            .font(.system(size: max(11, fontSize - 1), weight: .semibold))
+                        Text(page.title)
+                            .font(.system(size: fontSize, weight: isSelected ? .semibold : .medium))
+                    }
+                    .foregroundStyle(isSelected ? .black : Color.white.opacity(0.82))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, compact ? max(8, horizontalPadding - 1) : horizontalPadding)
+                    .padding(.vertical, 7)
+                    .background {
+                        if isSelected {
+                            Capsule()
+                                .fill(Color.white.opacity(0.92))
+                        }
+                    }
+                    .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(5)
+        .background(.ultraThinMaterial, in: Capsule())
+        .background(Color(red: 40 / 255, green: 40 / 255, blue: 48 / 255).opacity(0.35), in: Capsule())
+        .clipShape(Capsule())
+        .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+        .animation(.easeOut(duration: 0.2), value: navigation.activePage)
     }
 
     // MARK: - Modale Overlays (über dem gesamten Fenster)
@@ -252,24 +334,13 @@ struct DeckView: View {
 
     // MARK: - Abschnitte
 
-    private func sectionBlock(_ section: DeckSection, grid: WidgetGrid) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            SectionHeader(title: section.heading, subtitle: subtitle(for: section))
-                .onGeometryChange(for: CGFloat.self) { proxy in
-                    proxy.frame(in: .named("deckFeed")).minY
-                } action: { minY in
-                    sectionOffsets[section] = minY
-                    updateActiveSectionFromScroll()
-                }
-
-            sectionContent(section)
-        }
-        .frame(width: grid.contentWidth, alignment: .leading)
-    }
-
     @ViewBuilder
     private func sectionContent(_ section: DeckSection) -> some View {
         switch section {
+        case .agents:
+            AgentsSection { session in
+                openAgentDetail(session)
+            }
         case .system:
             SystemSection { openDetail(.system) }
         case .power:
@@ -292,7 +363,13 @@ struct DeckView: View {
 
     private func openDetail(_ section: DeckSection) {
         withAnimation(.easeOut(duration: 0.18)) {
-            activeDetail = section
+            activeDetail = .section(section)
+        }
+    }
+
+    private func openAgentDetail(_ session: AgentSession) {
+        withAnimation(.easeOut(duration: 0.18)) {
+            activeDetail = .agentSession(session)
         }
     }
 
@@ -303,34 +380,62 @@ struct DeckView: View {
     }
 
     @ViewBuilder
-    private func detailOverlay(for section: DeckSection, orientation: Orientation) -> some View {
-        DetailSheet(
-            title: section.heading,
-            subtitle: subtitle(for: section),
-            symbol: section.symbol,
-            accent: accentColor(for: section),
-            isBlockedByModal: modals.hasActiveModal,
-            onClose: closeDetail
-        ) {
-            switch section {
-            case .system:
-                SystemPageView(orientation: orientation)
-            case .power:
-                PlugsPageView(orientation: orientation)
-            case .robot:
-                RobotPageView(orientation: orientation)
-            case .light:
-                LightPageView(orientation: orientation, isActive: true)
-            case .usage:
-                UsagePageView(orientation: orientation, isActive: true)
-            case .actions:
-                ActionsSection(runner: runner)
+    private func detailOverlay(for detail: ActiveDetail, orientation: Orientation) -> some View {
+        switch detail {
+        case .section(let section):
+            DetailSheet(
+                title: section.heading,
+                subtitle: subtitle(for: section),
+                symbol: section.symbol,
+                accent: accentColor(for: section),
+                isBlockedByModal: modals.hasActiveModal,
+                onClose: closeDetail
+            ) {
+                switch section {
+                case .agents:
+                    EmptyView()
+                case .system:
+                    SystemPageView(orientation: orientation)
+                case .power:
+                    PlugsPageView(orientation: orientation)
+                case .robot:
+                    RobotPageView(orientation: orientation)
+                case .light:
+                    LightPageView(orientation: orientation, isActive: true)
+                case .usage:
+                    UsagePageView(orientation: orientation, isActive: true)
+                case .actions:
+                    ActionsSection(runner: runner)
+                }
+            }
+
+        case .agentSession(let tapped):
+            let current = agents.session(withID: tapped.id) ?? tapped
+            DetailSheet(
+                title: current.displayTitle,
+                subtitle: agentDetailSubtitle(for: current),
+                symbol: current.tool.symbol,
+                iconImage: AgentEmblem.image(named: current.tool.emblemName),
+                accent: current.tool.color,
+                isBlockedByModal: modals.hasActiveModal,
+                onClose: closeDetail
+            ) {
+                AgentSessionDetailView(session: current, now: agents.referenceDate())
             }
         }
     }
 
+    private func agentDetailSubtitle(for session: AgentSession) -> String {
+        var parts = [session.tool.title]
+        if !session.metadataLine.isEmpty {
+            parts.append(session.metadataLine)
+        }
+        return parts.joined(separator: " · ")
+    }
+
     private func accentColor(for section: DeckSection) -> Color {
         switch section {
+        case .agents: WidgetPalette.orange
         case .system: WidgetPalette.blue
         case .power: WidgetPalette.green
         case .robot: WidgetPalette.cyan
@@ -342,6 +447,8 @@ struct DeckView: View {
 
     private func subtitle(for section: DeckSection) -> String {
         switch section {
+        case .agents:
+            agents.overview().subtitle
         case .system:
             systemStats.machineSubtitle
         case .power:
@@ -357,13 +464,107 @@ struct DeckView: View {
         case .usage:
             "verbleibend"
         case .actions:
-            "wie Kurzbefehle"
+            "Schnellzugriff"
+        }
+    }
+}
+
+// MARK: - Eigenständiger Seiten-Feed
+
+/// Vertikal scrollender Feed für genau eine `DeckPage` mit eigener Scroll-Nachverfolgung.
+private struct PageFeedView<SectionContent: View>: View {
+    let page: DeckPage
+    let grid: WidgetGrid
+    let navigation: DeckNavigation
+    let subtitle: (DeckSection) -> String
+    @ViewBuilder let sectionContent: (DeckSection) -> SectionContent
+
+    @State private var sectionOffsets: [DeckSection: CGFloat] = [:]
+    @State private var isAtBottom = false
+    @State private var suppressScrollSyncUntil = Date.distantPast
+    @State private var didRestoreInitialSection = false
+
+    private var coordinateSpaceName: String {
+        "deckFeed-\(page.rawValue)"
+    }
+
+    var body: some View {
+        ScrollViewReader { scrollProxy in
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 28) {
+                    ForEach(page.sections) { section in
+                        VStack(alignment: .leading, spacing: 12) {
+                            SectionHeader(title: section.heading, subtitle: subtitle(section))
+                                .onGeometryChange(for: CGFloat.self) { proxy in
+                                    proxy.frame(in: .named(coordinateSpaceName)).minY
+                                } action: { minY in
+                                    sectionOffsets[section] = minY
+                                    updateActiveSectionFromScroll()
+                                }
+
+                            sectionContent(section)
+                        }
+                        .frame(width: grid.contentWidth, alignment: .leading)
+                        .id(section)
+                    }
+                }
+                .padding(.horizontal, grid.margin)
+            }
+            .coordinateSpace(name: coordinateSpaceName)
+            .safeAreaPadding(.top, 76)
+            .safeAreaPadding(.bottom, 40)
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                let scrollable = geo.contentSize.height > geo.visibleRect.height + 20
+                return scrollable && geo.visibleRect.maxY >= geo.contentSize.height - 20
+            } action: { _, bottom in
+                isAtBottom = bottom
+                updateActiveSectionFromScroll()
+            }
+            .onChange(of: navigation.scrollRequest) { _, request in
+                guard let request, request.section.page == page else { return }
+                suppressScrollSyncUntil = Date().addingTimeInterval(0.45)
+                withAnimation(.easeInOut(duration: 0.35)) {
+                    scrollProxy.scrollTo(request.section, anchor: .top)
+                }
+            }
+            .onAppear {
+                guard !didRestoreInitialSection else { return }
+                didRestoreInitialSection = true
+                let target: DeckSection? = if let request = navigation.scrollRequest, request.section.page == page {
+                    request.section
+                } else if navigation.activeSection.page == page {
+                    navigation.activeSection
+                } else {
+                    nil
+                }
+                if let target, target != page.sections.first {
+                    // Direkt in onAppear ist das Layout noch nicht fertig und scrollTo verpufft;
+                    // bis dahin darf die Scroll-Synchronisation den gemerkten Abschnitt nicht überschreiben.
+                    suppressScrollSyncUntil = Date().addingTimeInterval(3)
+                    Task { @MainActor in
+                        // Wiederholen, bis der Abschnittstitel oben angekommen ist (max. ~2,5 s).
+                        for _ in 0..<12 {
+                            try? await Task.sleep(for: .milliseconds(200))
+                            scrollProxy.scrollTo(target, anchor: .top)
+                            if let y = sectionOffsets[target], abs(y) < 60 { break }
+                        }
+                        suppressScrollSyncUntil = Date().addingTimeInterval(0.3)
+                    }
+                }
+            }
         }
     }
 
     private func updateActiveSectionFromScroll() {
-        guard Date() >= suppressScrollSyncUntil else { return }
-        let active = DeckSection.activeSection(positions: sectionOffsets, threshold: 200, isAtBottom: isAtBottom)
+        // Vor der Wiederherstellung meldet das erste Layout immer den obersten Abschnitt; das darf die
+        // gemerkte Auswahl nicht überschreiben.
+        guard didRestoreInitialSection, navigation.activePage == page, Date() >= suppressScrollSyncUntil else { return }
+        let active = DeckSection.activeSection(
+            positions: sectionOffsets,
+            in: page.sections,
+            threshold: 200,
+            isAtBottom: isAtBottom
+        )
         navigation.updateFromScroll(active)
     }
 }
@@ -391,35 +592,61 @@ struct SectionHeader: View {
     }
 }
 
-/// Statischer Hintergrund-Verlauf (Blau oben links, Violett rechts, Petrol unten auf fast Schwarz).
+/// Hintergrund-Verlauf mit leichter seitenspezifischer Tönung:
+/// Mac in Blau/Violett wie bisher, Zuhause wärmer in Grün/Türkis.
 struct DeckBackground: View {
+    var page: DeckPage = .mac
+
     var body: some View {
         GeometryReader { proxy in
             let w = proxy.size.width
             let h = proxy.size.height
+            let colors = palette(for: page)
+
             ZStack {
-                Color(red: 7 / 255, green: 8 / 255, blue: 15 / 255)
+                colors.base
 
                 RadialGradient(
-                    colors: [Color(red: 31 / 255, green: 58 / 255, blue: 107 / 255), .clear],
+                    colors: [colors.topLeft, .clear],
                     center: UnitPoint(x: 0.15, y: -0.05),
                     startRadius: 0,
                     endRadius: max(w, h) * 0.65
                 )
                 RadialGradient(
-                    colors: [Color(red: 75 / 255, green: 31 / 255, blue: 94 / 255), .clear],
+                    colors: [colors.right, .clear],
                     center: UnitPoint(x: 1.05, y: 0.40),
                     startRadius: 0,
                     endRadius: max(w, h) * 0.60
                 )
                 RadialGradient(
-                    colors: [Color(red: 15 / 255, green: 74 / 255, blue: 74 / 255), .clear],
+                    colors: [colors.bottom, .clear],
                     center: UnitPoint(x: 0.30, y: 1.10),
                     startRadius: 0,
                     endRadius: max(w, h) * 0.55
                 )
             }
+            .animation(.easeInOut(duration: 0.35), value: page)
         }
         .ignoresSafeArea()
     }
+
+    private func palette(for page: DeckPage) -> (base: Color, topLeft: Color, right: Color, bottom: Color) {
+        switch page {
+        case .mac:
+            (
+                base: Color(red: 7 / 255, green: 8 / 255, blue: 15 / 255),
+                topLeft: Color(red: 31 / 255, green: 58 / 255, blue: 107 / 255),
+                right: Color(red: 75 / 255, green: 31 / 255, blue: 94 / 255),
+                bottom: Color(red: 15 / 255, green: 74 / 255, blue: 74 / 255)
+            )
+        case .home:
+            (
+                base: Color(red: 7 / 255, green: 13 / 255, blue: 12 / 255),
+                topLeft: Color(red: 22 / 255, green: 84 / 255, blue: 64 / 255),
+                right: Color(red: 18 / 255, green: 82 / 255, blue: 92 / 255),
+                bottom: Color(red: 86 / 255, green: 58 / 255, blue: 24 / 255)
+            )
+        }
+    }
 }
+

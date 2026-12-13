@@ -7,6 +7,7 @@
 
 import CoreGraphics
 import Foundation
+import AppKit
 import SwiftUI
 
 struct UsageSection: View {
@@ -19,7 +20,6 @@ struct UsageSection: View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let now = context.date
             let entries = buildEntries(at: now)
-            let groups = chunked(entries, size: 4)
             let errors = sourceErrors()
 
             VStack(alignment: .leading, spacing: 12) {
@@ -31,22 +31,7 @@ struct UsageSection: View {
                     )
                 }
 
-                VStack(alignment: .leading, spacing: grid.spacing) {
-                    if grid.orientation == .landscape {
-                        let rows = chunked(groups, size: 2)
-                        ForEach(Array(rows.enumerated()), id: \.offset) { _, pair in
-                            HStack(alignment: .top, spacing: grid.spacing) {
-                                ForEach(Array(pair.enumerated()), id: \.offset) { _, group in
-                                    groupCard(group)
-                                }
-                            }
-                        }
-                    } else {
-                        ForEach(Array(groups.enumerated()), id: \.offset) { _, group in
-                            groupCard(group)
-                        }
-                    }
-                }
+                usageCard(entries)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -59,30 +44,32 @@ struct UsageSection: View {
 
     // MARK: - Karte
 
-    private var gaugeDiameter: CGFloat {
-        min(78, max(54, (grid.frame(for: .medium).width - 64) / 4.8))
-    }
-
-    private func groupCard(_ group: [GaugeEntry]) -> some View {
-        let diameter = gaugeDiameter
-        let stroke: CGFloat = diameter < 64 ? 6 : 7
-
-        return WidgetCard(size: .medium, style: .plain, onTap: onOpenDetail) {
-            HStack(spacing: 8) {
-                ForEach(group) { entry in
-                    RingGauge(
-                        fraction: entry.fraction,
-                        color: entry.color,
-                        centerText: entry.centerText,
-                        title: entry.title,
-                        subtitle: entry.subtitle,
-                        diameter: diameter,
-                        lineWidth: stroke
-                    )
+    /// Eine breite Karte: alle Kontingente gleichmäßig nebeneinander, App-Logo im Ring.
+    private func usageCard(_ entries: [GaugeEntry]) -> some View {
+        let perRow = grid.orientation == .landscape ? max(1, min(entries.count, 6)) : 3
+        let rows = chunked(entries, size: perRow)
+        let shape = RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous)
+        return Button(action: onOpenDetail) {
+            VStack(spacing: 22) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    HStack(alignment: .top, spacing: 0) {
+                        ForEach(row) { entry in
+                            UsageGauge(entry: entry)
+                                .frame(maxWidth: .infinity)
+                        }
+                        // Letzte Zeile linksbündig im gleichen Raster halten.
+                        ForEach(0..<max(0, perRow - row.count), id: \.self) { _ in
+                            Color.clear.frame(maxWidth: .infinity, maxHeight: 1)
+                        }
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            .padding(.vertical, 22)
+            .padding(.horizontal, 12)
+            .frame(width: grid.contentWidth)
+            .background(WidgetPalette.cardPlain, in: shape)
         }
+        .buttonStyle(.plain)
     }
 
     // MARK: - Aufbereitung
@@ -100,6 +87,7 @@ struct UsageSection: View {
                         fraction: 0,
                         color: color,
                         centerText: "–",
+                        sourceID: source.id,
                         title: source.id,
                         subtitle: source.error != nil ? "Fehler" : "Lädt …"
                     )
@@ -127,11 +115,24 @@ struct UsageSection: View {
         // Primäres Meter: höchster effektiver Verbrauch, bei Gleichstand das erste.
         if let meter = primaryMeter(in: usage.meters, at: now) {
             let remaining = min(max(1 - meter.effectiveUsed(at: now), 0), 1)
+            // Veraltete Werte (z. B. Claude-Bridge seit Tagen ohne Update) nicht als aktuell ausgeben.
+            if let age = UsageFreshness.staleAge(updatedAt: usage.updatedAt, now: now) {
+                return GaugeEntry(
+                    id: entryID,
+                    fraction: remaining,
+                    color: WidgetPalette.secondaryText,
+                    centerText: "\(Int((remaining * 100).rounded())) %",
+                    sourceID: sourceID,
+                    title: usage.name,
+                    subtitle: "Stand vor \(shortCountdown(to: now, from: now.addingTimeInterval(-age)))"
+                )
+            }
             return GaugeEntry(
                 id: entryID,
                 fraction: remaining,
                 color: color,
-                centerText: "\(Int((remaining * 100).rounded()))",
+                centerText: "\(Int((remaining * 100).rounded())) %",
+                sourceID: sourceID,
                 title: usage.name,
                 subtitle: subtitle(for: meter, now: now)
             )
@@ -144,6 +145,7 @@ struct UsageSection: View {
                 fraction: 1.0,
                 color: color,
                 centerText: "∞",
+                sourceID: sourceID,
                 title: usage.name,
                 subtitle: "Unbegrenzt"
             )
@@ -154,6 +156,7 @@ struct UsageSection: View {
             fraction: 0,
             color: color,
             centerText: "–",
+            sourceID: sourceID,
             title: usage.name,
             subtitle: usage.detail ?? "Kein Limit"
         )
@@ -226,6 +229,120 @@ private nonisolated struct GaugeEntry: Identifiable, Sendable {
     let fraction: Double
     let color: Color
     let centerText: String
+    let sourceID: String
     let title: String
     let subtitle: String
+}
+
+/// Ring mit echtem App-Logo in der Mitte, darunter Prozent, Name und Reset.
+private struct UsageGauge: View {
+    let entry: GaugeEntry
+
+    var body: some View {
+        let diameter: CGFloat = 104
+        let lineWidth: CGFloat = 8
+        VStack(spacing: 6) {
+            ZStack {
+                Circle().stroke(entry.color.opacity(0.18), lineWidth: lineWidth)
+                Circle()
+                    .trim(from: 0, to: min(max(entry.fraction, 0), 1))
+                    .stroke(entry.color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                if let name = AgentAppIcon.emblemName(sourceID: entry.sourceID, usageName: entry.title),
+                   let emblem = AgentEmblem.image(named: name) {
+                    Image(nsImage: emblem)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: diameter * 0.5, height: diameter * 0.5)
+                } else if let icon = AgentAppIcon.image(sourceID: entry.sourceID, usageName: entry.title) {
+                    Image(nsImage: icon)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: diameter * 0.56, height: diameter * 0.56)
+                } else {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundStyle(entry.color)
+                }
+            }
+            .frame(width: diameter, height: diameter)
+            .padding(.bottom, 4)
+
+            Text(entry.centerText)
+                .font(.system(size: 24, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+            Text(entry.title)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            Text(entry.subtitle)
+                .font(.system(size: 12))
+                .foregroundStyle(WidgetPalette.secondaryText)
+                .lineLimit(1)
+        }
+    }
+}
+
+/// Echte App-Logos der KI-Tools, aus den installierten Apps gelesen (nichts im Repository).
+enum AgentAppIcon {
+    @MainActor private static var cache: [String: NSImage?] = [:]
+
+    /// Lokales Emblem je Quelle; Gemini-Modelle behalten das Gemini-App-Icon.
+    nonisolated static func emblemName(sourceID: String, usageName: String) -> String? {
+        switch sourceID {
+        case "Claude": "claude"
+        case "Codex": "codex"
+        case "Copilot": "copilot"
+        case "Antigravity": usageName.lowercased().contains("gemini") ? "gemini" : "antigravity"
+        default: nil
+        }
+    }
+
+    /// Reihenfolge der Kandidaten je Quelle bzw. Modellgruppe; erster installierter gewinnt.
+    nonisolated static func candidates(sourceID: String, usageName: String) -> [String] {
+        let name = usageName.lowercased()
+        switch sourceID {
+        case "Claude": return ["Claude"]
+        case "Codex": return ["Codex", "ChatGPT"]
+        case "Copilot": return ["GitHub Copilot"]
+        case "Antigravity":
+            if name.contains("gemini") { return ["Gemini", "Antigravity"] }
+            return ["Antigravity", "Antigravity IDE"]
+        default: return [sourceID]
+        }
+    }
+
+    @MainActor static func image(sourceID: String, usageName: String) -> NSImage? {
+        let key = "\(sourceID)|\(usageName)"
+        if let cached = cache[key] { return cached }
+        let roots = ["/Applications", NSHomeDirectory() + "/Applications", "/System/Applications"]
+        var found: NSImage?
+        outer: for app in candidates(sourceID: sourceID, usageName: usageName) {
+            for root in roots {
+                let path = "\(root)/\(app).app"
+                if FileManager.default.fileExists(atPath: path) {
+                    found = NSWorkspace.shared.icon(forFile: path)
+                    break outer
+                }
+            }
+        }
+        cache[key] = found
+        return found
+    }
+}
+
+
+/// Ab wann Kontingentwerte als veraltet gelten.
+nonisolated enum UsageFreshness {
+    static let maxAge: TimeInterval = 3600
+
+    /// Alter in Sekunden, wenn älter als `maxAge`, sonst nil.
+    static func staleAge(updatedAt: Date?, now: Date) -> TimeInterval? {
+        guard let updatedAt else { return nil }
+        let age = now.timeIntervalSince(updatedAt)
+        return age > maxAge ? age : nil
+    }
 }

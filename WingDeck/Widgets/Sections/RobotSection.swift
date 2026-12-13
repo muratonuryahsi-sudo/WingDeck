@@ -188,7 +188,8 @@ struct RobotSection: View {
         if status.isBusy {
             return "Aktiv: \(RobotText.area(status.cleanAreaM2 ?? 0)) · \(RobotText.duration(status.cleanTime ?? 0))"
         }
-        if let last = snapshot.records?.first {
+        // Abgebrochene Läufe (0 m², 0 min) überspringen.
+        if let last = snapshot.records?.first(where: { $0.areaM2 > 0 || $0.duration > 0 }) {
             return "Zuletzt: \(RobotText.area(last.areaM2)) · \(RobotText.duration(last.duration))"
         }
         return snapshot.name ?? "Saugroboter"

@@ -2,27 +2,79 @@
 //  DeckSection.swift
 //  WingDeck
 //
-//  Abschnitte des scrollenden Widget-Feeds, Persistenz und Ermittlung aus der Scrollposition.
+//  Seiten (Mac · Zuhause), Abschnitte des scrollenden Widget-Feeds,
+//  Persistenz und Ermittlung aus der Scrollposition.
 //
 
 import CoreGraphics
 import Foundation
 import Observation
 
-/// Die sieben Abschnitte des Dashboards in ihrer festen Reihenfolge von oben nach unten.
+/// Die zwei Hauptseiten des Dashboards: Computer-Infos („Mac“) und Smart Home („Zuhause“).
+nonisolated enum DeckPage: String, CaseIterable, Identifiable, Sendable, Hashable {
+    case mac = "Mac"
+    case home = "Zuhause"
+
+    /// UserDefaults-Schlüssel für die zuletzt gewählte Seite.
+    static let storageKey = "selectedDeckPage"
+
+    var id: Self { self }
+
+    /// Kurztitel im Segmentschalter der schwebenden Leiste.
+    var title: String { rawValue }
+
+    /// SF-Symbol im Segmentschalter.
+    var symbol: String {
+        switch self {
+        case .mac: "laptopcomputer"
+        case .home: "house.fill"
+        }
+    }
+
+    /// Die Abschnitte dieser Seite in fester Reihenfolge von oben nach unten.
+    var sections: [DeckSection] {
+        switch self {
+        case .mac: [.agents, .system, .usage, .actions]
+        case .home: [.light, .robot, .power]
+        }
+    }
+
+    /// Lädt gespeicherte Werte inkl. englischer oder kleingeschriebener Varianten.
+    init?(storedValue: String) {
+        if let direct = Self(rawValue: storedValue) {
+            self = direct
+            return
+        }
+        switch storedValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "mac": self = .mac
+        case "home", "zuhause": self = .home
+        default: return nil
+        }
+    }
+}
+
+/// Die sieben Abschnitte des Dashboards in fester Hotkey-Reihenfolge (Mac 1–4, Zuhause 5–7).
 nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hashable {
     case agents = "Agenten"
     case system = "System"
-    case power = "Strom"
-    case robot = "Roborock"
-    case light = "Licht"
     case usage = "KI"
-    case actions = "Aktionen"
+    case actions = "Deck"
+    case light = "Licht"
+    case robot = "Roborock"
+    case power = "Strom"
 
-    /// Bisheriger UserDefaults-Schlüssel, damit gemerkte Auswahl erhalten bleibt.
+    /// Bisheriger UserDefaults-Schlüssel, damit gemerkte Abschnittswahl erhalten bleibt.
     static let storageKey = "selectedPage"
 
     var id: Self { self }
+
+    /// Zugehörige Hauptseite (Mac oder Zuhause).
+    var page: DeckPage {
+        switch self {
+        case .agents, .system, .usage, .actions: .mac
+        case .light, .robot, .power: .home
+        }
+    }
 
     /// Kurztitel in der schwebenden Leiste oben.
     var title: String { rawValue }
@@ -39,29 +91,29 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
         switch self {
         case .agents: "person.3.sequence.fill"
         case .system: "gauge.with.dots.needle.67percent"
-        case .power: "bolt.fill"
-        case .robot: "robotic.vacuum.fill"
-        case .light: "lightbulb.fill"
         case .usage: "sparkles"
         case .actions: "square.grid.2x2.fill"
+        case .light: "lightbulb.fill"
+        case .robot: "robotic.vacuum.fill"
+        case .power: "bolt.fill"
         }
     }
 
-    /// Abschnitt 1…7 für die globalen Hotkeys ⌃⌥⌘1–7.
+    /// Abschnitt 1…7 für die globalen Hotkeys ⌃⌥⌘1–7 (Mac zuerst, dann Zuhause).
     init?(number: Int) {
         let sections = Self.allCases
         guard number >= 1, number <= sections.count else { return nil }
         self = sections[number - 1]
     }
 
-    /// Bildet sowohl aktuelle deutsche als auch frühere englische Rohwerte (Actions/Light/AI) ab.
+    /// Bildet aktuelle deutsche sowie frühere Rohwerte (Aktionen/Actions/Light/AI) ab.
     init?(storedValue: String) {
         if let direct = Self(rawValue: storedValue) {
             self = direct
             return
         }
         switch storedValue {
-        case "Actions": self = .actions
+        case "Aktionen", "Actions": self = .actions
         case "Light": self = .light
         case "AI": self = .usage
         default: return nil
@@ -74,10 +126,11 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
     /// sichtbare Abschnitt.
     static func activeSection(
         positions: [DeckSection: CGFloat],
+        in sections: [DeckSection] = Self.allCases,
         threshold: CGFloat = 200,
         isAtBottom: Bool = false
     ) -> DeckSection {
-        let ordered = Self.allCases
+        let ordered = sections.isEmpty ? Self.allCases : sections
         if isAtBottom, let last = ordered.last(where: { positions[$0] != nil }) {
             return last
         }
@@ -91,7 +144,33 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
     }
 }
 
-/// Gemeinsamer Navigationszustand für die schwebende Leiste und globale Hotkeys ⌃⌥⌘1–7.
+/// Reine Entscheidung für waagerechtes Seiten-Wischen (Trackpad/Touch über Sidecar).
+nonisolated enum PageSwipeDetector {
+    /// Mindeststrecke waagerecht in Punkten.
+    static let horizontalThreshold: CGFloat = 80
+    /// Waagerechte Bewegung muss klar dominieren (`|dx| > |dy| * dominanceFactor`).
+    static let dominanceFactor: CGFloat = 1.6
+
+    /// Gibt die Zielseite zurück, wenn die Geste klar waagerecht über der Schwelle liegt.
+    static func targetPage(from current: DeckPage, translation: CGSize) -> DeckPage? {
+        let dx = translation.width
+        let dy = translation.height
+        guard abs(dx) >= horizontalThreshold, abs(dx) > abs(dy) * dominanceFactor else {
+            return nil
+        }
+        let pages = DeckPage.allCases
+        guard let index = pages.firstIndex(of: current) else { return nil }
+        if dx < 0 {
+            let next = index + 1
+            return next < pages.count ? pages[next] : nil
+        } else {
+            let previous = index - 1
+            return previous >= 0 ? pages[previous] : nil
+        }
+    }
+}
+
+/// Gemeinsamer Navigationszustand für Seitenwechsel, schwebende Leiste und globale Hotkeys ⌃⌥⌘1–7.
 @Observable
 final class DeckNavigation {
     static let shared = DeckNavigation()
@@ -100,6 +179,14 @@ final class DeckNavigation {
     struct ScrollRequest: Equatable {
         let section: DeckSection
         let token: UUID
+    }
+
+    private(set) var activePage: DeckPage {
+        didSet {
+            if persistsSelection, activePage != oldValue {
+                defaults.set(activePage.rawValue, forKey: DeckPage.storageKey)
+            }
+        }
     }
 
     private(set) var activeSection: DeckSection {
@@ -115,26 +202,64 @@ final class DeckNavigation {
 
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let persistsSelection: Bool
+    @ObservationIgnored private var lastSectionByPage: [DeckPage: DeckSection] = [:]
 
     init(defaults: UserDefaults = .standard, persistsSelection: Bool = !DemoMode.isEnabled()) {
         self.defaults = defaults
         self.persistsSelection = persistsSelection
+
         if persistsSelection {
-            let stored = defaults.string(forKey: DeckSection.storageKey)
-            self.activeSection = stored.flatMap(DeckSection.init(storedValue:)) ?? .agents
+            let storedPage = defaults.string(forKey: DeckPage.storageKey)
+                .flatMap(DeckPage.init(storedValue:))
+            let storedSection = defaults.string(forKey: DeckSection.storageKey)
+                .flatMap(DeckSection.init(storedValue:))
+
+            if let storedPage {
+                self.activePage = storedPage
+                if let storedSection, storedSection.page == storedPage {
+                    self.activeSection = storedSection
+                } else {
+                    self.activeSection = storedPage.sections.first ?? .agents
+                }
+            } else if let storedSection {
+                // Bestehende Auswahl vor der Seiten-Aufteilung sauber übernehmen.
+                self.activePage = storedSection.page
+                self.activeSection = storedSection
+            } else {
+                self.activePage = .mac
+                self.activeSection = .agents
+            }
         } else {
+            self.activePage = .mac
             self.activeSection = .agents
         }
+
+        lastSectionByPage[activePage] = activeSection
     }
 
-    /// Springt per Leiste oder Hotkey zum gewünschten Abschnitt.
+    /// Wechselt die aktive Seite (z. B. über Segmentschalter oder waagerechtes Wischen).
+    func selectPage(_ page: DeckPage) {
+        guard page != activePage else { return }
+        activePage = page
+        let target = lastSectionByPage[page] ?? page.sections.first ?? .agents
+        activeSection = target
+        lastSectionByPage[page] = target
+    }
+
+    /// Springt per Leiste oder Hotkey zum gewünschten Abschnitt und wechselt bei Bedarf die Seite.
     func select(_ section: DeckSection) {
+        if activePage != section.page {
+            activePage = section.page
+        }
         activeSection = section
+        lastSectionByPage[section.page] = section
         scrollRequest = ScrollRequest(section: section, token: UUID())
     }
 
-    /// Übernimmt den beim Scrollen ermittelten Abschnitt ohne erneutes Scrollen auszulösen.
+    /// Übernimmt den beim Scrollen ermittelten Abschnitt der aktuellen Seite ohne erneutes Scrollen auszulösen.
     func updateFromScroll(_ section: DeckSection) {
+        guard section.page == activePage else { return }
+        lastSectionByPage[section.page] = section
         if activeSection != section {
             activeSection = section
         }

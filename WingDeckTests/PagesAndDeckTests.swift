@@ -1,0 +1,317 @@
+//
+//  PagesAndDeckTests.swift
+//  WingDeckTests
+//
+//  Tests für Seiten (Mac/Zuhause), Hotkey-Reihenfolge, deck.json-Kompatibilität,
+//  neue Aktionstypen, Gruppenableitung, Timer-Format, Favicon-Kandidaten und Mikro-Umschaltung.
+//
+
+import CoreGraphics
+import Foundation
+import Testing
+@testable import WingDeck
+
+// MARK: - Seiten & Hotkeys
+
+struct DeckPageAndSectionTests {
+    @Test func ordnetAbschnitteDenZweiSeitenZu() {
+        #expect(DeckPage.allCases == [.mac, .home])
+        #expect(DeckPage.mac.title == "Mac")
+        #expect(DeckPage.mac.symbol == "laptopcomputer")
+        #expect(DeckPage.home.title == "Zuhause")
+        #expect(DeckPage.home.symbol == "house.fill")
+
+        #expect(DeckPage.mac.sections == [.agents, .system, .usage, .actions])
+        #expect(DeckPage.home.sections == [.light, .robot, .power])
+
+        for page in DeckPage.allCases {
+            for section in page.sections {
+                #expect(section.page == page)
+            }
+        }
+        #expect(DeckSection.actions.title == "Deck")
+        #expect(DeckSection.actions.heading == "Deck")
+    }
+
+    @Test func hotkeyReihenfolgeMacZuerstDannZuhause() {
+        let expected: [DeckSection] = [.agents, .system, .usage, .actions, .light, .robot, .power]
+        #expect(DeckSection.allCases == expected)
+        for (index, section) in expected.enumerated() {
+            #expect(DeckSection(number: index + 1) == section)
+        }
+        #expect(DeckSection(number: 0) == nil)
+        #expect(DeckSection(number: 8) == nil)
+    }
+
+    @Test func liestAlteUndNeueGespeicherteWerte() {
+        #expect(DeckSection(storedValue: "Deck") == .actions)
+        #expect(DeckSection(storedValue: "Aktionen") == .actions)
+        #expect(DeckSection(storedValue: "Actions") == .actions)
+        #expect(DeckSection(storedValue: "Light") == .light)
+        #expect(DeckSection(storedValue: "AI") == .usage)
+
+        #expect(DeckPage(storedValue: "Mac") == .mac)
+        #expect(DeckPage(storedValue: "Zuhause") == .home)
+        #expect(DeckPage(storedValue: "home") == .home)
+        #expect(DeckPage(storedValue: "unbekannt") == nil)
+    }
+
+    @Test func wischErkennungErfordertKlareWaagerechteBewegung() {
+        // Klar nach links von Mac → Zuhause.
+        #expect(PageSwipeDetector.targetPage(from: .mac, translation: CGSize(width: -95, height: 10)) == .home)
+        // Klar nach rechts von Zuhause → Mac.
+        #expect(PageSwipeDetector.targetPage(from: .home, translation: CGSize(width: 90, height: -15)) == .mac)
+        // Am Rand passiert nichts.
+        #expect(PageSwipeDetector.targetPage(from: .mac, translation: CGSize(width: 120, height: 0)) == nil)
+        #expect(PageSwipeDetector.targetPage(from: .home, translation: CGSize(width: -120, height: 0)) == nil)
+        // Zu kurz (< 80 pt).
+        #expect(PageSwipeDetector.targetPage(from: .mac, translation: CGSize(width: -60, height: 0)) == nil)
+        // Diagonal / eher vertikal darf beim Scrollen nicht umschalten.
+        #expect(PageSwipeDetector.targetPage(from: .mac, translation: CGSize(width: -85, height: 70)) == nil)
+    }
+
+    @MainActor
+    @Test func navigationMerktSeiteUndWechseltBeiHotkeySprung() {
+        let defaults = UserDefaults(suiteName: "WingDeckPagesNav-\(UUID().uuidString)")!
+        let nav = DeckNavigation(defaults: defaults, persistsSelection: true)
+        #expect(nav.activePage == .mac)
+        #expect(nav.activeSection == .agents)
+
+        // Sprung auf Abschnitt der Zuhause-Seite wechselt automatisch die Seite.
+        nav.select(.robot)
+        #expect(nav.activePage == .home)
+        #expect(nav.activeSection == .robot)
+        #expect(defaults.string(forKey: DeckPage.storageKey) == "Zuhause")
+        #expect(defaults.string(forKey: DeckSection.storageKey) == "Roborock")
+
+        // Neustart stellt Seite und Abschnitt wieder her.
+        let restored = DeckNavigation(defaults: defaults, persistsSelection: true)
+        #expect(restored.activePage == .home)
+        #expect(restored.activeSection == .robot)
+
+        // Wechsel zurück per Segmentschalter.
+        restored.selectPage(.mac)
+        #expect(restored.activePage == .mac)
+        #expect(restored.activeSection == .agents)
+        #expect(defaults.string(forKey: DeckPage.storageKey) == "Mac")
+    }
+
+    @MainActor
+    @Test func navigationMigriertAltenSelectedPageOhneSelectedDeckPage() {
+        let defaults = UserDefaults(suiteName: "WingDeckLegacyPage-\(UUID().uuidString)")!
+        defaults.set("Strom", forKey: DeckSection.storageKey)
+        let nav = DeckNavigation(defaults: defaults, persistsSelection: true)
+        #expect(nav.activePage == .home)
+        #expect(nav.activeSection == .power)
+    }
+}
+
+// MARK: - deck.json Kompatibilität, neue Typen & Gruppenableitung
+
+struct DeckConfigExtensionTests {
+    @Test func alteDeckJsonOhneGroupUndIconLaedtWeiter() throws {
+        let legacyJSON = """
+        {
+          "version": 1,
+          "buttons": [
+            { "title": "Editor", "symbol": "hammer.fill", "color": "blue",
+              "action": { "type": "app", "value": "Xcode" } },
+            { "title": "GitHub", "action": { "type": "url", "value": "https://github.com" } },
+            { "title": "Projekt", "action": { "type": "open", "value": "~/workspace" } },
+            { "title": "Lampe", "action": { "type": "govee", "value": "on" } },
+            { "title": "Skript", "action": { "type": "script", "value": "echo ok" } }
+          ]
+        }
+        """
+        let config = try JSONDecoder().decode(DeckConfig.self, from: Data(legacyJSON.utf8))
+        #expect(config.buttons.count == 5)
+        #expect(config.buttons.allSatisfy { $0.group == nil && $0.icon == nil })
+        #expect(config.buttons.map(\.resolvedGroup) == ["Apps", "Links", "Ordner", "Licht", "System"])
+    }
+
+    @Test func kodiertUndDekodiertNeueTypenUndFelder() throws {
+        let config = DeckConfig(buttons: [
+            DeckButton(title: "Play", symbol: "playpause.fill", color: "green", action: .media("playpause")),
+            DeckButton(title: "Mikro", symbol: "mic.fill", color: "red", action: .system("micmute")),
+            DeckButton(title: "Pomodoro", symbol: "timer", color: "orange", group: "Fokus", icon: "Clock", action: .timer("25")),
+            DeckButton(title: "Eigenes Icon", group: "Spezial", icon: "~/icons/demo.png", action: .shortcut("Demo")),
+        ])
+
+        let encoded = try DeckConfig.encoder.encode(config)
+        let decoded = try JSONDecoder().decode(DeckConfig.self, from: encoded)
+        #expect(decoded == config)
+        #expect(decoded.buttons[0].action == .media("playpause"))
+        #expect(decoded.buttons[1].action == .system("micmute"))
+        #expect(decoded.buttons[2].action == .timer("25"))
+        #expect(decoded.buttons[2].group == "Fokus")
+        #expect(decoded.buttons[2].icon == "Clock")
+        #expect(decoded.buttons[3].icon == "~/icons/demo.png")
+    }
+
+    @Test func leitetStandardgruppenAbUndRespektiertUeberschreibung() {
+        #expect(DeckButton(title: "A", action: .app("Safari")).resolvedGroup == "Apps")
+        #expect(DeckButton(title: "U", action: .url("https://example.com")).resolvedGroup == "Links")
+        #expect(DeckButton(title: "O", action: .open("~/workspace")).resolvedGroup == "Ordner")
+        #expect(DeckButton(title: "M", action: .media("next")).resolvedGroup == "Medien")
+        #expect(DeckButton(title: "G", action: .govee("on", device: nil)).resolvedGroup == "Licht")
+        #expect(DeckButton(title: "S", action: .system("darkmode")).resolvedGroup == "System")
+        #expect(DeckButton(title: "T", action: .timer("25")).resolvedGroup == "System")
+        #expect(DeckButton(title: "K", action: .keys("cmd+c")).resolvedGroup == "System")
+        #expect(DeckButton(title: "SC", action: .shortcut("Test")).resolvedGroup == "System")
+        #expect(DeckButton(title: "SH", action: .script("echo 1")).resolvedGroup == "System")
+
+        // Explizite Gruppe überschreibt Standard; leere Gruppe fällt zurück.
+        #expect(DeckButton(title: "P", group: "Fokus", action: .timer("25")).resolvedGroup == "Fokus")
+        #expect(DeckButton(title: "P2", group: "   ", action: .timer("5")).resolvedGroup == "System")
+
+        let groups = DeckConfig.default.groupedButtons().map(\.name)
+        #expect(groups == ["Apps", "Medien", "System", "Fokus", "Links", "Ordner", "Licht"])
+    }
+
+    @Test func prueftBedienungshilfenFuerMediaUndSystemTasten() {
+        #expect(DeckConfig(buttons: [DeckButton(title: "Play", action: .media("playpause"))]).needsAccessibility)
+        #expect(DeckConfig(buttons: [DeckButton(title: "Shot", action: .system("screenshot"))]).needsAccessibility)
+        #expect(DeckConfig(buttons: [DeckButton(title: "Lock", action: .system("lock"))]).needsAccessibility)
+        #expect(!DeckConfig(buttons: [DeckButton(title: "Dark", action: .system("darkmode"))]).needsAccessibility)
+        #expect(!DeckConfig(buttons: [DeckButton(title: "Mic", action: .system("micmute"))]).needsAccessibility)
+        #expect(!DeckConfig(buttons: [DeckButton(title: "Timer", action: .timer("25"))]).needsAccessibility)
+    }
+
+    @Test func parstMedienUndSystemBefehle() {
+        #expect(MediaCommand(parsing: "playpause")?.keyType == 16)
+        #expect(MediaCommand(parsing: "NEXT")?.keyType == 17)
+        #expect(MediaCommand(parsing: "previous")?.keyType == 18)
+        #expect(MediaCommand(parsing: "volumeup")?.keyType == 0)
+        #expect(MediaCommand(parsing: "volumedown")?.keyType == 1)
+        #expect(MediaCommand(parsing: "mute")?.keyType == 7)
+        #expect(MediaCommand(parsing: "unbekannt") == nil)
+
+        #expect(SystemCommand(parsing: "lock") == .lock)
+        #expect(SystemCommand(parsing: "displaysleep") == .displaysleep)
+        #expect(SystemCommand(parsing: "dark_mode") == .darkmode)
+        #expect(SystemCommand(parsing: "mic-mute") == .micmute)
+        #expect(SystemCommand(parsing: "screenshot") == .screenshot)
+        #expect(SystemCommand(parsing: "reboot") == nil)
+    }
+}
+
+// MARK: - Timer, Favicon, Mikro-Umschaltung & Tasten-Raster
+
+struct DeckUtilityTests {
+    @Test func formatiertUndParstTimerRestzeit() {
+        #expect(DeckTimerFormat.parseMinutes("25") == 25)
+        #expect(DeckTimerFormat.parseMinutes("0,5") == 0.5)
+        #expect(DeckTimerFormat.parseMinutes(" 1.5 ") == 1.5)
+        #expect(DeckTimerFormat.parseMinutes("0") == nil)
+        #expect(DeckTimerFormat.parseMinutes("-5") == nil)
+        #expect(DeckTimerFormat.parseMinutes("abc") == nil)
+
+        #expect(DeckTimerFormat.remaining(0) == "00:00")
+        #expect(DeckTimerFormat.remaining(-4) == "00:00")
+        #expect(DeckTimerFormat.remaining(0.2) == "00:01")
+        #expect(DeckTimerFormat.remaining(59) == "00:59")
+        #expect(DeckTimerFormat.remaining(60) == "01:00")
+        #expect(DeckTimerFormat.remaining(25 * 60) == "25:00")
+        #expect(DeckTimerFormat.remaining(3661) == "1:01:01")
+    }
+
+    @MainActor
+    @Test func timerStartetUndBrichtBeiErneutemTippenAb() {
+        let state = DeckLiveState()
+        state.isSuspended = true
+        let start = Date(timeIntervalSince1970: 1000)
+
+        state.toggleTimer(id: "Pomodoro|25", title: "Pomodoro", minutes: 25, now: start)
+        let running = state.activeTimers["Pomodoro|25"]
+        #expect(running != nil)
+        #expect(running?.remainingSeconds(at: start.addingTimeInterval(600)) == 900)
+        #expect(abs((running?.remainingFraction(at: start.addingTimeInterval(750)) ?? 0) - 0.5) < 0.001)
+
+        // Erneutes Tippen bricht den Timer ab.
+        state.toggleTimer(id: "Pomodoro|25", title: "Pomodoro", minutes: 25, now: start.addingTimeInterval(10))
+        #expect(state.activeTimers["Pomodoro|25"] == nil)
+
+        // Abgelaufener Timer wird beim Prüfen entfernt.
+        state.toggleTimer(id: "Pause|5", title: "Pause", minutes: 5, now: start)
+        state.checkExpiredTimers(at: start.addingTimeInterval(301))
+        #expect(state.activeTimers["Pause|5"] == nil)
+    }
+
+    @Test func faviconKandidatenReihenfolgeOhneGoogle() {
+        let urls = DeckIconLookup.faviconCandidates(for: "https://GitHub.com/org/repo?tab=1")
+        #expect(urls.map(\.absoluteString) == [
+            "https://github.com/apple-touch-icon.png",
+            "https://github.com/favicon.ico",
+        ])
+        #expect(urls.allSatisfy { !($0.host?.contains("google") ?? false) })
+
+        let withPort = DeckIconLookup.faviconCandidates(for: "http://localhost:8080/dashboard")
+        #expect(withPort.map(\.absoluteString) == [
+            "http://localhost:8080/apple-touch-icon.png",
+            "http://localhost:8080/favicon.ico",
+        ])
+
+        #expect(DeckIconLookup.faviconCandidates(for: "file:///tmp/test.html").isEmpty)
+        #expect(DeckIconLookup.faviconCandidates(for: "keine url").isEmpty)
+
+        #expect(DeckIconLookup.cacheFileName(for: "https://GitHub.com/repo") == "github.com")
+        #expect(DeckIconLookup.cacheFileName(for: "mailto:demo@example.com") == nil)
+    }
+
+    @Test func mikroUmschaltlogikMerktVorherigeLautstaerke() {
+        var toggle = MicMuteToggle()
+        #expect(MicMuteToggle.isMuted(volume: 0))
+        #expect(!MicMuteToggle.isMuted(volume: 42))
+        #expect(!MicMuteToggle.isMuted(volume: nil))
+
+        // Von 75 auf 0 (stumm), merkt 75.
+        #expect(toggle.nextVolume(currentVolume: 75) == 0)
+        #expect(toggle.savedVolume == 75)
+
+        // Von 0 zurück auf gemerkte 75.
+        #expect(toggle.nextVolume(currentVolume: 0) == 75)
+
+        // Ohne vorherigen Wert auf Standard-Lautstärke wiederherstellen.
+        var fresh = MicMuteToggle()
+        #expect(fresh.nextVolume(currentVolume: 0) == MicMuteToggle.defaultRestoreVolume)
+
+        // Werte außerhalb 0…100 werden begrenzt.
+        var clamped = MicMuteToggle()
+        #expect(clamped.nextVolume(currentVolume: 140) == 0)
+        #expect(clamped.savedVolume == 100)
+        #expect(clamped.nextVolume(currentVolume: -10) == 100)
+    }
+
+    @Test func parstSpotifyAppleScriptAusgabe() {
+        let playing = SpotifyState.parse(scriptOutput: "1\nplaying\nMidnight City\nSynthwave Collective\nhttps://example.com/cover.jpg\n")
+        #expect(playing == SpotifyState(
+            isRunning: true,
+            isPlaying: true,
+            title: "Midnight City",
+            artist: "Synthwave Collective",
+            artworkURL: URL(string: "https://example.com/cover.jpg")
+        ))
+
+        let paused = SpotifyState.parse(scriptOutput: "1\npaused\nTrack\nArtist\n")
+        #expect(paused?.isRunning == true)
+        #expect(paused?.isPlaying == false)
+        #expect(paused?.artworkURL == nil)
+
+        #expect(SpotifyState.parse(scriptOutput: "0\n") == nil)
+        #expect(SpotifyState.parse(scriptOutput: "") == nil)
+    }
+
+    @Test func tastenRasterLeitetSpaltenUndMindestgroesseAusWidgetGridAb() {
+        let portrait = DeckKeyLayout(grid: WidgetGrid(containerWidth: 768, orientation: .portrait))
+        #expect(portrait.columns == 4)
+        #expect(portrait.keySize >= DeckKeyLayout.minKeySize)
+
+        let landscapeWide = DeckKeyLayout(grid: WidgetGrid(containerWidth: 1366, orientation: .landscape))
+        #expect((6...8).contains(landscapeWide.columns))
+        #expect(landscapeWide.keySize >= DeckKeyLayout.minKeySize)
+
+        let landscapeCompact = DeckKeyLayout(grid: WidgetGrid(containerWidth: 720, orientation: .landscape))
+        #expect(landscapeCompact.columns == 6)
+        #expect(landscapeCompact.keySize >= DeckKeyLayout.minKeySize)
+    }
+}

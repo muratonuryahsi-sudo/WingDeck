@@ -44,18 +44,18 @@ struct WidgetGridTests {
 
 struct DeckSectionTests {
     @Test func reihenfolgeUndDeutscheTitel() {
-        #expect(DeckSection.allCases == [.agents, .system, .power, .robot, .light, .usage, .actions])
-        #expect(DeckSection.allCases.map(\.title) == ["Agenten", "System", "Strom", "Roborock", "Licht", "KI", "Aktionen"])
+        #expect(DeckSection.allCases == [.agents, .system, .usage, .actions, .light, .robot, .power])
+        #expect(DeckSection.allCases.map(\.title) == ["Agenten", "System", "KI", "Deck", "Licht", "Roborock", "Strom"])
     }
 
     @Test func hotkeyNummerZuAbschnitt() {
         #expect(DeckSection(number: 1) == .agents)
         #expect(DeckSection(number: 2) == .system)
-        #expect(DeckSection(number: 3) == .power)
-        #expect(DeckSection(number: 4) == .robot)
+        #expect(DeckSection(number: 3) == .usage)
+        #expect(DeckSection(number: 4) == .actions)
         #expect(DeckSection(number: 5) == .light)
-        #expect(DeckSection(number: 6) == .usage)
-        #expect(DeckSection(number: 7) == .actions)
+        #expect(DeckSection(number: 6) == .robot)
+        #expect(DeckSection(number: 7) == .power)
         #expect(DeckSection(number: 0) == nil)
         #expect(DeckSection(number: 8) == nil)
     }
@@ -87,14 +87,13 @@ struct DeckSectionTests {
         ]
         #expect(DeckSection.activeSection(positions: atPower, threshold: 200) == .power)
 
-        // Mehrere Titel über der Schwelle: letzter in Dokumentreihenfolge gewinnt.
-        let atLight: [DeckSection: CGFloat] = [
-            .agents: -1030, .system: -750, .power: -470, .robot: -190, .light: 120, .usage: 400, .actions: 680,
-        ]
-        #expect(DeckSection.activeSection(positions: atLight, threshold: 200) == .light)
+        // Zuhause-Seite: mehrere Titel über der Schwelle, letzter in Dokumentreihenfolge gewinnt.
+        let home = DeckPage.home.sections
+        let atRobot: [DeckSection: CGFloat] = [.light: -300, .robot: 120, .power: 500]
+        #expect(DeckSection.activeSection(positions: atRobot, in: home, threshold: 200) == .robot)
 
         // Ganz unten angekommen, obwohl letzter Abschnitt kurz ist.
-        #expect(DeckSection.activeSection(positions: atLight, threshold: 200, isAtBottom: true) == .actions)
+        #expect(DeckSection.activeSection(positions: atRobot, in: home, threshold: 200, isAtBottom: true) == .power)
 
         // Über den Anfang hinaus gezogen: Fallback auf ersten Abschnitt.
         let overscrolled: [DeckSection: CGFloat] = [.agents: 260, .system: 540]

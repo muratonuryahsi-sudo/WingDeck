@@ -20,12 +20,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let agents = AgentStore()
     let systemStats = SystemStatsProvider()
     let deckStore = DeckConfigStore()
+    let iconProvider = DeckIconProvider()
+    let liveState = DeckLiveState()
     let accessibility = AccessibilityPermission()
     let light = LightController()
     let plugs = PlugStore()
     let robot = RobotStore()
     let usage = UsageStore()
-    private let actionRunner = ActionRunner()
+    private let actionRunner: ActionRunner
     private var window: DeckWindow?
     private let hotKeys = GlobalHotKeys()
 
@@ -35,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             LegacyMigration.run()
         }
         displayManager = DisplayManager()
+        actionRunner = ActionRunner(liveState: liveState)
         super.init()
     }
 
@@ -56,6 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .environment(agents)
                 .environment(systemStats)
                 .environment(deckStore)
+                .environment(iconProvider)
+                .environment(liveState)
                 .environment(accessibility)
                 .environment(light)
                 .environment(usage)
@@ -72,6 +77,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         if DemoMode.isEnabled() {
             actionRunner.isDemoMode = true
+            iconProvider.isDemoMode = true
             DemoData.apply(
                 agents: agents,
                 systemStats: systemStats,
@@ -79,7 +85,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 robot: robot,
                 light: light,
                 usage: usage,
-                deckStore: deckStore
+                deckStore: deckStore,
+                liveState: liveState
             )
             return
         }
@@ -87,12 +94,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         systemStats.start()
         deckStore.load()
         deckStore.startWatching()
-        // Unter Tests keine Abfragen (Schlüsselbund-Dialoge, gh/agy-Prozesse, Agent-Verzeichnisse).
+        // Unter Tests keine Abfragen (Schlüsselbund-Dialoge, gh/agy-Prozesse, Agent-Verzeichnisse, osascript).
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             agents.start()
             usage.start()
             plugs.start()
             robot.start()
+        } else {
+            liveState.isSuspended = true
         }
         accessibility.startMonitoring()
     }
@@ -102,6 +111,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         agents.stop()
         plugs.stop()
         robot.stop()
+        liveState.stop()
     }
 
     /// Klick aufs Dock-Symbol holt das Dashboard zurück.

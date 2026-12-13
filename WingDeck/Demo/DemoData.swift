@@ -449,14 +449,36 @@ nonisolated enum DemoData {
 
     static func deckConfig() -> DeckConfig {
         DeckConfig(buttons: [
-            DeckButton(title: "Fokus an", symbol: "moon.fill", color: "pink", action: .shortcut("Fokus")),
-            DeckButton(title: "Bildschirm", symbol: "display", color: "blue", action: .script("echo demo")),
-            DeckButton(title: "Licht aus", symbol: "lightbulb.fill", color: "orange", action: .govee("off", device: nil)),
-            DeckButton(title: "Musik", symbol: "play.fill", color: "green", action: .app("Music")),
-            DeckButton(title: "Editor", symbol: "sparkles", color: "purple", action: .app("Xcode")),
-            DeckButton(title: "Terminal", symbol: "terminal.fill", color: "gray", action: .app("Terminal")),
-            DeckButton(title: "Mail", symbol: "envelope.fill", color: "teal", action: .app("Mail")),
-            DeckButton(title: "Screenshot", symbol: "camera.viewfinder", color: "yellow", action: .script("echo demo")),
+            // Apps aus /System/Applications für echte macOS-Icons ohne private Apps.
+            DeckButton(title: "Safari", symbol: "safari.fill", color: "blue", action: .app("/System/Applications/Safari.app")),
+            DeckButton(title: "Musik", symbol: "music.note", color: "pink", action: .app("/System/Applications/Music.app")),
+            DeckButton(title: "Kalender", symbol: "calendar", color: "red", action: .app("/System/Applications/Calendar.app")),
+            DeckButton(title: "Mail", symbol: "envelope.fill", color: "blue", action: .app("/System/Applications/Mail.app")),
+            DeckButton(title: "Notizen", symbol: "note.text", color: "yellow", action: .app("/System/Applications/Notes.app")),
+            DeckButton(title: "Terminal", symbol: "terminal.fill", color: "gray", action: .app("/System/Applications/Utilities/Terminal.app")),
+
+            // Medien
+            DeckButton(title: "Zurück", symbol: "backward.fill", color: "purple", action: .media("previous")),
+            DeckButton(title: "Play/Pause", symbol: "playpause.fill", color: "green", action: .media("playpause")),
+            DeckButton(title: "Weiter", symbol: "forward.fill", color: "purple", action: .media("next")),
+            DeckButton(title: "Leiser", symbol: "speaker.wave.1.fill", color: "blue", action: .media("volumedown")),
+            DeckButton(title: "Lauter", symbol: "speaker.wave.3.fill", color: "blue", action: .media("volumeup")),
+            DeckButton(title: "Stumm", symbol: "speaker.slash.fill", color: "red", action: .media("mute")),
+
+            // System
+            DeckButton(title: "Mikro stumm", symbol: "mic.fill", color: "red", action: .system("micmute")),
+            DeckButton(title: "Dunkelmodus", symbol: "circle.lefthalf.filled", color: "purple", action: .system("darkmode")),
+            DeckButton(title: "Sperren", symbol: "lock.fill", color: "blue", action: .system("lock")),
+            DeckButton(title: "Displays aus", symbol: "display", color: "gray", action: .system("displaysleep")),
+            DeckButton(title: "Screenshot", symbol: "camera.viewfinder", color: "pink", action: .system("screenshot")),
+
+            // Fokus
+            DeckButton(title: "Pomodoro 25", symbol: "timer", color: "orange", group: "Fokus", action: .timer("25")),
+            DeckButton(title: "Pause 5", symbol: "cup.and.saucer.fill", color: "teal", group: "Fokus", action: .timer("5")),
+
+            // Licht
+            DeckButton(title: "Licht an", symbol: "lightbulb.max.fill", color: "yellow", action: .govee("on", device: nil)),
+            DeckButton(title: "Licht aus", symbol: "lightbulb.slash", color: "gray", action: .govee("off", device: nil)),
         ])
     }
 
@@ -470,6 +492,7 @@ nonisolated enum DemoData {
         light: LightController,
         usage: UsageStore,
         deckStore: DeckConfigStore,
+        liveState: DeckLiveState? = nil,
         now: Date = Date()
     ) {
         agents.applyDemo(sessions: agentSessions(now: now), now: now)
@@ -490,6 +513,7 @@ nonisolated enum DemoData {
         )
         usage.applyDemo(sources: usageSources(now: now))
         deckStore.applyDemo(config: deckConfig())
+        liveState?.applyDemo()
     }
 
     private static var germanCalendar: Calendar {

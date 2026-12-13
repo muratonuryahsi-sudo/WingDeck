@@ -43,6 +43,8 @@ nonisolated enum AntigravitySessionReader {
     }
     private static let cache = Cache()
     private static let modelRefreshInterval: TimeInterval = 600
+    /// Änderungen jünger als das gelten als laufende Arbeit.
+    static let freshWindow: TimeInterval = 30
 
     /// Liest Sitzungen der letzten 24 Stunden aus kopierten SQLite-Datenbanken.
     /// `daemon/*.json` wird bewusst niemals angefasst.
@@ -190,14 +192,21 @@ nonisolated enum AntigravitySessionReader {
             title = delegatedTitle
         } else if !cleanTitle.isEmpty {
             title = cleanTitle
+        } else if let cleanRole {
+            title = cleanRole
+        } else if let folder = parseWorkspaceProject(from: row.workspaceURIs).name {
+            // Ohne Titel (z. B. `agy -p`): Ordnername zeigen, damit man erkennt, woran gearbeitet wird.
+            title = "\(folder) · CLI"
         } else {
-            title = cleanRole ?? "Antigravity"
+            title = "Antigravity"
         }
 
         let upperStatus = row.status.uppercased()
         let age = now.timeIntervalSince(row.lastModifiedTime)
         let state: AgentState
-        if upperStatus.contains("RUNNING") || row.notFullyIdle {
+        // Kommandozeilen-Läufe (`agy -p`) bleiben in der Zusammenfassung auf IDLE, während sie arbeiten;
+        // die Datenbank wird dann aber alle paar Sekunden aktualisiert. Frische Änderung = arbeitet.
+        if upperStatus.contains("RUNNING") || row.notFullyIdle || age <= Self.freshWindow {
             state = .working
         } else if upperStatus.contains("WAITING") {
             state = .waiting

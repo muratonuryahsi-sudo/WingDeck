@@ -272,7 +272,7 @@ struct AntigravitySessionReaderTests {
             nestingDepth: 1,
             notFullyIdle: false,
             stepCount: 3,
-            lastModifiedTime: baseNow.addingTimeInterval(-30),
+            lastModifiedTime: baseNow.addingTimeInterval(-45),
             workspaceURIs: nil
         )
         let child = AntigravitySessionReader.buildSession(from: idleChildRow, modelInfo: nil, now: baseNow)
@@ -534,10 +534,16 @@ struct AgentDeckSectionTests {
         #expect(DeckSection.agents.title == "Agenten")
         #expect(DeckSection(number: 1) == .agents)
         #expect(DeckSection(number: 2) == .system)
-        #expect(DeckSection(number: 7) == .actions)
+        #expect(DeckSection(number: 3) == .usage)
+        #expect(DeckSection(number: 4) == .actions)
+        #expect(DeckSection(number: 5) == .light)
+        #expect(DeckSection(number: 6) == .robot)
+        #expect(DeckSection(number: 7) == .power)
         #expect(DeckSection(number: 8) == nil)
         #expect(DeckSection(storedValue: "Agenten") == .agents)
         #expect(DeckSection(storedValue: "System") == .system)
+        #expect(DeckSection(storedValue: "Aktionen") == .actions)
+        #expect(DeckSection(storedValue: "Deck") == .actions)
     }
 }
 
@@ -549,5 +555,20 @@ struct AgentPrivacyTests {
         #expect(AgentText.commandHead("export TOKEN=abc") == "export")
         #expect(AgentText.shortParameter(fromJSONString: "const r = await x()", toolName: "exec") == nil)
         #expect(AgentActivity(tool: "mcp__ccd_turn__update_plan", summary: "").tool == "update_plan")
+    }
+}
+
+
+struct AntigravityCLITests {
+    @Test func frischerIdleLaufGiltAlsArbeitendMitOrdnerTitel() {
+        let now = Date(timeIntervalSince1970: 2_000_000_000)
+        let row = AntigravitySessionReader.SummaryRow(
+            conversationID: "cli-1", title: "", status: "CASCADE_RUN_STATUS_IDLE", agentName: nil,
+            parentConversationID: nil, nestingDepth: 0, notFullyIdle: false, stepCount: 11,
+            lastModifiedTime: now.addingTimeInterval(-5), workspaceURIs: "[\"file:///tmp/BeispielApp\"]"
+        )
+        let session = AntigravitySessionReader.buildSession(from: row, modelInfo: nil, now: now)
+        #expect(session.state == .working)
+        #expect(session.title == "BeispielApp · CLI")
     }
 }

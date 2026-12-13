@@ -78,8 +78,14 @@ struct DemoDataTests {
         #expect(sources.allSatisfy { !$0.usages.isEmpty && $0.error == nil })
 
         let config = DemoData.deckConfig()
-        #expect(config.buttons.count == 8)
-        #expect(!config.needsAccessibility)
+        #expect(config.buttons.count >= 12)
+        let appPaths = config.buttons.compactMap { button -> String? in
+            if case .app(let path) = button.action { return path }
+            return nil
+        }
+        #expect(appPaths.count >= 4)
+        #expect(appPaths.allSatisfy { $0.hasPrefix("/System/Applications/") })
+        #expect(config.groupedButtons().map(\.name) == ["Apps", "Medien", "System", "Fokus", "Licht"])
     }
 
     @MainActor
@@ -91,6 +97,7 @@ struct DemoDataTests {
         let light = LightController(defaults: UserDefaults(suiteName: "WingDeckDemoTest-\(UUID().uuidString)")!)
         let usage = UsageStore()
         let deckStore = DeckConfigStore(fileURL: FileManager.default.temporaryDirectory.appending(path: "demo-unused.json"))
+        let liveState = DeckLiveState()
 
         DemoData.apply(
             agents: agents,
@@ -99,7 +106,8 @@ struct DemoDataTests {
             robot: robot,
             light: light,
             usage: usage,
-            deckStore: deckStore
+            deckStore: deckStore,
+            liveState: liveState
         )
 
         #expect(agents.isDemoMode && !agents.sessions.isEmpty && !agents.visibleNodes().isEmpty)
@@ -108,7 +116,8 @@ struct DemoDataTests {
         #expect(robot.isDemoMode && robot.isConfigured && robot.snapshot?.status != nil && !robot.plan.rooms.isEmpty)
         #expect(light.isDemoMode && light.hasKey && light.isOn && light.scenes.count >= 4)
         #expect(usage.isDemoMode && usage.sources.count == 4)
-        #expect(deckStore.isDemoMode && deckStore.config.buttons.count == 8)
+        #expect(deckStore.isDemoMode && deckStore.config.buttons.count >= 12)
+        #expect(liveState.isDemoMode && liveState.spotify?.isRunning == true)
 
         // Lokales Umschalten im Demomodus ohne Helfer/Netzwerk.
         if let firstPlug = plugs.snapshot?.plugs.first {
@@ -119,16 +128,20 @@ struct DemoDataTests {
         #expect(!light.isOn)
 
         // ActionRunner im Demomodus führt keine realen Befehle aus und wirft keinen Fehler.
-        let runner = ActionRunner(isDemoMode: true)
+        let runner = ActionRunner(liveState: liveState, isDemoMode: true)
         try? await runner.run(.govee("off", device: nil))
 
         // Navigation im Demomodus überschreibt UserDefaults nicht.
         let suite = "WingDeckDemoNav-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defaults.set("Strom", forKey: DeckSection.storageKey)
+        defaults.set("Zuhause", forKey: DeckPage.storageKey)
         let nav = DeckNavigation(defaults: defaults, persistsSelection: false)
+        #expect(nav.activePage == .mac)
         #expect(nav.activeSection == .agents)
         nav.select(.robot)
+        #expect(nav.activePage == .home)
         #expect(defaults.string(forKey: DeckSection.storageKey) == "Strom")
+        #expect(defaults.string(forKey: DeckPage.storageKey) == "Zuhause")
     }
 }

@@ -124,7 +124,8 @@ nonisolated enum CodexSessionReader {
                 let itemType = payload["type"] as? String
                 if itemType == "message" {
                     let role = payload["role"] as? String
-                    if role == "user", firstUserPrompt == nil, let text = extractMessageText(from: payload) {
+                    if role == "user", firstUserPrompt == nil, let text = extractMessageText(from: payload),
+                       !AgentText.isInjectedContext(text) {
                         firstUserPrompt = text
                     }
                     if role == "user" {
@@ -149,7 +150,8 @@ nonisolated enum CodexSessionReader {
                 guard let payload else { return }
                 let msgType = payload["type"] as? String
                 if msgType == "user_message" {
-                    if firstUserPrompt == nil, let msg = payload["message"] as? String, !msg.isEmpty {
+                    if firstUserPrompt == nil, let msg = payload["message"] as? String, !msg.isEmpty,
+                       !AgentText.isInjectedContext(msg) {
                         firstUserPrompt = msg
                     }
                     lastTurnEnded = false

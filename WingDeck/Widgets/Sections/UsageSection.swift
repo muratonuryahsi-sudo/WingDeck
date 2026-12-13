@@ -248,7 +248,14 @@ private struct UsageGauge: View {
                     .trim(from: 0, to: min(max(entry.fraction, 0), 1))
                     .stroke(entry.color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                     .rotationEffect(.degrees(-90))
-                if let icon = AgentAppIcon.image(sourceID: entry.sourceID, usageName: entry.title) {
+                if let name = AgentAppIcon.emblemName(sourceID: entry.sourceID, usageName: entry.title),
+                   let emblem = AgentEmblem.image(named: name) {
+                    Image(nsImage: emblem)
+                        .resizable()
+                        .interpolation(.none)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: diameter * 0.5, height: diameter * 0.5)
+                } else if let icon = AgentAppIcon.image(sourceID: entry.sourceID, usageName: entry.title) {
                     Image(nsImage: icon)
                         .resizable()
                         .interpolation(.high)
@@ -282,6 +289,17 @@ private struct UsageGauge: View {
 /// Echte App-Logos der KI-Tools, aus den installierten Apps gelesen (nichts im Repository).
 enum AgentAppIcon {
     @MainActor private static var cache: [String: NSImage?] = [:]
+
+    /// Lokales Emblem je Quelle; Gemini-Modelle behalten das Gemini-App-Icon.
+    nonisolated static func emblemName(sourceID: String, usageName: String) -> String? {
+        switch sourceID {
+        case "Claude": "claude"
+        case "Codex": "codex"
+        case "Copilot": "copilot"
+        case "Antigravity": usageName.lowercased().contains("gemini") ? "gemini" : "antigravity"
+        default: nil
+        }
+    }
 
     /// Reihenfolge der Kandidaten je Quelle bzw. Modellgruppe; erster installierter gewinnt.
     nonisolated static func candidates(sourceID: String, usageName: String) -> [String] {

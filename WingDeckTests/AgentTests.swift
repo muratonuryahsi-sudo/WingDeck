@@ -572,3 +572,18 @@ struct AntigravityCLITests {
         #expect(session.title == "BeispielApp · CLI")
     }
 }
+
+
+struct AgentFixTests {
+    @Test func sqliteDatumMitLeerzeichen() {
+        let date = AgentDateParser.parseISO8601("2026-12-13 19:38:06.90895+00:00")
+        #expect(date == AgentDateParser.parseISO8601("2026-12-13T19:38:06.908+00:00"))
+        #expect(date != nil)
+    }
+
+    @Test func eingefuegterKontextIstKeinTitel() {
+        #expect(AgentText.isInjectedContext("# AGENTS.md instructions for /x\n<INSTRUCTIONS>…"))
+        #expect(AgentText.isInjectedContext("<environment_context>cwd</environment_context>"))
+        #expect(!AgentText.isInjectedContext("Fix den Login-Bug"))
+    }
+}

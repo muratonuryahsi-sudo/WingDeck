@@ -39,6 +39,16 @@ nonisolated enum AgentTool: String, CaseIterable, Identifiable, Sendable, Hashab
     }
 
     /// SF-Symbol für Sitzungskarten und Detailansicht.
+    /// Dateiname (ohne .png) des lokalen Emblems.
+    var emblemName: String {
+        switch self {
+        case .claude: "claude"
+        case .codex: "codex"
+        case .antigravity: "antigravity"
+        case .copilot: "copilot"
+        }
+    }
+
     var symbol: String {
         switch self {
         case .claude: "sparkles"

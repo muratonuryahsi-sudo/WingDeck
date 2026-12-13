@@ -8,6 +8,7 @@
 
 import CoreGraphics
 import Foundation
+import AppKit
 import SwiftUI
 
 /// Abschnitt „Agenten“ ganz oben im Feed: Überblick + Sitzungskarten.
@@ -213,10 +214,7 @@ private struct AgentSessionCard: View {
                 VStack(alignment: .leading, spacing: 5) {
                     // Zeile 1: Tool-Symbol, Titel/Rolle, rechts Zustand-Kapsel & Laufzeit.
                     HStack(alignment: .center, spacing: 8) {
-                        Image(systemName: session.tool.symbol)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(session.tool.color)
-                            .frame(width: 20, alignment: .center)
+                        AgentToolIcon(tool: session.tool, size: 22)
 
                         Text(primaryTitle(for: session))
                             .font(.system(size: 15, weight: .semibold))
@@ -237,8 +235,8 @@ private struct AgentSessionCard: View {
                     }
 
                     // Zeile 2: Modell · Stufe · Projekt (grau).
-                    if !session.metadataLine.isEmpty {
-                        Text(session.metadataLine)
+                    do {
+                        Text(session.metadataLine.isEmpty ? session.tool.title : session.metadataLine)
                             .font(.system(size: 12.5))
                             .foregroundStyle(WidgetPalette.secondaryText)
                             .lineLimit(1)
@@ -247,14 +245,14 @@ private struct AgentSessionCard: View {
                     }
 
                     // Zeile 3: Aktuelle Tätigkeit (einzeilig abgeschnitten).
-                    if let activity = session.activity, !activity.isEmpty {
-                        Text(activity)
-                            .font(.system(size: 13))
-                            .foregroundStyle(Color.white.opacity(0.84))
-                            .lineLimit(1)
-                            .truncationMode(.tail)
-                            .padding(.leading, 28)
-                    }
+                    // Immer vorhanden, damit alle Karten gleich hoch sind.
+                    let activity = session.activity.flatMap { $0.isEmpty ? nil : $0 }
+                    Text(activity ?? (session.state == .finished ? "Abgeschlossen" : "Keine Tätigkeit"))
+                        .font(.system(size: 13))
+                        .foregroundStyle(activity != nil ? Color.white.opacity(0.84) : WidgetPalette.secondaryText)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                        .padding(.leading, 28)
                 }
                 .contentShape(Rectangle())
             }
@@ -343,9 +341,7 @@ private struct SubagentRow: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(WidgetPalette.secondaryText)
 
-                    Image(systemName: session.tool.symbol)
-                        .font(.system(size: 11.5, weight: .semibold))
-                        .foregroundStyle(session.tool.color)
+                    AgentToolIcon(tool: session.tool, size: 16)
 
                     Text(compactTitle)
                         .font(.system(size: 13, weight: .medium))
@@ -553,5 +549,43 @@ struct AgentSessionDetailView: View {
     private func formattedTime(_ date: Date?) -> String {
         guard let date else { return "–" }
         return date.formatted(date: .omitted, time: .standard)
+    }
+}
+
+
+/// Symbol eines KI-Tools: eigenes Pixel-Emblem aus `agent-icons/<tool>.png` (nur lokal), sonst SF-Symbol.
+struct AgentToolIcon: View {
+    let tool: AgentTool
+    let size: CGFloat
+
+    var body: some View {
+        if let image = AgentEmblem.image(named: tool.emblemName) {
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.none)
+                .aspectRatio(contentMode: .fit)
+                .frame(width: size, height: size)
+        } else {
+            Image(systemName: tool.symbol)
+                .font(.system(size: size * 0.64, weight: .semibold))
+                .foregroundStyle(tool.color)
+                .frame(width: size, height: size)
+        }
+    }
+}
+
+/// Lokale Embleme unter `~/Library/Application Support/WingDeck/agent-icons/` (nie im Repository).
+enum AgentEmblem {
+    @MainActor private static var cache: [String: NSImage?] = [:]
+
+    nonisolated static var directory: URL {
+        URL.applicationSupportDirectory.appending(path: "WingDeck/agent-icons", directoryHint: .isDirectory)
+    }
+
+    @MainActor static func image(named name: String) -> NSImage? {
+        if let cached = cache[name] { return cached }
+        let image = NSImage(contentsOf: directory.appending(path: "\(name).png"))
+        cache[name] = image
+        return image
     }
 }

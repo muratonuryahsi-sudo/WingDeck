@@ -95,8 +95,15 @@ nonisolated enum TailFileReader {
 /// Parst ISO-8601-Zeitstempel (inkl. Mikrosekunden) sowie Unix-Zeitstempel (s/ms/µs/ns).
 nonisolated enum AgentDateParser {
     static func parseISO8601(_ text: String) -> Date? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
+        // SQLite-Stil „2026-12-13 19:38:06.9+00:00“ (Leerzeichen statt T), z. B. bei Antigravity.
+        if trimmed.count > 10, trimmed[trimmed.index(trimmed.startIndex, offsetBy: 10)] == " " {
+            trimmed.replaceSubrange(
+                trimmed.index(trimmed.startIndex, offsetBy: 10)...trimmed.index(trimmed.startIndex, offsetBy: 10),
+                with: "T"
+            )
+        }
 
         let fractional = ISO8601DateFormatter()
         fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
@@ -137,6 +144,13 @@ nonisolated enum AgentDateParser {
 
 /// Text- und Pfad-Aufbereitung für kompakte Tätigkeitszeilen und Projektnamen.
 nonisolated enum AgentText {
+    /// Vom Tool eingefügter Kontext (AGENTS.md, Umgebung), kein echter Auftrag: nicht als Titel nehmen.
+    static func isInjectedContext(_ text: String) -> Bool {
+        let head = text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(80).lowercased()
+        return head.hasPrefix("# agents.md") || head.hasPrefix("<instructions>") || head.hasPrefix("<environment_context>")
+            || head.hasPrefix("<user_instructions>") || head.contains("agents.md instructions")
+    }
+
     /// Verdichtet Leerzeichen/Zeilenumbrüche auf eine Zeile und kürzt mit „…“.
     static func truncate(_ text: String, maxLength: Int = 80) -> String {
         let compact = cleanLine(text)

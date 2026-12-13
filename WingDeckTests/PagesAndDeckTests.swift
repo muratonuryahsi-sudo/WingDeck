@@ -361,6 +361,8 @@ struct AgentAppIconTests {
         #expect(AgentAppIcon.candidates(sourceID: "Codex", usageName: "Codex").first == "Codex")
         #expect(AgentAppIcon.candidates(sourceID: "Antigravity", usageName: "Gemini Models").first == "Gemini")
         #expect(AgentAppIcon.candidates(sourceID: "Antigravity", usageName: "Claude and GPT models").first == "Antigravity")
+        #expect(AgentAppIcon.emblemName(sourceID: "Antigravity", usageName: "Gemini Models") == "gemini")
+        #expect(AgentAppIcon.emblemName(sourceID: "Claude", usageName: "Claude") == "claude")
     }
 }
 

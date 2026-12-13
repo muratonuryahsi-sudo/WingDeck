@@ -11,8 +11,10 @@ struct RobotPageView: View {
     @Environment(RobotStore.self) private var store
     let orientation: Orientation
 
-    /// Starten nur nach Rückfrage: Der Roboter ist laut und fährt durch die ganze Wohnung.
+    /// Starten nur nach Rückfrage: Der Roboter ist laut und fährt los.
     @State private var confirmStart = false
+    /// Zusammengestellte Reinigung; beim ersten Laden aus den Einstellungen des Roboters übernommen.
+    @State private var plan: RobotCleanPlan?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 10)) { context in
@@ -29,6 +31,7 @@ struct RobotPageView: View {
                                 consumablesCard(snapshot)
                             }
                         }
+                        planCard(snapshot)
                         summaryRow(snapshot)
                         recordsCard(snapshot)
                     } else {
@@ -37,13 +40,17 @@ struct RobotPageView: View {
                 }
             }
         }
+        .onChange(of: store.snapshot?.options, initial: true) {
+            guard plan == nil, let snapshot = store.snapshot, snapshot.options != nil else { return }
+            plan = RobotCleanPlan.from(snapshot.status, options: snapshot.options)
+        }
         .overlay {
-            if confirmStart {
-                StartConfirm {
+            if confirmStart, let plan, let snapshot = store.snapshot {
+                StartConfirm(summary: Self.describe(plan, rooms: snapshot.rooms ?? [])) {
                     withAnimation(.easeOut(duration: 0.15)) { confirmStart = false }
                 } onConfirm: {
                     withAnimation(.easeOut(duration: 0.15)) { confirmStart = false }
-                    Task { await store.send(.start) }
+                    Task { await store.clean(plan) }
                 }
                 .transition(.opacity)
             }
@@ -92,7 +99,7 @@ struct RobotPageView: View {
                 controlButton(.pause, tint: .orange) { Task { await store.send(.pause) } }
                 controlButton(.dock, tint: .blue) { Task { await store.send(.dock) } }
             }
-            .disabled(store.pending != nil || status == nil)
+            .disabled(store.pending != nil || status == nil || plan == nil)
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -115,6 +122,68 @@ struct RobotPageView: View {
             .foregroundStyle(tint)
         }
         .buttonStyle(.plain)
+    }
+
+    // MARK: Reinigung zusammenstellen
+
+    @ViewBuilder
+    private func planCard(_ snapshot: RobotSnapshot) -> some View {
+        if let options = snapshot.options, plan != nil {
+            let binding = Binding { plan ?? RobotCleanPlan() } set: { plan = $0 }
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text("Reinigung").font(.headline)
+                    Spacer()
+                    Text(binding.wrappedValue.rooms.isEmpty ? "Ganze Wohnung" : "\(binding.wrappedValue.rooms.count) Räume")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+
+                let rooms = snapshot.rooms ?? []
+                if !rooms.isEmpty {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
+                        Chip(title: "Alle", selected: binding.wrappedValue.rooms.isEmpty) {
+                            binding.wrappedValue.rooms = []
+                        }
+                        ForEach(rooms) { room in
+                            Chip(title: room.name, selected: binding.wrappedValue.rooms.contains(room.id)) {
+                                if binding.wrappedValue.rooms.contains(room.id) {
+                                    binding.wrappedValue.rooms.remove(room.id)
+                                } else {
+                                    binding.wrappedValue.rooms.insert(room.id)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                ChoiceRow(title: "Modus", options: options.modes, selection: binding.mode)
+                if binding.wrappedValue.vacuums {
+                    ChoiceRow(title: "Saugstärke", options: options.fan, selection: binding.fan)
+                }
+                if binding.wrappedValue.mops {
+                    ChoiceRow(title: "Wasser", options: options.water, selection: binding.water)
+                    ChoiceRow(title: "Wischroute", options: options.route, selection: binding.route)
+                }
+                if !binding.wrappedValue.rooms.isEmpty {
+                    ChoiceRow(title: "Durchgänge", options: ["1", "2", "3"],
+                              selection: Binding { String(binding.wrappedValue.repeats) } set: { binding.wrappedValue.repeats = Int($0) ?? 1 },
+                              label: { "\($0)×" })
+                }
+            }
+            .padding(18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20))
+        }
+    }
+
+    /// "Salon, Mutfağı · Saugen & Wischen · Ausgewogen · Wasser Mittel"
+    static func describe(_ plan: RobotCleanPlan, rooms: [RobotRoom]) -> String {
+        let names = rooms.filter { plan.rooms.contains($0.id) }.map(\.name)
+        var parts = [names.isEmpty ? "Ganze Wohnung" : names.joined(separator: ", ") + (plan.repeats > 1 ? " (\(plan.repeats)×)" : ""),
+                     RobotText.option(plan.mode)]
+        if plan.vacuums { parts.append("Saugen \(RobotText.option(plan.fan))") }
+        if plan.mops { parts.append("Wasser \(RobotText.option(plan.water)), \(RobotText.option(plan.route))") }
+        return parts.joined(separator: " · ")
     }
 
     // MARK: Verbrauchsteile
@@ -283,7 +352,46 @@ private struct Notice: View {
     }
 }
 
+private struct Chip: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.callout.weight(selected ? .bold : .regular))
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .padding(.horizontal, 8)
+                .background(selected ? Color.green.opacity(0.3) : Color.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
+                .foregroundStyle(selected ? .green : .primary)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+private struct ChoiceRow: View {
+    let title: String
+    let options: [String]
+    @Binding var selection: String
+    var label: (String) -> String = RobotText.option
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 6) {
+                ForEach(options, id: \.self) { option in
+                    Chip(title: label(option), selected: selection == option) { selection = option }
+                }
+            }
+        }
+    }
+}
+
 private struct StartConfirm: View {
+    let summary: String
     let onCancel: () -> Void
     let onConfirm: () -> Void
 
@@ -297,7 +405,7 @@ private struct StartConfirm: View {
                     .font(.system(size: 40))
                     .foregroundStyle(.green)
                 Text("Reinigung starten?").font(.title2.bold())
-                Text("Der Roboter reinigt die ganze Wohnung mit den Einstellungen aus der Roborock-App.")
+                Text(summary)
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)

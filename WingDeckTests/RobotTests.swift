@@ -62,3 +62,46 @@ struct RobotTests {
         #expect(RobotText.area(20824) == "20.824 m²")
     }
 }
+
+struct RobotPlanTests {
+    let options = RobotOptions(modes: ["vacuum", "vac_and_mop", "mop"], fan: ["quiet", "balanced", "max"],
+                               water: ["low", "medium"], route: ["standard", "deep"])
+
+    @Test func alleRaeumeSaugenUndWischen() {
+        let plan = RobotCleanPlan()
+        #expect(plan.arguments == ["clean", "--mode", "vac_and_mop", "--fan", "balanced", "--water", "medium", "--route", "standard"])
+    }
+
+    @Test func nurSaugenInRaeumen() {
+        var plan = RobotCleanPlan()
+        plan.mode = "vacuum"
+        plan.rooms = [5, 2]
+        plan.repeats = 2
+        #expect(plan.arguments == ["clean", "--mode", "vacuum", "--rooms", "2,5", "--repeat", "2", "--fan", "balanced"])
+    }
+
+    @Test func nurWischenOhneSaugstaerke() {
+        var plan = RobotCleanPlan()
+        plan.mode = "mop"
+        #expect(!plan.arguments.contains("--fan"))
+        #expect(plan.arguments.contains("--water"))
+    }
+
+    @Test func uebernimmtRoboterEinstellungen() throws {
+        let snapshot = try RobotSnapshot.decode(Data("""
+        {"updated_at": 1, "interval": 15, "status": {"state": "idle", "in_cleaning": false, "in_returning": false,
+         "mode": "mop", "fan": "max_plus", "water": "low", "route": "deep"}}
+        """.utf8))
+        let plan = RobotCleanPlan.from(snapshot.status, options: options)
+        #expect(plan.mode == "mop")
+        #expect(plan.fan == "balanced")   // max_plus nicht in der Auswahl → Standard
+        #expect(plan.water == "low")
+        #expect(plan.route == "deep")
+    }
+
+    @Test func optionenAufDeutsch() {
+        #expect(RobotText.option("vac_and_mop") == "Saugen & Wischen")
+        #expect(RobotText.option("max_plus") == "Max+")
+        #expect(RobotText.option("deep") == "Gründlich")
+    }
+}

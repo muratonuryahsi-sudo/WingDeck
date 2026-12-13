@@ -9,8 +9,10 @@ Befehle:
                        schreibt roborock-live.json. Wird von WingDeck als Kindprozess gestartet und
                        beendet sich mit der App.
   cmd start|pause|dock Reinigung starten, anhalten oder zurück zur Station; gibt {"ok": true} aus.
+  clean [--rooms 1,5] [--mode vac_and_mop] [--fan max] [--water medium] [--route standard] [--repeat 1]
+                       Modus und Stärke setzen, dann die gewählten Räume (ohne --rooms: alles) reinigen.
 """
-import asyncio, fcntl, json, logging, os, sys, time
+import argparse, asyncio, fcntl, json, logging, os, sys, time
 
 APP_DIR = os.path.expanduser("~/Library/Application Support/WingDeck")
 LIVE = os.path.join(APP_DIR, "roborock-live.json")
@@ -35,6 +37,10 @@ CONSUMABLES = [
     ("sensor_dirty_time", "Sensoren reinigen", const.SENSOR_DIRTY_REPLACE_TIME, "s"),
     ("strainer_work_times", "Sieb der Station", const.STRAINER_REPLACE_TIME, "x"),
 ]
+
+# Auswahl, die die Seite anbietet; Sonder- und Eigenmodi bleiben in der Roborock-App.
+HIDDEN_OPTIONS = {"off", "custom", "customized", "smart_mode"}
+CLEANING_MODES = ["vacuum", "vac_and_mop", "mop"]
 
 COMMANDS = {
     "start": RoborockCommand.APP_START,
@@ -84,6 +90,10 @@ async def read_status(v1):
         "in_cleaning": bool(st.in_cleaning),
         "in_returning": bool(st.in_returning),
         "dock_state": name_of(getattr(st, "dock_state", None)),
+        "mode": st.current_cleaning_mode_name,
+        "fan": st.fan_speed_name,
+        "water": st.water_mode_name,
+        "route": st.mop_route_name,
         "wash_status": st.wash_status,
         "dry_status": st.dry_status,
     }
@@ -115,7 +125,26 @@ async def read_full(v1):
             "error": rec.error or 0,
             "type": name_of(rec.clean_type),
         })
+    rooms = []
+    try:
+        await v1.rooms.refresh()
+        rooms = [{"id": int(i), "name": getattr(r, "name", str(r))} for i, r in sorted(v1.rooms.room_map.items())]
+    except Exception:
+        pass
+    st = v1.status
+
+    def opts(items):
+        return [o.name.lower() for o in items if o.name.lower() not in HIDDEN_OPTIONS]
+
+    options = {
+        "modes": [m for m in CLEANING_MODES if m in {getattr(o, "name", str(o)).lower() for o in st.cleaning_mode_options}],
+        "fan": opts(st.fan_speed_options),
+        "water": opts(st.water_mode_options),
+        "route": opts(st.mop_route_options),
+    }
     return {
+        "rooms": rooms,
+        "options": options,
         "consumables": consumables,
         "summary": {
             "count": summary.clean_count,
@@ -183,7 +212,51 @@ async def command(name):
     return 0
 
 
+def code_of(options, name):
+    for option in options:
+        if option.name.lower() == name:
+            return option.code
+    raise ValueError(f"Unbekannte Option: {name}")
+
+
+async def clean(args):
+    manager, device = await connect()
+    try:
+        v1 = device.v1_properties
+        st = v1.status
+        await st.refresh()
+        send = v1.command.send
+        if args.mode:
+            await st.set_cleaning_mode(args.mode)
+        vacuums = args.mode != "mop"
+        mops = args.mode != "vacuum"
+        if args.fan and vacuums:
+            await send(RoborockCommand.SET_CUSTOM_MODE, [code_of(st.fan_speed_options, args.fan)])
+        if args.water and mops:
+            await send(RoborockCommand.SET_WATER_BOX_CUSTOM_MODE, [code_of(st.water_mode_options, args.water)])
+        if args.route and mops:
+            await send(RoborockCommand.SET_MOP_MODE, [code_of(st.mop_route_options, args.route)])
+        rooms = [int(r) for r in args.rooms.split(",") if r] if args.rooms else []
+        if rooms:
+            await send(RoborockCommand.APP_SEGMENT_CLEAN, [{"segments": rooms, "repeat": args.repeat}])
+        else:
+            await send(RoborockCommand.APP_START)
+    finally:
+        await manager.close()
+    print(json.dumps({"ok": True}))
+    return 0
+
+
 def main(argv):
+    if len(argv) >= 2 and argv[1] == "clean":
+        parser = argparse.ArgumentParser(prog="wingdeck-roborock.py clean")
+        parser.add_argument("--rooms", default="")
+        parser.add_argument("--mode", choices=CLEANING_MODES)
+        parser.add_argument("--fan")
+        parser.add_argument("--water")
+        parser.add_argument("--route")
+        parser.add_argument("--repeat", type=int, default=1, choices=[1, 2, 3])
+        return asyncio.run(clean(parser.parse_args(argv[2:])))
     if len(argv) >= 2 and argv[1] == "daemon":
         return asyncio.run(daemon())
     if len(argv) == 3 and argv[1] == "cmd":

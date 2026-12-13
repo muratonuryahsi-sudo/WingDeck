@@ -73,6 +73,19 @@ final class RobotStore {
         }
     }
 
+    /// Setzt Modus und Stärken und startet die Reinigung (gewählte Räume oder alles).
+    func clean(_ plan: RobotCleanPlan) async {
+        guard pending == nil else { return }
+        pending = .start
+        defer { pending = nil }
+        do {
+            _ = try await helperProcess.run(plan.arguments, timeout: 60)
+            error = nil
+        } catch {
+            self.error = "Starten: \(error.localizedDescription)"
+        }
+    }
+
     func send(_ command: RobotCommand) async {
         guard pending == nil else { return }
         pending = command

@@ -14,6 +14,8 @@ nonisolated struct RobotSnapshot: Decodable, Sendable, Equatable {
     let name: String?
     let model: String?
     let status: RobotStatus?
+    let rooms: [RobotRoom]?
+    let options: RobotOptions?
     let consumables: [RobotConsumable]?
     let summary: RobotSummary?
     let records: [RobotRecord]?
@@ -40,6 +42,11 @@ nonisolated struct RobotStatus: Decodable, Sendable, Equatable {
     let dockState: String?
     let washStatus: Int?
     let dryStatus: Int?
+    /// Aktuelle Einstellungen: vacuum/vac_and_mop/mop, Saugstärke, Wassermenge, Wischroute.
+    let mode: String?
+    let fan: String?
+    let water: String?
+    let route: String?
 
     var isBusy: Bool { inCleaning || inReturning }
     var isDrying: Bool { (dryStatus ?? 0) > 0 }
@@ -64,6 +71,59 @@ nonisolated struct RobotConsumable: Decodable, Sendable, Equatable, Identifiable
         let value = isTime ? abs(rest) / 3600 : abs(rest)
         let text = isTime ? "\(Int(value.rounded())) h" : "\(Int(value.rounded())) ×"
         return rest >= 0 ? "noch \(text)" : "seit \(text) überfällig"
+    }
+}
+
+nonisolated struct RobotRoom: Decodable, Sendable, Equatable, Identifiable {
+    let id: Int
+    let name: String
+}
+
+/// Auswahl, die der Roboter kennt (Sonder- und Eigenmodi filtert der Helfer heraus).
+nonisolated struct RobotOptions: Decodable, Sendable, Equatable {
+    let modes: [String]
+    let fan: [String]
+    let water: [String]
+    let route: [String]
+}
+
+/// Eine Reinigung, wie sie auf der Seite zusammengestellt wird.
+nonisolated struct RobotCleanPlan: Sendable, Equatable {
+    /// Leer = ganze Wohnung.
+    var rooms: Set<Int> = []
+    var mode = "vac_and_mop"
+    var fan = "balanced"
+    var water = "medium"
+    var route = "standard"
+    var repeats = 1
+
+    var vacuums: Bool { mode != "mop" }
+    var mops: Bool { mode != "vacuum" }
+
+    /// Argumente für `wingdeck-roborock.py clean`; nur was zum Modus passt.
+    var arguments: [String] {
+        var args = ["clean", "--mode", mode]
+        if !rooms.isEmpty {
+            args += ["--rooms", rooms.sorted().map(String.init).joined(separator: ","), "--repeat", String(repeats)]
+        }
+        if vacuums { args += ["--fan", fan] }
+        if mops { args += ["--water", water, "--route", route] }
+        return args
+    }
+
+    /// Übernimmt die aktuellen Einstellungen des Roboters, soweit sie auswählbar sind.
+    static func from(_ status: RobotStatus?, options: RobotOptions?) -> RobotCleanPlan {
+        var plan = RobotCleanPlan()
+        guard let options else { return plan }
+        func pick(_ value: String?, _ list: [String], _ fallback: String) -> String {
+            if let value, list.contains(value) { return value }
+            return list.contains(fallback) ? fallback : (list.first ?? fallback)
+        }
+        plan.mode = pick(status?.mode, options.modes, plan.mode)
+        plan.fan = pick(status?.fan, options.fan, plan.fan)
+        plan.water = pick(status?.water, options.water, plan.water)
+        plan.route = pick(status?.route, options.route, plan.route)
+        return plan
     }
 }
 
@@ -133,6 +193,28 @@ nonisolated enum RobotText {
         case "device_offline": "Offline"
         case nil: "Unbekannt"
         case let other?: other.replacingOccurrences(of: "_", with: " ").capitalized
+        }
+    }
+
+    /// Deutsche Bezeichnung für Modus, Saugstärke, Wassermenge und Route.
+    static func option(_ option: String) -> String {
+        switch option {
+        case "vacuum": "Saugen"
+        case "vac_and_mop": "Saugen & Wischen"
+        case "mop": "Wischen"
+        case "quiet": "Leise"
+        case "balanced": "Ausgewogen"
+        case "turbo": "Turbo"
+        case "max": "Max"
+        case "max_plus": "Max+"
+        case "low": "Wenig"
+        case "medium": "Mittel"
+        case "high": "Viel"
+        case "standard": "Standard"
+        case "deep": "Gründlich"
+        case "deep_plus": "Gründlich+"
+        case "fast": "Schnell"
+        default: option.replacingOccurrences(of: "_", with: " ").capitalized
         }
     }
 

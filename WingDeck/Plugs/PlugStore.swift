@@ -31,6 +31,8 @@ final class PlugStore {
         FileManager.default.homeDirectoryForCurrentUser.appending(path: "Library/Application Support/WingDeck")
     }
     nonisolated static var liveFile: URL { supportDirectory.appending(path: "plugs-live.json") }
+    /// Lokale Lastprofile je Steckdose (z. B. „Desktop“/„Spielen“), nie im Repository.
+    nonisolated static var profilesFile: URL { supportDirectory.appending(path: "plug-profiles.json") }
     nonisolated static var logFile: URL { supportDirectory.appending(path: "plugs.log") }
     nonisolated static var helper: URL { supportDirectory.appending(path: "bin/wingdeck-plugs.py") }
     nonisolated static var python: URL {
@@ -45,6 +47,9 @@ final class PlugStore {
     @ObservationIgnored private let helperProcess = HelperProcess(python: PlugStore.python, script: PlugStore.helper,
                                                                   logFile: PlugStore.logFile, requiredFiles: [PlugStore.keys])
     @ObservationIgnored private var timer: Timer?
+
+    /// Lastprofile je Steckdosenname, aus `plug-profiles.json`.
+    private(set) var profiles: [String: PlugLoadProfile] = PlugLoadProfile.load(from: PlugStore.profilesFile)
 
     init() {
         let stored = UserDefaults.standard.double(forKey: Self.priceKey)

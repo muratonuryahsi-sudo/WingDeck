@@ -209,3 +209,30 @@ nonisolated enum PlugMath {
         return cal
     }
 }
+
+
+/// Lastprofil einer Steckdose: ordnet die aktuelle Leistung einer Stufe zu.
+/// JSON (`plug-profiles.json`): `{ "Name": [ {"label": "Standby", "max": 15}, {"label": "Desktop", "max": 220}, {"label": "Spielen"} ] }`
+/// Stufen aufsteigend; die letzte ohne `max` gilt für alles darüber.
+nonisolated struct PlugLoadProfile: Equatable, Sendable, Codable {
+    struct Level: Equatable, Sendable, Codable {
+        let label: String
+        let max: Double?
+    }
+
+    let levels: [Level]
+
+    func label(forWatts watts: Double) -> String? {
+        levels.first { level in level.max.map { watts <= $0 } ?? true }?.label
+    }
+
+    static func parse(_ data: Data) -> [String: PlugLoadProfile] {
+        guard let raw = try? JSONDecoder().decode([String: [Level]].self, from: data) else { return [:] }
+        return raw.mapValues { PlugLoadProfile(levels: $0) }
+    }
+
+    static func load(from url: URL) -> [String: PlugLoadProfile] {
+        guard let data = try? Data(contentsOf: url) else { return [:] }
+        return parse(data)
+    }
+}

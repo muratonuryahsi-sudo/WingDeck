@@ -326,11 +326,30 @@ struct PlugUsageTests {
         ]}
         """
         let snapshot = try PlugSnapshot.decode(Data(json.utf8))
-        let rows = PlugUsageRow.rows(for: snapshot.plugs, price: 0.3)
+        let profiles = PlugLoadProfile.parse(Data("""
+        {"Lampe": [{"label": "Standby", "max": 2}, {"label": "Leuchtet"}]}
+        """.utf8))
+        let rows = PlugUsageRow.rows(for: snapshot.plugs, price: 0.3, profiles: profiles)
         #expect(rows.map(\.id) == ["b", "a"])
-        #expect(rows[0].share == 0.75)
+        // Anteil nach aktueller Leistung: Rechner ist aus, Lampe zieht alles.
+        #expect(rows[0].share == 0)
+        #expect(rows[1].share == 1)
+        #expect(rows[1].loadLabel == "Leuchtet")
+        #expect(rows[0].loadLabel == nil)
+        #expect(abs(rows[1].hourlyCost - 0.0015) < 0.000_001)
         #expect(abs(rows[0].monthCost - 0.9) < 0.0001)
         #expect(rows[0].liveText == "Aus")
         #expect(rows[1].liveText == "5 W")
+    }
+}
+
+
+struct PlugLoadProfileTests {
+    @Test func stufenNachLeistung() {
+        let profile = PlugLoadProfile(levels: [.init(label: "Standby", max: 15), .init(label: "Desktop", max: 220), .init(label: "Spielen", max: nil)])
+        #expect(profile.label(forWatts: 3) == "Standby")
+        #expect(profile.label(forWatts: 134) == "Desktop")
+        #expect(profile.label(forWatts: 400) == "Spielen")
+        #expect(PlugLoadProfile.parse(Data("kaputt".utf8)).isEmpty)
     }
 }

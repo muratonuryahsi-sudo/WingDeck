@@ -353,3 +353,13 @@ struct PlugLoadProfileTests {
         #expect(PlugLoadProfile.parse(Data("kaputt".utf8)).isEmpty)
     }
 }
+
+
+struct AgentAppIconTests {
+    @Test func kandidatenJeQuelle() {
+        #expect(AgentAppIcon.candidates(sourceID: "Claude", usageName: "Claude") == ["Claude"])
+        #expect(AgentAppIcon.candidates(sourceID: "Codex", usageName: "Codex").first == "Codex")
+        #expect(AgentAppIcon.candidates(sourceID: "Antigravity", usageName: "Gemini Models").first == "Gemini")
+        #expect(AgentAppIcon.candidates(sourceID: "Antigravity", usageName: "Claude and GPT models").first == "Antigravity")
+    }
+}

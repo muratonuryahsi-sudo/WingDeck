@@ -16,6 +16,19 @@ struct DemoDataTests {
         #expect(!DemoMode.isEnabled(arguments: ["WingDeck", "--other"]))
     }
 
+    @Test func agentenDemodatenVollstaendig() {
+        let now = Date(timeIntervalSince1970: 1_797_173_400)
+        let sessions = DemoData.agentSessions(now: now)
+        #expect(sessions.count >= 5)
+        #expect(sessions.contains { $0.state == .waiting })
+        #expect(sessions.contains { $0.state == .working })
+        #expect(sessions.contains { $0.state == .finished })
+
+        let tree = AgentTree.visibleNodes(from: sessions, now: now)
+        #expect(tree.first?.session.state == .waiting)
+        #expect(tree.contains { !$0.children.isEmpty })
+    }
+
     @Test func systemDemodatenVollstaendig() {
         let snapshot = DemoData.systemSnapshot()
         let history = DemoData.downloadHistory()
@@ -71,6 +84,7 @@ struct DemoDataTests {
 
     @MainActor
     @Test func applyBefuelltAlleStoresImDemomodus() async {
+        let agents = AgentStore()
         let systemStats = SystemStatsProvider()
         let plugs = PlugStore()
         let robot = RobotStore()
@@ -79,6 +93,7 @@ struct DemoDataTests {
         let deckStore = DeckConfigStore(fileURL: FileManager.default.temporaryDirectory.appending(path: "demo-unused.json"))
 
         DemoData.apply(
+            agents: agents,
             systemStats: systemStats,
             plugs: plugs,
             robot: robot,
@@ -87,6 +102,7 @@ struct DemoDataTests {
             deckStore: deckStore
         )
 
+        #expect(agents.isDemoMode && !agents.sessions.isEmpty && !agents.visibleNodes().isEmpty)
         #expect(systemStats.isDemoMode && systemStats.snapshot != nil && systemStats.downloadHistory.count == 60)
         #expect(plugs.isDemoMode && plugs.isConfigured && (plugs.snapshot?.plugs.count ?? 0) >= 3)
         #expect(robot.isDemoMode && robot.isConfigured && robot.snapshot?.status != nil && !robot.plan.rooms.isEmpty)
@@ -111,7 +127,7 @@ struct DemoDataTests {
         let defaults = UserDefaults(suiteName: suite)!
         defaults.set("Strom", forKey: DeckSection.storageKey)
         let nav = DeckNavigation(defaults: defaults, persistsSelection: false)
-        #expect(nav.activeSection == .system)
+        #expect(nav.activeSection == .agents)
         nav.select(.robot)
         #expect(defaults.string(forKey: DeckSection.storageKey) == "Strom")
     }

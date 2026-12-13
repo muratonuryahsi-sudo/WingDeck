@@ -10,10 +10,16 @@ import CoreGraphics
 import Foundation
 import SwiftUI
 
-/// Hauptansicht des Dashboards: dunkler Verlauf, alle sechs Abschnitte untereinander,
+/// Hauptansicht des Dashboards: dunkler Verlauf, alle sieben Abschnitte untereinander,
 /// schwebende Kapsel-Leiste zum Springen und Nachverfolgen der Scrollposition.
 struct DeckView: View {
+    private enum ActiveDetail: Equatable {
+        case section(DeckSection)
+        case agentSession(AgentSession)
+    }
+
     @Environment(DisplayManager.self) private var displays
+    @Environment(AgentStore.self) private var agents
     @Environment(SystemStatsProvider.self) private var systemStats
     @Environment(PlugStore.self) private var plugs
     @Environment(RobotStore.self) private var robot
@@ -30,7 +36,7 @@ struct DeckView: View {
     @State private var suppressScrollSyncUntil = Date.distantPast
     @State private var didRestoreInitialSection = false
     /// Geöffnetes Detailblatt.
-    @State private var activeDetail: DeckSection?
+    @State private var activeDetail: ActiveDetail?
 
     var body: some View {
         GeometryReader { proxy in
@@ -42,7 +48,7 @@ struct DeckView: View {
 
                 ScrollViewReader { scrollProxy in
                     ScrollView(.vertical, showsIndicators: false) {
-                        // Feste sechs Abschnitte: VStack vermisst alle Köpfe sofort für präzises scrollTo.
+                        // Feste sieben Abschnitte: VStack vermisst alle Köpfe sofort für präzises scrollTo.
                         VStack(alignment: .leading, spacing: 28) {
                             ForEach(DeckSection.allCases) { section in
                                 sectionBlock(section, grid: grid)
@@ -78,7 +84,7 @@ struct DeckView: View {
                         guard !didRestoreInitialSection else { return }
                         didRestoreInitialSection = true
                         let initial = navigation.activeSection
-                        if initial != .system {
+                        if initial != DeckSection.allCases.first {
                             suppressScrollSyncUntil = Date().addingTimeInterval(0.45)
                             scrollProxy.scrollTo(initial, anchor: .top)
                         }
@@ -270,6 +276,10 @@ struct DeckView: View {
     @ViewBuilder
     private func sectionContent(_ section: DeckSection) -> some View {
         switch section {
+        case .agents:
+            AgentsSection { session in
+                openAgentDetail(session)
+            }
         case .system:
             SystemSection { openDetail(.system) }
         case .power:
@@ -292,7 +302,13 @@ struct DeckView: View {
 
     private func openDetail(_ section: DeckSection) {
         withAnimation(.easeOut(duration: 0.18)) {
-            activeDetail = section
+            activeDetail = .section(section)
+        }
+    }
+
+    private func openAgentDetail(_ session: AgentSession) {
+        withAnimation(.easeOut(duration: 0.18)) {
+            activeDetail = .agentSession(session)
         }
     }
 
@@ -303,34 +319,61 @@ struct DeckView: View {
     }
 
     @ViewBuilder
-    private func detailOverlay(for section: DeckSection, orientation: Orientation) -> some View {
-        DetailSheet(
-            title: section.heading,
-            subtitle: subtitle(for: section),
-            symbol: section.symbol,
-            accent: accentColor(for: section),
-            isBlockedByModal: modals.hasActiveModal,
-            onClose: closeDetail
-        ) {
-            switch section {
-            case .system:
-                SystemPageView(orientation: orientation)
-            case .power:
-                PlugsPageView(orientation: orientation)
-            case .robot:
-                RobotPageView(orientation: orientation)
-            case .light:
-                LightPageView(orientation: orientation, isActive: true)
-            case .usage:
-                UsagePageView(orientation: orientation, isActive: true)
-            case .actions:
-                ActionsSection(runner: runner)
+    private func detailOverlay(for detail: ActiveDetail, orientation: Orientation) -> some View {
+        switch detail {
+        case .section(let section):
+            DetailSheet(
+                title: section.heading,
+                subtitle: subtitle(for: section),
+                symbol: section.symbol,
+                accent: accentColor(for: section),
+                isBlockedByModal: modals.hasActiveModal,
+                onClose: closeDetail
+            ) {
+                switch section {
+                case .agents:
+                    EmptyView()
+                case .system:
+                    SystemPageView(orientation: orientation)
+                case .power:
+                    PlugsPageView(orientation: orientation)
+                case .robot:
+                    RobotPageView(orientation: orientation)
+                case .light:
+                    LightPageView(orientation: orientation, isActive: true)
+                case .usage:
+                    UsagePageView(orientation: orientation, isActive: true)
+                case .actions:
+                    ActionsSection(runner: runner)
+                }
+            }
+
+        case .agentSession(let tapped):
+            let current = agents.session(withID: tapped.id) ?? tapped
+            DetailSheet(
+                title: current.displayTitle,
+                subtitle: agentDetailSubtitle(for: current),
+                symbol: current.tool.symbol,
+                accent: current.tool.color,
+                isBlockedByModal: modals.hasActiveModal,
+                onClose: closeDetail
+            ) {
+                AgentSessionDetailView(session: current, now: agents.referenceDate())
             }
         }
     }
 
+    private func agentDetailSubtitle(for session: AgentSession) -> String {
+        var parts = [session.tool.title]
+        if !session.metadataLine.isEmpty {
+            parts.append(session.metadataLine)
+        }
+        return parts.joined(separator: " · ")
+    }
+
     private func accentColor(for section: DeckSection) -> Color {
         switch section {
+        case .agents: WidgetPalette.orange
         case .system: WidgetPalette.blue
         case .power: WidgetPalette.green
         case .robot: WidgetPalette.cyan
@@ -342,6 +385,8 @@ struct DeckView: View {
 
     private func subtitle(for section: DeckSection) -> String {
         switch section {
+        case .agents:
+            agents.overview().subtitle
         case .system:
             systemStats.machineSubtitle
         case .power:

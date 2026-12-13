@@ -103,7 +103,8 @@ struct ActionsSection: View {
                     )
                 }
             } else {
-                VStack(alignment: .leading, spacing: grid.spacing) {
+                // Gruppen nur so breit wie ihre Tasten, nebeneinander umbrechend wie Kacheln.
+                DeckFlowLayout(spacing: grid.spacing, maxWidth: grid.contentWidth) {
                     ForEach(groups) { group in
                         DeckGroupCard(
                             group: group,
@@ -337,10 +338,12 @@ private struct DeckGroupCard: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous)
+        let columnCount = max(1, min(layout.columns, group.buttons.count))
         let columns = Array(
             repeating: GridItem(.fixed(layout.keySize), spacing: DeckKeyLayout.keySpacing),
-            count: layout.columns
+            count: columnCount
         )
+        let contentWidth = CGFloat(columnCount) * layout.keySize + CGFloat(columnCount - 1) * DeckKeyLayout.keySpacing
 
         VStack(alignment: .leading, spacing: 12) {
             WidgetLabel(
@@ -360,8 +363,8 @@ private struct DeckGroupCard: View {
                 }
             }
         }
+        .frame(width: max(contentWidth, 120), alignment: .leading)
         .padding(DeckKeyLayout.cardPadding)
-        .frame(maxWidth: grid.contentWidth > 0 ? grid.contentWidth : .infinity, alignment: .leading)
         .background(WidgetPalette.cardPlain, in: shape)
         .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5))
     }
@@ -929,5 +932,53 @@ private struct AccessibilityHintCard: View {
         ) {
             accessibility.revealAppInFinder()
         }
+    }
+}
+
+
+/// Einfacher Fließ-Layout: legt Kinder zeilenweise nebeneinander und bricht um, wenn die Breite voll ist.
+struct DeckFlowLayout: Layout {
+    let spacing: CGFloat
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? maxWidth
+        let rows = arrange(subviews: subviews, width: width)
+        let height = rows.reduce(0) { $0 + $1.height } + spacing * CGFloat(max(0, rows.count - 1))
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(subviews: subviews, width: bounds.width) {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private func arrange(subviews: Subviews, width: CGFloat) -> [(indices: [Int], height: CGFloat)] {
+        var rows: [(indices: [Int], height: CGFloat)] = []
+        var current: [Int] = []
+        var x: CGFloat = 0
+        var height: CGFloat = 0
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            if !current.isEmpty, x + size.width > width {
+                rows.append((current, height))
+                current = []
+                x = 0
+                height = 0
+            }
+            current.append(index)
+            x += size.width + spacing
+            height = max(height, size.height)
+        }
+        if !current.isEmpty { rows.append((current, height)) }
+        return rows
     }
 }

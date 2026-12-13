@@ -539,12 +539,15 @@ private struct PageFeedView<SectionContent: View>: View {
                 if let target, target != page.sections.first {
                     // Direkt in onAppear ist das Layout noch nicht fertig und scrollTo verpufft;
                     // bis dahin darf die Scroll-Synchronisation den gemerkten Abschnitt nicht überschreiben.
-                    suppressScrollSyncUntil = Date().addingTimeInterval(1.2)
+                    suppressScrollSyncUntil = Date().addingTimeInterval(3)
                     Task { @MainActor in
-                        try? await Task.sleep(for: .milliseconds(250))
-                        scrollProxy.scrollTo(target, anchor: .top)
-                        try? await Task.sleep(for: .milliseconds(300))
-                        scrollProxy.scrollTo(target, anchor: .top)
+                        // Wiederholen, bis der Abschnittstitel oben angekommen ist (max. ~2,5 s).
+                        for _ in 0..<12 {
+                            try? await Task.sleep(for: .milliseconds(200))
+                            scrollProxy.scrollTo(target, anchor: .top)
+                            if let y = sectionOffsets[target], abs(y) < 60 { break }
+                        }
+                        suppressScrollSyncUntil = Date().addingTimeInterval(0.3)
                     }
                 }
             }
@@ -552,7 +555,9 @@ private struct PageFeedView<SectionContent: View>: View {
     }
 
     private func updateActiveSectionFromScroll() {
-        guard navigation.activePage == page, Date() >= suppressScrollSyncUntil else { return }
+        // Vor der Wiederherstellung meldet das erste Layout immer den obersten Abschnitt; das darf die
+        // gemerkte Auswahl nicht überschreiben.
+        guard didRestoreInitialSection, navigation.activePage == page, Date() >= suppressScrollSyncUntil else { return }
         let active = DeckSection.activeSection(
             positions: sectionOffsets,
             in: page.sections,
@@ -643,3 +648,4 @@ struct DeckBackground: View {
         }
     }
 }
+

@@ -77,6 +77,13 @@ final class UsageStore {
             }
         }
         update("Claude", with: Self.newestClaude(bridge: await claude, polled: claudePolled, pollError: claudePollError))
+        // Sind die angezeigten Werte veraltet, den Grund der fehlgeschlagenen Direktabfrage zeigen statt ihn zu schlucken.
+        if let pollError = claudePollError,
+           let index = sources.firstIndex(where: { $0.id == "Claude" }),
+           UsageFreshness.staleAge(updatedAt: sources[index].usages.first?.updatedAt, now: Date()) != nil {
+            let message = (pollError as? UsageError)?.message ?? pollError.localizedDescription
+            sources[index].error = "Claude: \(message)"
+        }
         update("Codex", with: await codex)
     }
 

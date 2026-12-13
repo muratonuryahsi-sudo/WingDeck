@@ -141,11 +141,11 @@ struct RobotPageView: View {
                 let rooms = snapshot.rooms ?? []
                 if !rooms.isEmpty {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
-                        Chip(title: "Alle", selected: binding.wrappedValue.rooms.isEmpty) {
+                        PlanChip(title: "Alle", selected: binding.wrappedValue.rooms.isEmpty) {
                             binding.wrappedValue.rooms = []
                         }
                         ForEach(rooms) { room in
-                            Chip(title: room.name, selected: binding.wrappedValue.rooms.contains(room.id)) {
+                            PlanChip(title: room.name, selected: binding.wrappedValue.rooms.contains(room.id)) {
                                 if binding.wrappedValue.rooms.contains(room.id) {
                                     binding.wrappedValue.rooms.remove(room.id)
                                 } else {
@@ -352,7 +352,7 @@ private struct Notice: View {
     }
 }
 
-private struct Chip: View {
+private struct PlanChip: View {
     let title: String
     let selected: Bool
     let action: () -> Void
@@ -383,7 +383,7 @@ private struct ChoiceRow: View {
             Text(title).font(.caption).foregroundStyle(.secondary)
             HStack(spacing: 6) {
                 ForEach(options, id: \.self) { option in
-                    Chip(title: label(option), selected: selection == option) { selection = option }
+                    PlanChip(title: label(option), selected: selection == option) { selection = option }
                 }
             }
         }

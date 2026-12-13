@@ -23,11 +23,22 @@ struct SettingsView: View {
 }
 
 private struct GeneralSettings: View {
+    @Environment(DisplayManager.self) private var displays
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var error: String?
 
     var body: some View {
+        @Bindable var displays = displays
         Form {
+            Section("Fenster") {
+                Button {
+                    displays.moveToNextDisplay()
+                } label: {
+                    Label("Nächster Bildschirm", systemImage: "rectangle.portrait.and.arrow.right")
+                }
+                Toggle("Bildschirm füllen", isOn: $displays.fillScreen)
+                Toggle("Immer oben", isOn: $displays.alwaysOnTop)
+            }
             Section {
                 Toggle("Bei Anmeldung starten", isOn: Binding(
                     get: { launchAtLogin },
@@ -142,7 +153,7 @@ private struct ConnectionSettings: View {
             }
             Section("Claude") {
                 status("Statusline-Bridge eingerichtet (nur Claude Code im Terminal)", ok: bridgeInstalled)
-                Text("Die AI-Seite fragt Claude zusätzlich direkt ab; dafür einmal den Schlüsselbund-Zugriff erlauben.")
+                Text("Der KI-Bereich fragt Claude zusätzlich direkt ab; dafür einmal den Schlüsselbund-Zugriff erlauben.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }

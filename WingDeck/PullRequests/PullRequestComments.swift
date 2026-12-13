@@ -9,6 +9,8 @@ import Foundation
 
 nonisolated struct PRComment: Identifiable, Equatable, Sendable {
     enum Kind: Equatable, Sendable {
+        /// Beschreibung des PRs, die der Autor beim Öffnen geschrieben hat.
+        case description
         case comment
         case review(state: String)
         case inline(path: String, line: Int?)
@@ -36,7 +38,8 @@ nonisolated enum PullRequestCommentParser {
     query($owner: String!, $name: String!, $number: Int!) {
       repository(owner: $owner, name: $name) {
         pullRequest(number: $number) {
-          comments(last: 50) { nodes { id author { login } body createdAt } }
+          id body createdAt author { login }
+          comments(last: 100) { nodes { id author { login } body createdAt } }
           reviews(last: 30) { nodes { id author { login } body state submittedAt
             comments(first: 100) { nodes { id author { login } body path line createdAt } } } }
         }
@@ -69,6 +72,11 @@ nonisolated enum PullRequestCommentParser {
         }
         var result: [PRComment] = []
 
+        if let id = pull["id"] as? String,
+           let date = (pull["createdAt"] as? String).flatMap(PullRequestParser.parseISO8601) {
+            result.append(PRComment(id: id, author: login(pull), body: text(pull), createdAt: date, kind: .description))
+        }
+
         for node in nodes(pull["comments"]) {
             guard let id = node["id"] as? String,
                   let date = (node["createdAt"] as? String).flatMap(PullRequestParser.parseISO8601) else { continue }
@@ -92,7 +100,12 @@ nonisolated enum PullRequestCommentParser {
                 ))
             }
         }
-        return result.sorted { $0.createdAt < $1.createdAt }
+        // Beschreibung immer zuerst, danach chronologisch.
+        return result.sorted { lhs, rhs in
+            if lhs.kind == .description { return rhs.kind != .description }
+            if rhs.kind == .description { return false }
+            return lhs.createdAt < rhs.createdAt
+        }
     }
 
     private static func nodes(_ container: Any?) -> [[String: Any]] {

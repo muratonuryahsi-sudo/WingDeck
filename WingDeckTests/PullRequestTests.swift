@@ -382,3 +382,48 @@ struct PullRequestCommentTests {
         #expect(PullRequestCommentParser.arguments(repo: "kaputt", number: 1) == nil)
     }
 }
+
+struct MarkdownBlockTests {
+    @Test func bloeckeErkennen() {
+        let text = """
+        <!-- Vorlage -->
+        ## Was
+
+        Erster Absatz
+        mit zweiter Zeile.
+
+        - [x] erledigt
+        - [ ] offen
+        1. eins
+
+        > Zitat
+
+        ```swift
+        let a = 1
+        ```
+        ---
+        """
+        let blocks = MarkdownBlock.parse(text)
+        #expect(blocks == [
+            .heading(level: 2, text: "Was"),
+            .paragraph("Erster Absatz\nmit zweiter Zeile."),
+            .listItem(marker: "☑", indent: 0, text: "erledigt"),
+            .listItem(marker: "☐", indent: 0, text: "offen"),
+            .listItem(marker: "1.", indent: 0, text: "eins"),
+            .quote("Zitat"),
+            .code("let a = 1"),
+            .rule,
+        ])
+    }
+
+    @Test func beschreibungZuerst() throws {
+        let json = """
+        {"data":{"repository":{"pullRequest":{"id":"pr1","body":"Beschreibung","createdAt":"2026-01-01T09:00:00Z","author":{"login":"anna"},
+          "comments":{"nodes":[{"id":"c1","author":{"login":"ben"},"body":"früher?","createdAt":"2025-12-31T10:00:00Z"}]},
+          "reviews":{"nodes":[]}}}}}
+        """
+        let comments = try PullRequestCommentParser.parse(Data(json.utf8))
+        #expect(comments.first?.kind == .description)
+        #expect(comments.first?.body == "Beschreibung")
+    }
+}

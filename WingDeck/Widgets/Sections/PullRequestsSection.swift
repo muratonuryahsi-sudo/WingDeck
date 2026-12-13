@@ -774,12 +774,12 @@ struct PRCommentRow: View {
             }
 
             if !comment.body.isEmpty {
-                Text(Self.markdown(comment.body))
-                    .font(.system(size: 13.5))
-                    .foregroundStyle(Color.white.opacity(0.9))
-                    .lineLimit(12)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                MarkdownBlocksView(text: comment.body)
+                    .padding(12)
+            } else if comment.kind == .description {
+                Text("Keine Beschreibung.")
+                    .font(.system(size: 13.5).italic())
+                    .foregroundStyle(WidgetPalette.secondaryText)
                     .padding(12)
             }
         }
@@ -789,6 +789,7 @@ struct PRCommentRow: View {
 
     private var action: String {
         switch comment.kind {
+        case .description: "hat den PR geöffnet"
         case .comment: "hat kommentiert"
         case .review(let state): PRComment.reviewTitle(state)
         case .inline: "hat im Code kommentiert"
@@ -801,7 +802,8 @@ struct PRCommentRow: View {
     }
 
     private var borderColor: Color {
-        switch reviewState {
+        if comment.kind == .description { return GitHubColors.link.opacity(0.45) }
+        return switch reviewState {
         case "APPROVED": GitHubColors.open.opacity(0.6)
         case "CHANGES_REQUESTED": GitHubColors.deleted.opacity(0.6)
         default: Color.white.opacity(0.10)
@@ -809,7 +811,8 @@ struct PRCommentRow: View {
     }
 
     private var headerTint: Color {
-        switch reviewState {
+        if comment.kind == .description { return GitHubColors.link.opacity(0.14) }
+        return switch reviewState {
         case "APPROVED": GitHubColors.open.opacity(0.14)
         case "CHANGES_REQUESTED": GitHubColors.deleted.opacity(0.14)
         default: Color.white.opacity(0.05)
@@ -828,5 +831,160 @@ struct PRCommentRow: View {
             markdown: text,
             options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
         )) ?? AttributedString(text)
+    }
+}
+
+
+/// Stellt GitHub-Markdown vollständig dar (ohne Kürzen): Überschriften, Listen, Aufgaben, Zitate,
+/// Codeblöcke, Absätze. Inline-Formatierung (fett, kursiv, `Code`, Links) pro Block.
+struct MarkdownBlocksView: View {
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(Array(MarkdownBlock.parse(text).enumerated()), id: \.offset) { _, block in
+                blockView(block)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .textSelection(.enabled)
+    }
+
+    @ViewBuilder
+    private func blockView(_ block: MarkdownBlock) -> some View {
+        switch block {
+        case .heading(let level, let content):
+            Text(Self.inline(content))
+                .font(.system(size: level <= 1 ? 19 : (level == 2 ? 17 : 15), weight: .bold))
+                .foregroundStyle(.white)
+                .padding(.top, 4)
+        case .paragraph(let content):
+            Text(Self.inline(content))
+                .font(.system(size: 13.5))
+                .foregroundStyle(Color.white.opacity(0.9))
+                .fixedSize(horizontal: false, vertical: true)
+        case .listItem(let marker, let indent, let content):
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Text(marker)
+                    .font(.system(size: 13.5, weight: .semibold))
+                    .foregroundStyle(marker == "☑" ? GitHubColors.open : WidgetPalette.secondaryText)
+                Text(Self.inline(content))
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(Color.white.opacity(0.9))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, CGFloat(indent) * 16)
+        case .quote(let content):
+            Text(Self.inline(content))
+                .font(.system(size: 13.5))
+                .foregroundStyle(WidgetPalette.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.leading, 10)
+                .overlay(alignment: .leading) {
+                    Rectangle().fill(Color.white.opacity(0.25)).frame(width: 3)
+                }
+        case .code(let content):
+            Text(content)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(Color.white.opacity(0.9))
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        case .rule:
+            Rectangle().fill(Color.white.opacity(0.15)).frame(height: 1)
+        }
+    }
+
+    static func inline(_ text: String) -> AttributedString {
+        (try? AttributedString(
+            markdown: text,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
+        )) ?? AttributedString(text)
+    }
+}
+
+/// Einfache Zerlegung von GitHub-Markdown in Blöcke.
+nonisolated enum MarkdownBlock: Equatable {
+    case heading(level: Int, text: String)
+    case paragraph(String)
+    case listItem(marker: String, indent: Int, text: String)
+    case quote(String)
+    case code(String)
+    case rule
+
+    static func parse(_ raw: String) -> [MarkdownBlock] {
+        // HTML-Kommentare (z. B. aus PR-Vorlagen) ausblenden.
+        var source = raw.replacingOccurrences(of: "\r\n", with: "\n")
+        while let start = source.range(of: "<!--"), let end = source.range(of: "-->", range: start.upperBound..<source.endIndex) {
+            source.removeSubrange(start.lowerBound..<end.upperBound)
+        }
+
+        var blocks: [MarkdownBlock] = []
+        var paragraph: [String] = []
+        var quote: [String] = []
+        var code: [String]?
+
+        func flush() {
+            if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))); paragraph = [] }
+            if !quote.isEmpty { blocks.append(.quote(quote.joined(separator: "\n"))); quote = [] }
+        }
+
+        for line in source.components(separatedBy: "\n") {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("```") {
+                if let open = code {
+                    blocks.append(.code(open.joined(separator: "\n")))
+                    code = nil
+                } else {
+                    flush()
+                    code = []
+                }
+                continue
+            }
+            if code != nil { code?.append(line); continue }
+
+            if trimmed.isEmpty { flush(); continue }
+            if trimmed.hasPrefix("#") {
+                let level = trimmed.prefix(while: { $0 == "#" }).count
+                let rest = trimmed.dropFirst(level)
+                if level <= 6, rest.first == " " {
+                    flush()
+                    blocks.append(.heading(level: level, text: rest.trimmingCharacters(in: .whitespaces)))
+                    continue
+                }
+            }
+            if trimmed == "---" || trimmed == "***" || trimmed == "___" { flush(); blocks.append(.rule); continue }
+            if trimmed.hasPrefix(">") {
+                if !paragraph.isEmpty { blocks.append(.paragraph(paragraph.joined(separator: "\n"))); paragraph = [] }
+                quote.append(String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces))
+                continue
+            }
+            let indent = (line.prefix(while: { $0 == " " }).count) / 2
+            if let item = listItem(trimmed) {
+                flush()
+                blocks.append(.listItem(marker: item.marker, indent: indent, text: item.text))
+                continue
+            }
+            if !quote.isEmpty { blocks.append(.quote(quote.joined(separator: "\n"))); quote = [] }
+            paragraph.append(trimmed)
+        }
+        if let open = code { blocks.append(.code(open.joined(separator: "\n"))) }
+        flush()
+        return blocks
+    }
+
+    private static func listItem(_ line: String) -> (marker: String, text: String)? {
+        for bullet in ["- ", "* ", "+ "] where line.hasPrefix(bullet) {
+            let rest = String(line.dropFirst(2))
+            if rest.hasPrefix("[ ] ") { return ("☐", String(rest.dropFirst(4))) }
+            if rest.lowercased().hasPrefix("[x] ") { return ("☑", String(rest.dropFirst(4))) }
+            return ("•", rest)
+        }
+        let digits = line.prefix(while: \.isNumber)
+        if !digits.isEmpty, line.dropFirst(digits.count).hasPrefix(". ") {
+            return ("\(digits).", String(line.dropFirst(digits.count + 2)))
+        }
+        return nil
     }
 }

@@ -553,7 +553,7 @@ struct AgentSessionDetailView: View {
 }
 
 
-/// Symbol eines KI-Tools: eigenes Pixel-Emblem aus `agent-icons/<tool>.png` (nur lokal), sonst SF-Symbol.
+/// Symbol eines KI-Tools: eigenes Emblem aus `agent-icons/<tool>.png` (nur lokal), sonst SF-Symbol.
 struct AgentToolIcon: View {
     let tool: AgentTool
     let size: CGFloat
@@ -562,7 +562,7 @@ struct AgentToolIcon: View {
         if let image = AgentEmblem.image(named: tool.emblemName) {
             Image(nsImage: image)
                 .resizable()
-                .interpolation(.none)
+                .interpolation(.high)
                 .aspectRatio(contentMode: .fit)
                 .frame(width: size, height: size)
         } else {

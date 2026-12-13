@@ -39,7 +39,7 @@ struct DetailSheet<Content: View>: View {
     let title: String
     var subtitle: String? = nil
     var symbol: String? = nil
-    /// Optionales Bild statt SF-Symbol (z. B. Pixel-Emblem eines KI-Tools).
+    /// Optionales Bild statt SF-Symbol (z. B. Emblem eines KI-Tools).
     var iconImage: NSImage? = nil
     var accent: Color = WidgetPalette.blue
     var isBlockedByModal: Bool = false
@@ -110,7 +110,7 @@ struct DetailSheet<Content: View>: View {
             if let iconImage {
                 Image(nsImage: iconImage)
                     .resizable()
-                    .interpolation(.none)
+                    .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
                     .frame(width: 34, height: 34)
             } else if let symbol {

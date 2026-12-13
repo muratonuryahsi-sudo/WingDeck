@@ -252,7 +252,7 @@ private struct UsageGauge: View {
                    let emblem = AgentEmblem.image(named: name) {
                     Image(nsImage: emblem)
                         .resizable()
-                        .interpolation(.none)
+                        .interpolation(.high)
                         .aspectRatio(contentMode: .fit)
                         .frame(width: diameter * 0.5, height: diameter * 0.5)
                 } else if let icon = AgentAppIcon.image(sourceID: entry.sourceID, usageName: entry.title) {

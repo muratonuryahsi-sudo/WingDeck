@@ -23,5 +23,7 @@ bridge_dir="$HOME/Library/Application Support/WingDeck/bin"
 mkdir -p "$bridge_dir"
 cp scripts/claude-statusline-bridge.sh "$bridge_dir/"
 chmod +x "$bridge_dir/claude-statusline-bridge.sh"
+# Steckdosen-Helfer für die Strom-Seite (läuft mit der Python-Umgebung aus ~/.tuya-local).
+cp scripts/plugs/wingdeck-plugs.py "$bridge_dir/"
 open "$target"
 echo "Installiert und gestartet: $target"

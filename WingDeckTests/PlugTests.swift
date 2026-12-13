@@ -1,0 +1,75 @@
+//
+//  PlugTests.swift
+//  WingDeckTests
+//
+
+import Foundation
+import Testing
+@testable import WingDeck
+
+struct PlugTests {
+    static let sample = """
+    {"updated_at": 1797173418.0, "interval": 10, "plugs": [
+      {"id": "abc", "name": "Onur Bütün Sistem", "online": true, "on": true, "power_w": 57.0,
+       "voltage_v": 227.1, "current_a": 0.379, "ip": "10.0.0.5", "today_kwh": 0.25,
+       "yesterday_kwh": 1.2, "month_kwh": 3.5, "total_kwh": 3.5, "since": "2026-12-13T15",
+       "days": [{"day": "2026-12-13", "kwh": 0.25}], "hours": [{"hour": "2026-12-13T15", "kwh": 0.1}]},
+      {"id": "def", "name": "tv", "online": false, "on": null, "power_w": null, "voltage_v": null,
+       "current_a": null, "today_kwh": 0, "yesterday_kwh": 0, "month_kwh": 0, "total_kwh": 0,
+       "since": null, "days": [], "error": "timeout"}
+    ]}
+    """
+
+    @Test func dekodiertHelferDatei() throws {
+        let snapshot = try PlugSnapshot.decode(Data(Self.sample.utf8))
+        #expect(snapshot.interval == 10)
+        #expect(snapshot.plugs.count == 2)
+        let system = snapshot.plugs[0]
+        #expect(system.powerW == 57)
+        #expect(system.monthKwh == 3.5)
+        #expect(system.kind == .system)
+        #expect(snapshot.plugs[1].on == nil)
+        #expect(snapshot.plugs[1].error == "timeout")
+    }
+
+    @Test func artNachName() {
+        #expect(PlugKind(name: "buzdolabı") == .fridge)
+        #expect(PlugKind(name: "Kühlschrank") == .fridge)
+        #expect(PlugKind(name: "Onur Bütün Sistem") == .system)
+        #expect(PlugKind(name: "tv") == .normal)
+        #expect(PlugKind(name: "tv+ps5+roborock") == .strip)
+    }
+
+    @Test func mehrfachsteckdoseNachPlusGetrennt() throws {
+        var snapshot = try PlugSnapshot.decode(Data(Self.sample.utf8))
+        #expect(snapshot.plugs[1].devices.isEmpty)
+        #expect(snapshot.plugs[1].title == "tv")
+        let json = Self.sample.replacingOccurrences(of: #""name": "tv""#, with: #""name": "tv+ps5 + roborock ""#)
+        snapshot = try PlugSnapshot.decode(Data(json.utf8))
+        #expect(snapshot.plugs[1].devices == ["tv", "ps5", "roborock"])
+        #expect(snapshot.plugs[1].title == "tv · ps5 · roborock")
+    }
+
+    @Test func kostenUndHochrechnung() {
+        #expect(PlugMath.cost(kwh: 2, price: 0.35) == 0.7)
+        #expect(PlugMath.cost(kwh: -1, price: 0.35) == 0)
+        // 100 W rund um die Uhr: 72 kWh in 30 Tagen.
+        #expect(abs(PlugMath.monthlyProjection(watts: 100, price: 0.5) - 36) < 0.0001)
+    }
+
+    @Test func veraltetNachDreiDurchlaeufen() {
+        let now = Date(timeIntervalSince1970: 1000)
+        #expect(!PlugMath.isStale(updatedAt: now.addingTimeInterval(-25), now: now, interval: 10))
+        #expect(PlugMath.isStale(updatedAt: now.addingTimeInterval(-31), now: now, interval: 10))
+        #expect(!PlugMath.isStale(updatedAt: now.addingTimeInterval(-50), now: now, interval: 20))
+    }
+
+    @Test func deutscheFormate() {
+        #expect(PlugMath.energy(0.25) == "250 Wh")
+        #expect(PlugMath.energy(1.5) == "1,50 kWh")
+        #expect(PlugMath.watts(57) == "57,0 W")
+        #expect(PlugMath.euro(1.5).contains("1,50"))
+        #expect(PlugMath.dayLabel("2026-12-13") == "13.12.")
+        #expect(PlugMath.sinceLabel("2026-12-13T15") == "13.12., 15 Uhr")
+    }
+}

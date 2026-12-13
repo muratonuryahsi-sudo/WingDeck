@@ -1,0 +1,105 @@
+//
+//  DemoDataTests.swift
+//  WingDeckTests
+//
+//  Prüft Vollständigkeit, Neutralität und Store-Anbindung der Demodaten (-demo).
+//
+
+import Foundation
+import Testing
+@testable import WingDeck
+
+struct DemoDataTests {
+    @Test func demoArgumentErkennung() {
+        #expect(DemoMode.isEnabled(arguments: ["WingDeck", "-demo"]))
+        #expect(!DemoMode.isEnabled(arguments: ["WingDeck"]))
+        #expect(!DemoMode.isEnabled(arguments: ["WingDeck", "--other"]))
+    }
+
+    @Test func systemDemodatenVollstaendig() {
+        let snapshot = DemoData.systemSnapshot()
+        let history = DemoData.downloadHistory()
+        #expect(snapshot.cpuUsage != nil)
+        #expect(snapshot.memoryTotalBytes > snapshot.memoryUsedBytes)
+        #expect(snapshot.volumes.count >= 2)
+        let hasInternal = snapshot.volumes.contains { $0.isInternal }
+        #expect(hasInternal)
+        #expect(snapshot.battery != nil)
+        #expect(snapshot.networkDown != nil && snapshot.networkUp != nil)
+        #expect(snapshot.topProcesses.count >= 4)
+        #expect(history.count == 60)
+    }
+
+    @Test func stromDemodatenVollstaendig() {
+        let now = Date(timeIntervalSince1970: 1_797_173_400)
+        let snapshot = DemoData.plugSnapshot(now: now)
+        #expect(snapshot.plugs.count >= 3)
+        #expect(snapshot.plugs.allSatisfy { $0.days.count == 30 && $0.online && $0.on == true })
+
+        let sevenDays = PlugMath.lastSevenDaysCosts(plugs: snapshot.plugs, price: DemoData.defaultPricePerKWh, now: now)
+        #expect(sevenDays.count == 7)
+        #expect(sevenDays.allSatisfy { $0.cost > 0 })
+    }
+
+    @Test func roborockDemodatenVollstaendig() {
+        let snapshot = DemoData.robotSnapshot()
+        #expect(snapshot.status?.battery == 100)
+        #expect((snapshot.rooms?.count ?? 0) >= 5)
+        #expect(snapshot.options != nil)
+        #expect((snapshot.consumables?.filter(\.isDue).count ?? 0) >= 1)
+        #expect(snapshot.summary?.count != nil)
+        #expect((snapshot.records?.count ?? 0) >= 3)
+    }
+
+    @Test func lichtKiUndAktionenDemodatenVollstaendig() {
+        let device = DemoData.lightDevice()
+        #expect(device.has("powerSwitch"))
+        #expect(device.has("lightScene"))
+        #expect(device.colorSegmentCount == 12)
+        #expect(DemoData.lightScenes().count >= 4)
+        #expect(DemoData.lightFavorites().count >= 4)
+        #expect(DemoData.lightPresets().count >= 3)
+
+        let sources = DemoData.usageSources()
+        #expect(sources.count == 4)
+        #expect(sources.allSatisfy { !$0.usages.isEmpty && $0.error == nil })
+
+        let config = DemoData.deckConfig()
+        #expect(config.buttons.count == 8)
+        #expect(!config.needsAccessibility)
+    }
+
+    @MainActor
+    @Test func applyBefuelltAlleStoresImDemomodus() async {
+        let systemStats = SystemStatsProvider()
+        let plugs = PlugStore()
+        let robot = RobotStore()
+        let light = LightController(defaults: UserDefaults(suiteName: "WingDeckDemoTest-\(UUID().uuidString)")!)
+        let usage = UsageStore()
+        let deckStore = DeckConfigStore(fileURL: FileManager.default.temporaryDirectory.appending(path: "demo-unused.json"))
+
+        DemoData.apply(
+            systemStats: systemStats,
+            plugs: plugs,
+            robot: robot,
+            light: light,
+            usage: usage,
+            deckStore: deckStore
+        )
+
+        #expect(systemStats.isDemoMode && systemStats.snapshot != nil && systemStats.downloadHistory.count == 60)
+        #expect(plugs.isDemoMode && plugs.isConfigured && (plugs.snapshot?.plugs.count ?? 0) >= 3)
+        #expect(robot.isDemoMode && robot.isConfigured && robot.snapshot?.status != nil && !robot.plan.rooms.isEmpty)
+        #expect(light.isDemoMode && light.hasKey && light.isOn && light.scenes.count >= 4)
+        #expect(usage.isDemoMode && usage.sources.count == 4)
+        #expect(deckStore.isDemoMode && deckStore.config.buttons.count == 8)
+
+        // Lokales Umschalten im Demomodus ohne Helfer/Netzwerk.
+        if let firstPlug = plugs.snapshot?.plugs.first {
+            await plugs.setPower(firstPlug, on: false)
+            #expect(plugs.snapshot?.plugs.first?.on == false)
+        }
+        light.setPower(false)
+        #expect(!light.isOn)
+    }
+}

@@ -65,6 +65,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.window = window
         displayManager.attach(window)
         registerHotKeys()
+
+        if DemoMode.isEnabled() {
+            DemoData.apply(
+                systemStats: systemStats,
+                plugs: plugs,
+                robot: robot,
+                light: light,
+                usage: usage,
+                deckStore: deckStore
+            )
+            return
+        }
+
         systemStats.start()
         deckStore.load()
         deckStore.startWatching()

@@ -14,9 +14,14 @@ final class PlugStore {
     private(set) var error: String?
     /// Steckdosen, deren Schaltbefehl gerade läuft.
     private(set) var pending: Set<String> = []
+    private(set) var isDemoMode = false
 
     var pricePerKWh: Double {
-        didSet { UserDefaults.standard.set(pricePerKWh, forKey: Self.priceKey) }
+        didSet {
+            if !isDemoMode {
+                UserDefaults.standard.set(pricePerKWh, forKey: Self.priceKey)
+            }
+        }
     }
 
     static let priceKey = "plugPricePerKWh"
@@ -35,7 +40,7 @@ final class PlugStore {
         FileManager.default.homeDirectoryForCurrentUser.appending(path: ".tuya-local/devices.json")
     }
 
-    var isConfigured: Bool { helperProcess.isConfigured }
+    var isConfigured: Bool { isDemoMode || helperProcess.isConfigured }
 
     @ObservationIgnored private let helperProcess = HelperProcess(python: PlugStore.python, script: PlugStore.helper,
                                                                   logFile: PlugStore.logFile, requiredFiles: [PlugStore.keys])
@@ -46,8 +51,16 @@ final class PlugStore {
         pricePerKWh = stored > 0 ? stored : Self.defaultPrice
     }
 
+    func applyDemo(snapshot: PlugSnapshot, pricePerKWh: Double = PlugStore.defaultPrice) {
+        stop()
+        isDemoMode = true
+        self.pricePerKWh = pricePerKWh
+        self.snapshot = snapshot
+        self.error = nil
+    }
+
     func start() {
-        guard timer == nil else { return }
+        guard !isDemoMode, timer == nil else { return }
         reload()
         ensureDaemon()
         // Der Timer läuft auf dem Haupt-RunLoop, also bereits auf dem MainActor.
@@ -99,6 +112,10 @@ final class PlugStore {
     /// Schaltet eine Steckdose; der Zustand springt sofort um und wird vom Helfer bestätigt.
     func setPower(_ plug: PlugReading, on: Bool) async {
         guard !pending.contains(plug.id) else { return }
+        if isDemoMode {
+            updateState(of: plug.id, to: on)
+            return
+        }
         pending.insert(plug.id)
         defer { pending.remove(plug.id) }
         let previous = plug.on

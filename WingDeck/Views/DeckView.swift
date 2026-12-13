@@ -14,6 +14,7 @@ import SwiftUI
 /// schwebende Kapsel-Leiste zum Springen und Nachverfolgen der Scrollposition.
 struct DeckView: View {
     @Environment(DisplayManager.self) private var displays
+    @Environment(SystemStatsProvider.self) private var systemStats
     @Environment(PlugStore.self) private var plugs
     @Environment(RobotStore.self) private var robot
     @Environment(LightController.self) private var light
@@ -263,7 +264,7 @@ struct DeckView: View {
     private func subtitle(for section: DeckSection) -> String {
         switch section {
         case .system:
-            "Mac"
+            systemStats.machineSubtitle
         case .power:
             if let count = plugs.snapshot?.plugs.count, count > 0 {
                 "\(count) \(count == 1 ? "Steckdose" : "Steckdosen")"

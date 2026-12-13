@@ -138,6 +138,10 @@ nonisolated struct PullRequest: Identifiable, Equatable, Sendable {
     let checksState: String?
     let checks: [Check]
     let mergeMethods: [MergeMethod]
+    var commitCount = 0
+    var commentCount = 0
+    var reviewCount = 0
+    var headOid = ""
 
     /// Stabile Kennung im Format `owner/repo#n`.
     var id: String { "\(repo)#\(number)" }
@@ -292,6 +296,9 @@ nonisolated enum PullRequestParser {
             let changedFiles: Int?
             let author: Actor?
             let headRefName: String?
+            let headRefOid: String?
+            let comments: CountConnection?
+            let reviews: CountConnection?
             let baseRefName: String?
             let mergeable: String?
             let mergeStateStatus: String?
@@ -317,7 +324,12 @@ nonisolated enum PullRequestParser {
             let login: String?
         }
 
+        struct CountConnection: Decodable {
+            let totalCount: Int?
+        }
+
         struct CommitConnection: Decodable {
+            let totalCount: Int?
             let nodes: [CommitNode?]?
         }
 
@@ -383,8 +395,7 @@ nonisolated enum PullRequestParser {
                 let rollup = node.commits?.nodes?.compactMap({ $0 }).last?.commit?.statusCheckRollup
                 let checks = parseChecks(from: rollup?.contexts?.nodes)
 
-                result.append(
-                    PullRequest(
+                var pr = PullRequest(
                         repo: repo.nameWithOwner,
                         number: node.number,
                         title: node.title,
@@ -407,7 +418,11 @@ nonisolated enum PullRequestParser {
                         checks: checks,
                         mergeMethods: methods
                     )
-                )
+                pr.commitCount = node.commits?.totalCount ?? 0
+                pr.commentCount = node.comments?.totalCount ?? 0
+                pr.reviewCount = node.reviews?.totalCount ?? 0
+                pr.headOid = node.headRefOid ?? ""
+                result.append(pr)
             }
         }
 

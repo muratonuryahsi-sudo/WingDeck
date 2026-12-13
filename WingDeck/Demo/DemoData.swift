@@ -34,6 +34,20 @@ nonisolated enum DemoData {
         ]
     }
 
+    /// Lesestand der Demo: ein PR ist neu, einer hat Zuwächse, der Rest ist gelesen.
+    static func pullRequestSeen(for prs: [PullRequest]) -> [String: PRSeenState] {
+        var seen: [String: PRSeenState] = [:]
+        for (index, pr) in prs.enumerated() where index != 0 {
+            var old = pr
+            if index == 1 {
+                old.commitCount -= 2
+                old.commentCount -= 1
+            }
+            seen[pr.id] = PRSeenState(old)
+        }
+        return seen
+    }
+
     static func pullRequests(now: Date = Date()) -> [PullRequest] {
         PullRequestParser.sorted([
             PullRequest(

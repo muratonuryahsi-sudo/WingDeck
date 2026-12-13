@@ -153,6 +153,7 @@ struct PullRequestsSection: View {
                                 pr: pr,
                                 viewer: store.viewer,
                                 now: now,
+                                unread: store.unread(for: pr),
                                 width: cardWidth,
                                 cornerRadius: grid.cornerRadius,
                                 onSelect: { onSelectPR(pr) }
@@ -168,6 +169,7 @@ struct PullRequestsSection: View {
                         pr: pr,
                         viewer: store.viewer,
                         now: now,
+                        unread: store.unread(for: pr),
                         width: cardWidth,
                         cornerRadius: grid.cornerRadius,
                         onSelect: { onSelectPR(pr) }
@@ -191,6 +193,7 @@ private struct PullRequestCard: View {
     let pr: PullRequest
     let viewer: String
     let now: Date
+    let unread: PRUnread?
     let width: CGFloat?
     let cornerRadius: CGFloat
     let onSelect: () -> Void
@@ -225,6 +228,17 @@ private struct PullRequestCard: View {
                                 .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
                                 .background(WidgetPalette.blue.opacity(0.18), in: Capsule())
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                        }
+
+                        ForEach(unread?.labels ?? [], id: \.self) { label in
+                            Text(label)
+                                .font(.system(size: 10.5, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2)
+                                .background(WidgetPalette.blue, in: Capsule())
                                 .lineLimit(1)
                                 .layoutPriority(1)
                         }
@@ -289,6 +303,11 @@ private struct PullRequestCard: View {
                             )
                         )
                     }
+                }
+            }
+            .overlay(alignment: .leading) {
+                if unread != nil {
+                    WidgetPalette.blue.frame(width: 4)
                 }
             }
             .clipShape(shape)
@@ -386,6 +405,7 @@ struct PullRequestsPageView: View {
                                     pr: pr,
                                     viewer: store.viewer,
                                     now: now,
+                                    unread: store.unread(for: pr),
                                     width: nil,
                                     cornerRadius: 20,
                                     onSelect: { onSelectPR(pr) }
@@ -1103,5 +1123,30 @@ struct MarkdownTableView: View {
             .gridCellAnchor(alignment == .trailing ? .trailing : (alignment == .center ? .center : .leading))
             .overlay(alignment: .trailing) { Rectangle().fill(Color.white.opacity(0.10)).frame(width: 0.75) }
             .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.10)).frame(height: 0.75) }
+    }
+}
+
+/// Zähl-Abzeichen neben der Überschrift „PRs“ samt „Alle gelesen“.
+struct PRUnreadBadge: View {
+    @Environment(PullRequestStore.self) private var store
+
+    var body: some View {
+        let count = store.unreadCount
+        if count > 0 {
+            HStack(spacing: 8) {
+                Text("\(count)")
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7)
+                    .frame(minWidth: 24, minHeight: 24)
+                    .background(WidgetPalette.blue, in: Capsule())
+                    .accessibilityLabel("\(count) ungelesen")
+
+                CapsuleButton(title: "Alle gelesen", symbol: "checkmark") {
+                    store.markAllRead()
+                }
+            }
+        }
     }
 }

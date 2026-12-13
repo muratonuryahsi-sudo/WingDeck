@@ -427,3 +427,28 @@ struct MarkdownBlockTests {
         #expect(comments.first?.body == "Beschreibung")
     }
 }
+
+
+struct MarkdownTableTests {
+    @Test func tabelleErkennen() {
+        let text = """
+        Messung:
+
+        | Fall | Zeit (s) | Ergebnis |
+        |:-----|-----:|:---:|
+        | klein | 1,2 | ok |
+        | groß | 8 |
+        Danach.
+        """
+        #expect(MarkdownBlock.parse(text) == [
+            .paragraph("Messung:"),
+            .table(header: ["Fall", "Zeit (s)", "Ergebnis"], alignments: [.leading, .trailing, .center],
+                   rows: [["klein", "1,2", "ok"], ["groß", "8", ""]]),
+            .paragraph("Danach."),
+        ])
+    }
+
+    @Test func pipeOhneTrennzeileBleibtText() {
+        #expect(MarkdownBlock.parse("a | b") == [.paragraph("a | b")])
+    }
+}

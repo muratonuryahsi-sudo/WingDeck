@@ -893,6 +893,8 @@ struct MarkdownBlocksView: View {
                 .background(Color.black.opacity(0.35), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         case .rule:
             Rectangle().fill(Color.white.opacity(0.15)).frame(height: 1)
+        case .table(let header, let alignments, let rows):
+            MarkdownTableView(header: header, alignments: alignments, rows: rows)
         }
     }
 
@@ -911,7 +913,10 @@ nonisolated enum MarkdownBlock: Equatable {
     case listItem(marker: String, indent: Int, text: String)
     case quote(String)
     case code(String)
+    case table(header: [String], alignments: [TableAlignment], rows: [[String]])
     case rule
+
+    enum TableAlignment: Equatable { case leading, center, trailing }
 
     static func parse(_ raw: String) -> [MarkdownBlock] {
         // HTML-Kommentare (z. B. aus PR-Vorlagen) ausblenden.
@@ -930,8 +935,33 @@ nonisolated enum MarkdownBlock: Equatable {
             if !quote.isEmpty { blocks.append(.quote(quote.joined(separator: "\n"))); quote = [] }
         }
 
-        for line in source.components(separatedBy: "\n") {
+        let lines = source.components(separatedBy: "\n")
+        var index = 0
+        while index < lines.count {
+            let line = lines[index]
+            index += 1
             let trimmed = line.trimmingCharacters(in: .whitespaces)
+            // Tabelle: Kopfzeile mit |, darunter Trennzeile aus -, : und |.
+            if code == nil, trimmed.contains("|"), index < lines.count,
+               let alignments = tableAlignments(lines[index]) {
+                let header = tableCells(trimmed)
+                if header.count == alignments.count || header.count > 1 {
+                    flush()
+                    index += 1
+                    var rows: [[String]] = []
+                    while index < lines.count {
+                        let rowLine = lines[index].trimmingCharacters(in: .whitespaces)
+                        guard !rowLine.isEmpty, rowLine.contains("|") else { break }
+                        var cells = tableCells(rowLine)
+                        if cells.count < header.count { cells += Array(repeating: "", count: header.count - cells.count) }
+                        rows.append(Array(cells.prefix(header.count)))
+                        index += 1
+                    }
+                    let fitted = (0..<header.count).map { $0 < alignments.count ? alignments[$0] : .leading }
+                    blocks.append(.table(header: header, alignments: fitted, rows: rows))
+                    continue
+                }
+            }
             if trimmed.hasPrefix("```") {
                 if let open = code {
                     blocks.append(.code(open.joined(separator: "\n")))
@@ -974,6 +1004,39 @@ nonisolated enum MarkdownBlock: Equatable {
         return blocks
     }
 
+    /// Zellen einer Tabellenzeile; führende/abschließende | sind optional, \| bleibt Text.
+    static func tableCells(_ line: String) -> [String] {
+        var text = line.trimmingCharacters(in: .whitespaces)
+        if text.hasPrefix("|") { text.removeFirst() }
+        if text.hasSuffix("|") && !text.hasSuffix("\\|") { text.removeLast() }
+        var cells: [String] = []
+        var current = ""
+        var escaped = false
+        for character in text {
+            if escaped { current.append(character); escaped = false; continue }
+            if character == "\\" { escaped = true; continue }
+            if character == "|" { cells.append(current.trimmingCharacters(in: .whitespaces)); current = ""; continue }
+            current.append(character)
+        }
+        cells.append(current.trimmingCharacters(in: .whitespaces))
+        return cells
+    }
+
+    /// Trennzeile wie `| --- | :---: | ---: |` → Ausrichtungen, sonst nil.
+    static func tableAlignments(_ line: String) -> [TableAlignment]? {
+        let trimmed = line.trimmingCharacters(in: .whitespaces)
+        guard trimmed.contains("-"), trimmed.allSatisfy({ "|-: ".contains($0) }) else { return nil }
+        let cells = tableCells(trimmed)
+        guard !cells.isEmpty, cells.allSatisfy({ !$0.isEmpty && $0.contains("-") }) else { return nil }
+        return cells.map { cell in
+            switch (cell.hasPrefix(":"), cell.hasSuffix(":")) {
+            case (true, true): .center
+            case (false, true): .trailing
+            default: .leading
+            }
+        }
+    }
+
     private static func listItem(_ line: String) -> (marker: String, text: String)? {
         for bullet in ["- ", "* ", "+ "] where line.hasPrefix(bullet) {
             let rest = String(line.dropFirst(2))
@@ -986,5 +1049,59 @@ nonisolated enum MarkdownBlock: Equatable {
             return ("\(digits).", String(line.dropFirst(digits.count + 2)))
         }
         return nil
+    }
+}
+
+
+/// Markdown-Tabelle wie auf GitHub: Kopfzeile fett, Rahmenlinien, abwechselnde Zeilen; breit → horizontal scrollbar.
+struct MarkdownTableView: View {
+    let header: [String]
+    let alignments: [MarkdownBlock.TableAlignment]
+    let rows: [[String]]
+
+    var body: some View {
+        // Passt die Tabelle in die Breite, normal zeigen; sonst seitlich scrollbar.
+        ViewThatFits(in: .horizontal) {
+            grid
+            ScrollView(.horizontal, showsIndicators: false) { grid }
+        }
+    }
+
+    private var grid: some View {
+        Grid(alignment: .leading, horizontalSpacing: 0, verticalSpacing: 0) {
+            GridRow {
+                ForEach(header.indices, id: \.self) { column in
+                    cell(header[column], column: column, bold: true)
+                }
+            }
+            .background(Color.white.opacity(0.08))
+            ForEach(rows.indices, id: \.self) { row in
+                GridRow {
+                    ForEach(header.indices, id: \.self) { column in
+                        cell(rows[row][column], column: column, bold: false)
+                    }
+                }
+                .background(row % 2 == 1 ? Color.white.opacity(0.04) : Color.clear)
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    private func cell(_ text: String, column: Int, bold: Bool) -> some View {
+        let alignment = alignments[column]
+        return Text(MarkdownBlocksView.inline(text))
+            .font(.system(size: 13, weight: bold ? .semibold : .regular))
+            .foregroundStyle(Color.white.opacity(bold ? 1 : 0.9))
+            .multilineTextAlignment(alignment == .trailing ? .trailing : (alignment == .center ? .center : .leading))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minWidth: 60, maxWidth: 320,
+                   alignment: alignment == .trailing ? .trailing : (alignment == .center ? .center : .leading))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .gridCellAnchor(alignment == .trailing ? .trailing : (alignment == .center ? .center : .leading))
+            .overlay(alignment: .trailing) { Rectangle().fill(Color.white.opacity(0.10)).frame(width: 0.75) }
+            .overlay(alignment: .bottom) { Rectangle().fill(Color.white.opacity(0.10)).frame(height: 0.75) }
     }
 }

@@ -232,15 +232,17 @@ final class PullRequestStore {
             return
         }
 
-        var arguments = [
-            "pr", "merge",
-            String(pr.number),
-            "-R", pr.repo,
-            method.flag,
-        ]
-        if deleteBranch {
-            arguments.append("--delete-branch")
+        // Wird der Branch gelöscht, schließt GitHub PRs, die auf ihm aufbauen.
+        var delete = deleteBranch
+        if delete {
+            let dependents = try? await CommandLine.run(
+                "gh",
+                ["pr", "list", "-R", pr.repo, "--base", pr.headRef, "--state", "open", "--json", "number"],
+                timeout: 30
+            )
+            delete = Self.hasNoDependents(dependents)
         }
+        let arguments = Self.mergeArguments(number: pr.number, repo: pr.repo, method: method, deleteBranch: delete)
 
         do {
             _ = try await CommandLine.run("gh", arguments, timeout: 30)
@@ -250,6 +252,16 @@ final class PullRequestStore {
         }
 
         await refresh()
+    }
+
+    /// `true` nur, wenn die Antwort von `gh pr list` sicher keine abhängigen PRs enthält.
+    nonisolated static func hasNoDependents(_ data: Data?) -> Bool {
+        guard let data, let list = try? JSONSerialization.jsonObject(with: data) as? [Any] else { return false }
+        return list.isEmpty
+    }
+
+    nonisolated static func mergeArguments(number: Int, repo: String, method: MergeMethod, deleteBranch: Bool) -> [String] {
+        ["pr", "merge", String(number), "-R", repo, method.flag] + (deleteBranch ? ["--delete-branch"] : [])
     }
 
     /// Gibt den Pull Request über `gh pr review --approve` frei und aktualisiert die Liste sofort danach.

@@ -349,3 +349,31 @@ struct HotkeyDescriptionTests {
         #expect(text == "Zum Abschnitt (Mac 1–5 · Zuhause 6–8)")
     }
 }
+
+struct PullRequestCommentTests {
+    @Test func unterhaltungParsen() throws {
+        let json = """
+        {"data":{"repository":{"pullRequest":{
+          "comments":{"nodes":[{"id":"c1","author":{"login":"anna"},"body":"Erster","createdAt":"2026-01-01T10:00:00Z"}]},
+          "reviews":{"nodes":[
+            {"id":"r1","author":{"login":"ben"},"body":"","state":"COMMENTED","submittedAt":"2026-01-01T11:00:00Z",
+             "comments":{"nodes":[{"id":"i1","author":{"login":"ben"},"body":"Hier","path":"a.swift","line":3,"createdAt":"2026-01-01T11:00:00Z"}]}},
+            {"id":"r2","author":null,"body":"","state":"APPROVED","submittedAt":"2026-01-01T12:00:00Z","comments":{"nodes":[]}}
+          ]}
+        }}}}
+        """
+        let comments = try PullRequestCommentParser.parse(Data(json.utf8))
+        #expect(comments.map(\.id) == ["c1", "i1", "r2"])
+        #expect(comments[1].kind == .inline(path: "a.swift", line: 3))
+        #expect(comments[2].kind == .review(state: "APPROVED"))
+        #expect(comments[2].author == "ghost")
+    }
+
+    @Test func argumenteFuerRepo() {
+        let args = PullRequestCommentParser.arguments(repo: "owner/app", number: 7) ?? []
+        #expect(args.contains("owner=owner"))
+        #expect(args.contains("name=app"))
+        #expect(args.contains("number=7"))
+        #expect(PullRequestCommentParser.arguments(repo: "kaputt", number: 1) == nil)
+    }
+}

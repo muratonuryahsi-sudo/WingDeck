@@ -19,6 +19,21 @@ nonisolated enum DemoData {
     static let defaultPricePerKWh = 0.35
     static let demoGitHubViewer = "alex"
 
+    /// Neutrale Beispiel-Unterhaltung für das PR-Detailblatt im Demomodus.
+    static func pullRequestComments(for pr: PullRequest) -> [PRComment] {
+        let base = pr.createdAt
+        return [
+            PRComment(id: "\(pr.id)-c1", author: "alex-dev", body: "Sieht gut aus. Kannst du noch einen Test für den leeren Fall ergänzen?",
+                      createdAt: base.addingTimeInterval(1_800), kind: .comment),
+            PRComment(id: "\(pr.id)-c2", author: "alex-dev", body: "Hier lieber `guard` statt verschachteltem `if`.",
+                      createdAt: base.addingTimeInterval(2_000), kind: .inline(path: "Sources/Index.swift", line: 42)),
+            PRComment(id: "\(pr.id)-c3", author: pr.author, body: "Erledigt, Test ist drin.",
+                      createdAt: base.addingTimeInterval(3_600), kind: .comment),
+            PRComment(id: "\(pr.id)-c4", author: "alex-dev", body: "",
+                      createdAt: base.addingTimeInterval(4_200), kind: .review(state: "APPROVED")),
+        ]
+    }
+
     static func pullRequests(now: Date = Date()) -> [PullRequest] {
         PullRequestParser.sorted([
             PullRequest(

@@ -20,6 +20,10 @@ final class PullRequestStore {
     private(set) var isDemoMode = false
     private(set) var busyIDs: Set<String> = []
     private(set) var isRefreshing = false
+    /// Geladene Unterhaltungen je PR-ID, mit dem `updatedAt`-Stand, zu dem sie geladen wurden.
+    private(set) var comments: [String: [PRComment]] = [:]
+    private(set) var commentErrors: [String: String] = [:]
+    @ObservationIgnored private var commentStamps: [String: Date] = [:]
 
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var demoReferenceDate: Date?
@@ -199,6 +203,25 @@ final class PullRequestStore {
         }
 
         await refresh()
+    }
+
+    /// Lädt die Unterhaltung eines PRs, wenn sie fehlt oder der PR seitdem aktualisiert wurde.
+    func loadComments(for pr: PullRequest) async {
+        if isDemoMode {
+            if comments[pr.id] == nil { comments[pr.id] = DemoData.pullRequestComments(for: pr) }
+            return
+        }
+        if comments[pr.id] != nil, commentStamps[pr.id] == pr.updatedAt { return }
+        guard let arguments = PullRequestCommentParser.arguments(repo: pr.repo, number: pr.number) else { return }
+        do {
+            let data = try await CommandLine.run("gh", arguments, timeout: 30)
+            let parsed = try PullRequestCommentParser.parse(data)
+            comments[pr.id] = parsed
+            commentStamps[pr.id] = pr.updatedAt
+            commentErrors[pr.id] = nil
+        } catch {
+            commentErrors[pr.id] = Self.friendlyErrorMessage(for: error)
+        }
     }
 
     /// Aktueller Bezugszeitpunkt (im Demomodus fest, damit Beispieldaten nicht altern).

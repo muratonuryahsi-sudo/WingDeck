@@ -25,6 +25,33 @@ nonisolated enum MergeMethod: String, CaseIterable, Identifiable, Equatable, Sen
         }
     }
 
+    /// Erklärung wie im Merge-Menü von GitHub.
+    var detail: String {
+        switch self {
+        case .merge: "Alle Commits bleiben erhalten, dazu ein Merge-Commit."
+        case .squash: "Alle Commits werden zu einem zusammengefasst."
+        case .rebase: "Commits werden einzeln auf den Ziel-Branch gesetzt."
+        }
+    }
+
+    /// Beschriftung des grünen Bestätigungsknopfs.
+    var actionTitle: String {
+        switch self {
+        case .merge: "Mergen"
+        case .squash: "Squashen & mergen"
+        case .rebase: "Rebasen & mergen"
+        }
+    }
+
+    /// SF-Symbol je Methode.
+    var symbol: String {
+        switch self {
+        case .merge: "arrow.triangle.merge"
+        case .squash: "square.stack.3d.down.right"
+        case .rebase: "arrow.up.and.down.text.horizontal"
+        }
+    }
+
     /// Deutscher Anzeigename im Bestätigungs-Modal.
     var title: String {
         switch self {

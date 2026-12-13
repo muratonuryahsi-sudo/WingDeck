@@ -534,6 +534,8 @@ struct DeckView: View {
                     now: pullRequests.referenceDate(),
                     isBusy: pullRequests.busyIDs.contains(current.id),
                     actionError: prActionError,
+                    comments: pullRequests.comments[current.id],
+                    commentsError: pullRequests.commentErrors[current.id],
                     onRequestMerge: {
                         if let method = current.preferredMergeMethod {
                             withAnimation(.easeOut(duration: 0.16)) {
@@ -551,6 +553,10 @@ struct DeckView: View {
                         }
                     }
                 )
+                // Unterhaltung beim Öffnen und nach jeder Aktualisierung des PRs (neue Kommentare) laden.
+                .task(id: "\(current.id)|\(current.updatedAt.timeIntervalSince1970)") {
+                    await pullRequests.loadComments(for: current)
+                }
             }
         }
     }

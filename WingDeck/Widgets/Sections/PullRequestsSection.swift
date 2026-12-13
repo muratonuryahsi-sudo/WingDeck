@@ -408,6 +408,8 @@ struct PullRequestDetailView: View {
     let now: Date
     let isBusy: Bool
     let actionError: String?
+    var comments: [PRComment]? = nil
+    var commentsError: String? = nil
     let onRequestMerge: () -> Void
     let onRequestApprove: () -> Void
 
@@ -416,9 +418,64 @@ struct PullRequestDetailView: View {
             VStack(alignment: .leading, spacing: 18) {
                 summaryCard
                 actionsCard
+                conversationCard
                 checksCard
             }
         }
+    }
+
+    // MARK: Unterhaltung
+
+    /// Kommentare, Reviews und Inline-Kommentare chronologisch wie auf GitHub.
+    private var conversationCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "bubble.left.and.bubble.right.fill")
+                    .foregroundStyle(GitHubColors.link)
+                Text("Unterhaltung")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(.white)
+                if let comments, !comments.isEmpty {
+                    Text("\(comments.count)")
+                        .font(.system(size: 12, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 1)
+                        .background(Color.white.opacity(0.12), in: Capsule())
+                }
+                Spacer()
+            }
+
+            if let comments {
+                if comments.isEmpty {
+                    Text("Noch keine Kommentare.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(comments) { comment in
+                            PRCommentRow(comment: comment, isAuthor: comment.author == pr.author, now: now)
+                        }
+                    }
+                }
+            } else if let commentsError {
+                Text(commentsError)
+                    .font(.system(size: 13))
+                    .foregroundStyle(WidgetPalette.red)
+            } else {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Text("Kommentare werden geladen …")
+                        .font(.system(size: 13))
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                }
+            }
+        }
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(WidgetPalette.cardPlain, in: shape)
+        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5))
     }
 
     private var summaryCard: some View {
@@ -663,4 +720,113 @@ enum GitHubColors {
     static let draft = Color(red: 0.569, green: 0.596, blue: 0.631)     // #9198a1
     static let link = Color(red: 0.267, green: 0.576, blue: 0.973)      // #4493f8
     static let deleted = Color(red: 0.973, green: 0.318, blue: 0.286)   // #f85149
+}
+
+
+/// Ein Eintrag der Unterhaltung: Kopfzeile wie GitHub („autor hat kommentiert · vor 2 h“), Text als Markdown.
+struct PRCommentRow: View {
+    let comment: PRComment
+    let isAuthor: Bool
+    let now: Date
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(String(comment.author.prefix(1)).uppercased())
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 22, height: 22)
+                    .background(avatarColor, in: Circle())
+                Text(comment.author)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white)
+                Text(action)
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(WidgetPalette.secondaryText)
+                    .lineLimit(1)
+                if isAuthor {
+                    Text("Autor")
+                        .font(.system(size: 10.5, weight: .semibold))
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 1)
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.2), lineWidth: 0.75))
+                }
+                Spacer(minLength: 6)
+                Text("vor \(PullRequest.relativeAge(from: comment.createdAt, to: now))")
+                    .font(.system(size: 12, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(WidgetPalette.secondaryText)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(headerTint, in: UnevenRoundedRectangle(topLeadingRadius: 12, topTrailingRadius: 12))
+
+            if case .inline(let path, let line) = comment.kind, !path.isEmpty {
+                Text(line.map { "\(path):\($0)" } ?? path)
+                    .font(.system(size: 11.5, design: .monospaced))
+                    .foregroundStyle(GitHubColors.link)
+                    .lineLimit(1)
+                    .truncationMode(.head)
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+            }
+
+            if !comment.body.isEmpty {
+                Text(Self.markdown(comment.body))
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(Color.white.opacity(0.9))
+                    .lineLimit(12)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+            }
+        }
+        .background(Color.white.opacity(0.03), in: shape)
+        .overlay(shape.strokeBorder(borderColor, lineWidth: 0.75))
+    }
+
+    private var action: String {
+        switch comment.kind {
+        case .comment: "hat kommentiert"
+        case .review(let state): PRComment.reviewTitle(state)
+        case .inline: "hat im Code kommentiert"
+        }
+    }
+
+    private var reviewState: String? {
+        if case .review(let state) = comment.kind { return state.uppercased() }
+        return nil
+    }
+
+    private var borderColor: Color {
+        switch reviewState {
+        case "APPROVED": GitHubColors.open.opacity(0.6)
+        case "CHANGES_REQUESTED": GitHubColors.deleted.opacity(0.6)
+        default: Color.white.opacity(0.10)
+        }
+    }
+
+    private var headerTint: Color {
+        switch reviewState {
+        case "APPROVED": GitHubColors.open.opacity(0.14)
+        case "CHANGES_REQUESTED": GitHubColors.deleted.opacity(0.14)
+        default: Color.white.opacity(0.05)
+        }
+    }
+
+    private var avatarColor: Color {
+        let palette: [Color] = [WidgetPalette.blue, WidgetPalette.purple, WidgetPalette.orange, WidgetPalette.green, WidgetPalette.indigo]
+        let sum = comment.author.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+        return palette[sum % palette.count]
+    }
+
+    /// GitHub-Markdown grob darstellen (fett, Code, Links); Zeilenumbrüche bleiben erhalten.
+    static func markdown(_ text: String) -> AttributedString {
+        (try? AttributedString(
+            markdown: text,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace, failurePolicy: .returnPartiallyParsedIfPossible)
+        )) ?? AttributedString(text)
+    }
 }

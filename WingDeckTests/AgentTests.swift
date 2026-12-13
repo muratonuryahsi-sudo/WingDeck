@@ -546,5 +546,7 @@ struct AgentPrivacyTests {
     @Test func befehleNurMitProgrammUndErstemArgument() {
         #expect(AgentText.commandHead("curl -H 'Authorization: x' https://a.b") == "curl -H")
         #expect(AgentText.commandHead("/usr/bin/git status --short") == "git status")
+        #expect(AgentText.shortParameter(fromJSONString: "const r = await x()", toolName: "exec") == nil)
+        #expect(AgentActivity(tool: "mcp__ccd_turn__update_plan", summary: "").tool == "update_plan")
     }
 }

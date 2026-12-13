@@ -161,7 +161,7 @@ nonisolated enum CodexSessionReader {
                     hasOpenFunctionCall = true
                     lastTurnEnded = false
                     if let cmd = extractExecCommand(from: payload) {
-                        activities.append(AgentActivity(timestamp: eventDate, tool: "Shell", summary: cmd))
+                        activities.append(AgentActivity(timestamp: eventDate, tool: "Shell", summary: AgentText.commandHead(cmd)))
                     }
                 }
 

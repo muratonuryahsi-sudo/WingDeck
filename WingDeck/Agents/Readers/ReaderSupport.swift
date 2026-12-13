@@ -233,7 +233,8 @@ nonisolated enum AgentText {
            let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
             return shortParameter(from: dict, toolName: toolName)
         }
-        return truncate(trimmed, maxLength: 52)
+        // Kein JSON (z. B. Code-Schnipsel): Datenschutz geht vor, nur der Werkzeugname wird gezeigt.
+        return nil
     }
 }
 

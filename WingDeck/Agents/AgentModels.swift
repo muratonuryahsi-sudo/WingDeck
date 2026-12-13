@@ -108,6 +108,12 @@ nonisolated enum AgentState: String, Sendable, Equatable, Hashable, Comparable {
 
 /// Einzelner Tätigkeitseintrag (z. B. Werkzeugaufruf) für die Detailansicht.
 nonisolated struct AgentActivity: Identifiable, Equatable, Sendable, Hashable {
+    /// "mcp__ccd_turn__update_plan" → "update_plan"; MCP-Präfixe sind für die Anzeige nur Rauschen.
+    static func displayTool(_ raw: String) -> String {
+        guard raw.hasPrefix("mcp__") else { return raw }
+        return raw.components(separatedBy: "__").last.flatMap { $0.isEmpty ? nil : $0 } ?? raw
+    }
+
     let id: String
     let timestamp: Date?
     let tool: String
@@ -115,7 +121,7 @@ nonisolated struct AgentActivity: Identifiable, Equatable, Sendable, Hashable {
 
     init(id: String? = nil, timestamp: Date? = nil, tool: String, summary: String) {
         self.timestamp = timestamp
-        self.tool = tool
+        self.tool = Self.displayTool(tool)
         self.summary = summary
         if let id {
             self.id = id

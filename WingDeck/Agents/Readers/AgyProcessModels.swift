@@ -50,14 +50,14 @@ nonisolated enum AgyProcessModels {
     }
 
     /// Passenden Lauf für eine Sitzung wählen: gleicher Ordner, sonst der einzige laufende.
-    static func match(projectPath: String?, in runs: [Run]) -> Run? {
+    static func match(projectPath: String?, in runs: [Run], allowSingleFallback: Bool = true) -> Run? {
         if let projectPath {
             let normalized = (projectPath as NSString).standardizingPath
             if let hit = runs.first(where: { $0.workingDirectory.map { ($0 as NSString).standardizingPath } == normalized }) {
                 return hit
             }
         }
-        return runs.count == 1 ? runs.first : nil
+        return allowSingleFallback && runs.count == 1 ? runs.first : nil
     }
 
     /// „gemini-4-neon“ → „Gemini 4 Neon“.

@@ -2,64 +2,83 @@
 //  SystemPageView.swift
 //  WingDeck
 //
+//  System-Detailansicht: alle Kennzahlen, sämtliche Laufwerke und ausführliche Prozessliste.
+//
 
+import Foundation
 import SwiftUI
 
-/// System-Seite: Kennzahl-Kacheln, Volumes und Top-Prozesse. Passt Spalten an Hoch-/Querformat an.
+/// System-Detailansicht im neuen Widget-Stil (vollständig auf Deutsch).
 struct SystemPageView: View {
     @Environment(SystemStatsProvider.self) private var stats
     let orientation: Orientation
 
     var body: some View {
         if let snapshot = stats.snapshot {
-            content(snapshot)
+            ScrollView {
+                content(snapshot)
+            }
         } else {
-            ProgressView()
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            VStack(spacing: 12) {
+                ProgressView()
+                Text("Systemwerte werden geladen …")
+                    .font(.callout)
+                    .foregroundStyle(WidgetPalette.secondaryText)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 
     @ViewBuilder
     private func content(_ snapshot: SystemSnapshot) -> some View {
         let columns = Array(
-            repeating: GridItem(.flexible(), spacing: 16),
-            count: orientation == .portrait ? 2 : 5
+            repeating: GridItem(.flexible(), spacing: 14),
+            count: orientation == .portrait ? 2 : 3
         )
 
-        VStack(spacing: 16) {
-            LazyVGrid(columns: columns, spacing: 16) {
+        VStack(alignment: .leading, spacing: 16) {
+            LazyVGrid(columns: columns, spacing: 14) {
                 StatTile(
-                    title: "CPU", systemImage: "cpu",
+                    title: "CPU",
+                    systemImage: "cpu",
+                    tint: WidgetPalette.blue,
                     value: snapshot.cpuUsage.map { Self.percent($0) } ?? "–",
-                    detail: nil,
+                    detail: "Auslastung",
                     fraction: snapshot.cpuUsage
                 )
                 StatTile(
-                    title: "Memory", systemImage: "memorychip",
+                    title: "Speicher",
+                    systemImage: "memorychip",
+                    tint: WidgetPalette.purple,
                     value: ByteFormat.memory(snapshot.memoryUsedBytes),
-                    detail: "of \(ByteFormat.memory(snapshot.memoryTotalBytes))",
+                    detail: "von \(ByteFormat.memory(snapshot.memoryTotalBytes))",
                     fraction: snapshot.memoryTotalBytes > 0
                         ? Double(snapshot.memoryUsedBytes) / Double(snapshot.memoryTotalBytes) : nil
                 )
                 if let battery = snapshot.battery {
                     StatTile(
-                        title: "Battery",
+                        title: "Akku",
                         systemImage: battery.isCharging ? "battery.100percent.bolt" : "battery.75percent",
+                        tint: WidgetPalette.green,
                         value: Self.percent(battery.level),
-                        detail: battery.isCharging ? "charging" : (battery.isOnPowerAdapter ? "on power" : "on battery"),
+                        detail: battery.isCharging ? "Lädt" : (battery.isOnPowerAdapter ? "Am Netzteil" : "Im Akkubetrieb"),
                         fraction: battery.level
                     )
                 }
                 StatTile(
-                    title: "Network", systemImage: "arrow.up.arrow.down",
-                    value: "↓ " + (snapshot.networkDown.map { ByteFormat.rate($0) } ?? "–"),
-                    detail: "↑ " + (snapshot.networkUp.map { ByteFormat.rate($0) } ?? "–"),
+                    title: "Netzwerk",
+                    systemImage: "arrow.up.arrow.down",
+                    tint: WidgetPalette.cyan,
+                    value: "↓ " + (snapshot.networkDown.map { RateFormat.compact($0) } ?? "–"),
+                    detail: "↑ " + (snapshot.networkUp.map { RateFormat.compact($0) } ?? "–"),
                     fraction: nil
                 )
                 StatTile(
-                    title: "Uptime", systemImage: "clock",
+                    title: "Laufzeit",
+                    systemImage: "clock",
+                    tint: WidgetPalette.orange,
                     value: UptimeFormat.string(seconds: snapshot.uptime),
-                    detail: nil,
+                    detail: "Seit letztem Start",
                     fraction: nil
                 )
             }
@@ -83,46 +102,51 @@ struct SystemPageView: View {
 
 // MARK: - Bausteine
 
-private struct Card<Content: View>: View {
+private struct DetailCard<Content: View>: View {
     let title: String
     let systemImage: String
+    var tint: Color = WidgetPalette.secondaryText
     @ViewBuilder let content: Content
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(title, systemImage: systemImage)
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+            WidgetLabel(title: title, symbol: systemImage, color: tint)
             content
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
+        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
+        )
     }
 }
 
 private struct StatTile: View {
     let title: String
     let systemImage: String
+    let tint: Color
     let value: String
     let detail: String?
     let fraction: Double?
 
     var body: some View {
-        Card(title: title, systemImage: systemImage) {
+        DetailCard(title: title, systemImage: systemImage, tint: tint) {
             Text(value)
-                .font(.system(size: 30, weight: .semibold, design: .rounded))
+                .font(.system(size: 28, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             if let detail {
                 Text(detail)
                     .font(.callout)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(WidgetPalette.secondaryText)
                     .monospacedDigit()
+                    .lineLimit(1)
             }
             if let fraction {
-                UsageBar(fraction: fraction)
+                UsageBar(fraction: fraction, tint: tint)
             }
         }
     }
@@ -130,10 +154,19 @@ private struct StatTile: View {
 
 private struct UsageBar: View {
     let fraction: Double
+    var tint: Color = WidgetPalette.blue
 
     var body: some View {
-        ProgressView(value: min(max(fraction, 0), 1))
-            .tint(fraction > 0.9 ? .red : fraction > 0.75 ? .orange : .accentColor)
+        let clamped = min(max(fraction, 0), 1)
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.white.opacity(0.1))
+                Capsule()
+                    .fill(clamped > 0.9 ? WidgetPalette.red : clamped > 0.75 ? WidgetPalette.orange : tint)
+                    .frame(width: proxy.size.width * CGFloat(clamped))
+            }
+        }
+        .frame(height: 6)
     }
 }
 
@@ -141,21 +174,28 @@ private struct VolumesCard: View {
     let volumes: [VolumeStat]
 
     var body: some View {
-        Card(title: "Disks", systemImage: "internaldrive") {
+        DetailCard(title: "Laufwerke", systemImage: "internaldrive", tint: WidgetPalette.orange) {
             if volumes.isEmpty {
-                Text("No volumes").foregroundStyle(.secondary)
+                Text("Keine Laufwerke gefunden")
+                    .font(.callout)
+                    .foregroundStyle(WidgetPalette.secondaryText)
             }
             ForEach(volumes) { volume in
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(spacing: 8) {
                         Image(systemName: volume.isInternal ? "internaldrive" : "externaldrive")
-                        Text(volume.name).lineLimit(1)
-                        Spacer()
-                        Text("\(ByteFormat.file(volume.availableBytes)) free")
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(WidgetPalette.orange)
+                        Text(volume.name)
+                            .font(.callout.weight(.medium))
+                            .lineLimit(1)
+                        Spacer(minLength: 6)
+                        Text("\(ByteFormat.file(volume.availableBytes)) frei")
+                            .font(.callout)
+                            .foregroundStyle(WidgetPalette.secondaryText)
                             .monospacedDigit()
+                            .lineLimit(1)
                     }
-                    UsageBar(fraction: volume.usedFraction)
+                    UsageBar(fraction: volume.usedFraction, tint: WidgetPalette.orange)
                 }
             }
         }
@@ -166,17 +206,27 @@ private struct ProcessesCard: View {
     let processes: [ProcessUsage]
 
     var body: some View {
-        Card(title: "Top Processes", systemImage: "list.number") {
-            ForEach(processes) { process in
-                HStack {
-                    Text(process.name).lineLimit(1)
-                    Spacer()
-                    Text(String(format: "%.1f %%", process.cpuPercent))
-                        .foregroundStyle(.secondary)
-                        .monospacedDigit()
+        DetailCard(title: "Top-Prozesse", systemImage: "list.number", tint: WidgetPalette.blue) {
+            if processes.isEmpty {
+                Text("Keine Prozessdaten verfügbar")
+                    .font(.callout)
+                    .foregroundStyle(WidgetPalette.secondaryText)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(processes.enumerated()), id: \.offset) { index, process in
+                        WidgetListRow(
+                            title: process.name,
+                            value: Self.percent(process.cpuPercent),
+                            showDivider: index < processes.count - 1
+                        )
+                    }
                 }
             }
         }
+    }
+
+    private static func percent(_ value: Double) -> String {
+        value.formatted(.number.locale(Locale(identifier: "de_DE")).precision(.fractionLength(1))) + " %"
     }
 }
 

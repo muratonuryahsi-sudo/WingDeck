@@ -80,6 +80,33 @@ struct DeckView: View {
                 floatingBar
                     .padding(.top, 14)
                     .padding(.horizontal, grid.margin)
+
+                if let detail = activeDetail {
+                    detailOverlay(for: detail, orientation: orientation)
+                        .transition(.opacity)
+                        .zIndex(10)
+                }
+
+                if confirmRobotStart {
+                    AlertConfirmOverlay(
+                        title: "Reinigung starten?",
+                        message: robot.describePlan(),
+                        symbol: "robotic.vacuum.fill",
+                        symbolColor: WidgetPalette.green,
+                        confirmTitle: "Starten",
+                        confirmStyle: .accent(WidgetPalette.green),
+                        onCancel: {
+                            withAnimation(.easeOut(duration: 0.16)) { confirmRobotStart = false }
+                        },
+                        onConfirm: {
+                            withAnimation(.easeOut(duration: 0.16)) { confirmRobotStart = false }
+                            let plan = robot.plan
+                            Task { await robot.clean(plan) }
+                        }
+                    )
+                    .transition(.opacity)
+                    .zIndex(20)
+                }
             }
             .environment(\.widgetGrid, grid)
             .frame(width: proxy.size.width, height: proxy.size.height)
@@ -165,20 +192,71 @@ struct DeckView: View {
     private func sectionContent(_ section: DeckSection) -> some View {
         switch section {
         case .system:
-            SystemSection { activeDetail = .system }
+            SystemSection { openDetail(.system) }
         case .power:
-            PowerSection { activeDetail = .power }
+            PowerSection { openDetail(.power) }
         case .robot:
             RobotSection(
-                onOpenDetail: { activeDetail = .robot },
-                onRequestStart: { confirmRobotStart = true }
+                onOpenDetail: { openDetail(.robot) },
+                onRequestStart: {
+                    withAnimation(.easeOut(duration: 0.16)) { confirmRobotStart = true }
+                }
             )
         case .light:
-            LightSection { activeDetail = .light }
+            LightSection { openDetail(.light) }
         case .usage:
-            UsageSection { activeDetail = .usage }
+            UsageSection { openDetail(.usage) }
         case .actions:
             ActionsSection(runner: runner)
+        }
+    }
+
+    private func openDetail(_ section: DeckSection) {
+        withAnimation(.easeOut(duration: 0.18)) {
+            activeDetail = section
+        }
+    }
+
+    private func closeDetail() {
+        withAnimation(.easeOut(duration: 0.18)) {
+            activeDetail = nil
+        }
+    }
+
+    @ViewBuilder
+    private func detailOverlay(for section: DeckSection, orientation: Orientation) -> some View {
+        DetailSheet(
+            title: section.heading,
+            subtitle: subtitle(for: section),
+            symbol: section.symbol,
+            accent: accentColor(for: section),
+            onClose: closeDetail
+        ) {
+            switch section {
+            case .system:
+                SystemPageView(orientation: orientation)
+            case .power:
+                PlugsPageView(orientation: orientation)
+            case .robot:
+                RobotPageView(orientation: orientation)
+            case .light:
+                LightPageView(orientation: orientation, isActive: true)
+            case .usage:
+                UsagePageView(orientation: orientation, isActive: true)
+            case .actions:
+                ActionsSection(runner: runner)
+            }
+        }
+    }
+
+    private func accentColor(for section: DeckSection) -> Color {
+        switch section {
+        case .system: WidgetPalette.blue
+        case .power: WidgetPalette.green
+        case .robot: WidgetPalette.cyan
+        case .light: WidgetPalette.orange
+        case .usage: WidgetPalette.indigo
+        case .actions: WidgetPalette.purple
         }
     }
 

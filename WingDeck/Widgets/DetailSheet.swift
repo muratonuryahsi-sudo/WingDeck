@@ -1,0 +1,225 @@
+//
+//  DetailSheet.swift
+//  WingDeck
+//
+//  Eigenes Glas-Detailblatt und iOS-Alert-artiges Bestätigungs-Overlay für das nicht aktivierende Deck-Fenster.
+//
+
+import CoreGraphics
+import SwiftUI
+
+/// Schwebendes Glas-Detailblatt für einen Abschnitt. Schließt per X-Button, Tippen daneben oder Escape.
+struct DetailSheet<Content: View>: View {
+    let title: String
+    var subtitle: String? = nil
+    var symbol: String? = nil
+    var accent: Color = WidgetPalette.blue
+    let onClose: () -> Void
+    @ViewBuilder let content: Content
+
+    init(
+        title: String,
+        subtitle: String? = nil,
+        symbol: String? = nil,
+        accent: Color = WidgetPalette.blue,
+        onClose: @escaping () -> Void,
+        @ViewBuilder content: () -> Content
+    ) {
+        self.title = title
+        self.subtitle = subtitle
+        self.symbol = symbol
+        self.accent = accent
+        self.onClose = onClose
+        self.content = content()
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let maxPanelWidth = min(max(320, proxy.size.width - 48), 900)
+            let maxPanelHeight = min(max(360, proxy.size.height - 64), 820)
+            let panelShape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+
+            ZStack {
+                Color.black.opacity(0.62)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture(perform: onClose)
+
+                VStack(spacing: 0) {
+                    header
+                    Rectangle()
+                        .fill(WidgetPalette.separator)
+                        .frame(height: 0.5)
+                    content
+                        .padding(22)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                }
+                .frame(width: maxPanelWidth, height: maxPanelHeight, alignment: .topLeading)
+                .background(.ultraThinMaterial, in: panelShape)
+                .background(WidgetPalette.cardPlain.opacity(0.78), in: panelShape)
+                .clipShape(panelShape)
+                .overlay(panelShape.strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
+                .shadow(color: .black.opacity(0.55), radius: 36, y: 18)
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height)
+        }
+        .onKeyPress(.escape) {
+            onClose()
+            return .handled
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(accent)
+                    .frame(width: 34, height: 34)
+                    .background(accent.opacity(0.18), in: Circle())
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 21, weight: .bold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                if let subtitle, !subtitle.isEmpty {
+                    Text(subtitle)
+                        .font(.system(size: 13))
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Color.white.opacity(0.85))
+                    .frame(width: 34, height: 34)
+                    .background(Color.white.opacity(0.12), in: Circle())
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Schließen")
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 16)
+    }
+}
+
+/// iOS-Alert-artiges Bestätigungs-Overlay für kritische Aktionen (Steckdose schalten, Reinigung starten).
+struct AlertConfirmOverlay: View {
+    enum ConfirmStyle: Equatable {
+        case accent(Color)
+        case destructive
+    }
+
+    let title: String
+    let message: String
+    var detail: String? = nil
+    var symbol: String? = nil
+    var symbolColor: Color = WidgetPalette.blue
+    let confirmTitle: String
+    var cancelTitle: String = "Abbrechen"
+    var confirmStyle: ConfirmStyle = .accent(WidgetPalette.green)
+    let onCancel: () -> Void
+    let onConfirm: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+
+        ZStack {
+            Color.black.opacity(0.58)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture(perform: onCancel)
+
+            VStack(spacing: 0) {
+                VStack(spacing: 10) {
+                    if let symbol {
+                        Image(systemName: symbol)
+                            .font(.system(size: 30, weight: .semibold))
+                            .foregroundStyle(symbolColor)
+                            .padding(.bottom, 2)
+                    }
+                    Text(title)
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text(message)
+                        .font(.system(size: 13.5))
+                        .foregroundStyle(isDestructive ? Color.white.opacity(0.9) : WidgetPalette.secondaryText)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if let detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 2)
+                    }
+                }
+                .padding(.horizontal, 22)
+                .padding(.vertical, 22)
+
+                Rectangle()
+                    .fill(WidgetPalette.separator)
+                    .frame(height: 0.5)
+
+                HStack(spacing: 0) {
+                    Button(action: onCancel) {
+                        Text(cancelTitle)
+                            .font(.system(size: 16, weight: .regular))
+                            .foregroundStyle(WidgetPalette.blue)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+
+                    Rectangle()
+                        .fill(WidgetPalette.separator)
+                        .frame(width: 0.5, height: 48)
+
+                    Button(action: onConfirm) {
+                        Text(confirmTitle)
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(confirmForeground)
+                            .frame(maxWidth: .infinity, minHeight: 48)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .frame(maxWidth: 340)
+            .background(.ultraThinMaterial, in: shape)
+            .background(Color(red: 36 / 255, green: 36 / 255, blue: 38 / 255).opacity(0.84), in: shape)
+            .clipShape(shape)
+            .overlay(
+                shape.strokeBorder(
+                    isDestructive ? WidgetPalette.red.opacity(0.45) : Color.white.opacity(0.16),
+                    lineWidth: 0.75
+                )
+            )
+            .shadow(color: .black.opacity(0.55), radius: 30, y: 14)
+            .padding(24)
+        }
+        .onKeyPress(.escape) {
+            onCancel()
+            return .handled
+        }
+    }
+
+    private var isDestructive: Bool {
+        if case .destructive = confirmStyle { return true }
+        return false
+    }
+
+    private var confirmForeground: Color {
+        switch confirmStyle {
+        case .accent(let color): color
+        case .destructive: WidgetPalette.red
+        }
+    }
+}

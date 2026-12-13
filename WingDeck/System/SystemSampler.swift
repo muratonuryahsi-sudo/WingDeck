@@ -81,7 +81,7 @@ actor SystemSampler {
             networkDown: network?.down,
             networkUp: network?.up,
             uptime: Self.readUptime(),
-            topProcesses: Self.readTopProcesses(limit: 5)
+            topProcesses: Self.readTopProcesses(limit: 12)
         )
     }
 

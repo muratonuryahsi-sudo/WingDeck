@@ -369,6 +369,11 @@ struct PullRequestCommentTests {
         #expect(comments[2].author == "ghost")
     }
 
+    @Test func graphQLFehlerWerden() {
+        let json = #"{"data":{"repository":{"pullRequest":{"comments":{"nodes":[]},"reviews":{"nodes":[]}}}},"errors":[{"message":"rate limit"}]}"#
+        #expect(throws: PullRequestError.self) { try PullRequestCommentParser.parse(Data(json.utf8)) }
+    }
+
     @Test func argumenteFuerRepo() {
         let args = PullRequestCommentParser.arguments(repo: "owner/app", number: 7) ?? []
         #expect(args.contains("owner=owner"))

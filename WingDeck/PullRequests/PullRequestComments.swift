@@ -38,7 +38,7 @@ nonisolated enum PullRequestCommentParser {
         pullRequest(number: $number) {
           comments(last: 50) { nodes { id author { login } body createdAt } }
           reviews(last: 30) { nodes { id author { login } body state submittedAt
-            comments(first: 20) { nodes { id author { login } body path line createdAt } } } }
+            comments(first: 100) { nodes { id author { login } body path line createdAt } } } }
         }
       }
     }
@@ -55,8 +55,14 @@ nonisolated enum PullRequestCommentParser {
     /// Liest die Antwort; chronologisch sortiert (älteste zuerst, wie auf GitHub).
     /// Leere „COMMENTED“-Reviews werden übersprungen, ihre Inline-Kommentare bleiben.
     static func parse(_ data: Data) throws -> [PRComment] {
-        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let dataNode = root["data"] as? [String: Any],
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            throw PullRequestError(message: "Unerwartete Antwort beim Laden der Kommentare")
+        }
+        if let errors = root["errors"] as? [[String: Any]], !errors.isEmpty {
+            let message = (errors.first?["message"] as? String) ?? "unbekannter Fehler"
+            throw PullRequestError(message: "GitHub: \(message)")
+        }
+        guard let dataNode = root["data"] as? [String: Any],
               let repository = dataNode["repository"] as? [String: Any],
               let pull = repository["pullRequest"] as? [String: Any] else {
             throw PullRequestError(message: "Unerwartete Antwort beim Laden der Kommentare")

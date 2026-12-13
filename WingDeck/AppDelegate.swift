@@ -22,6 +22,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let accessibility = AccessibilityPermission()
     let light = LightController()
     let plugs = PlugStore()
+    let robot = RobotStore()
     let usage = UsageStore()
     private let actionRunner = ActionRunner()
     private var window: DeckWindow?
@@ -56,6 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .environment(light)
                 .environment(usage)
                 .environment(plugs)
+                .environment(robot)
         )
         // Die Fenstergröße bestimmt der DisplayManager, nicht der SwiftUI-Inhalt.
         hostingView.sizingOptions = []
@@ -72,6 +74,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
             usage.start()
             plugs.start()
+            robot.start()
         }
         accessibility.startMonitoring()
     }
@@ -79,6 +82,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Helfer für die Steckdosen mit beenden (er endet sonst selbst, sobald WingDeck weg ist).
     func applicationWillTerminate(_ notification: Notification) {
         plugs.stop()
+        robot.stop()
     }
 
     /// Klick aufs Dock-Symbol holt das Dashboard zurück.

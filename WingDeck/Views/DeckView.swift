@@ -12,6 +12,7 @@ enum DeckPage: String, CaseIterable, Identifiable {
     case light = "Light"
     case usage = "AI"
     case power = "Strom"
+    case robot = "Roborock"
 
     var id: Self { self }
 
@@ -22,6 +23,7 @@ enum DeckPage: String, CaseIterable, Identifiable {
         case .light: "lightbulb.fill"
         case .usage: "sparkles"
         case .power: "powerplug.fill"
+        case .robot: "robotic.vacuum.fill"
         }
     }
 }
@@ -97,6 +99,7 @@ struct DeckView: View {
         case .light: LightPageView(orientation: orientation, isActive: self.page == .light)
         case .usage: UsagePageView(orientation: orientation, isActive: self.page == .usage)
         case .power: PlugsPageView(orientation: orientation)
+        case .robot: RobotPageView(orientation: orientation)
         }
     }
 

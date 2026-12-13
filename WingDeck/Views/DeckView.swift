@@ -537,8 +537,15 @@ private struct PageFeedView<SectionContent: View>: View {
                     nil
                 }
                 if let target, target != page.sections.first {
-                    suppressScrollSyncUntil = Date().addingTimeInterval(0.45)
-                    scrollProxy.scrollTo(target, anchor: .top)
+                    // Direkt in onAppear ist das Layout noch nicht fertig und scrollTo verpufft;
+                    // bis dahin darf die Scroll-Synchronisation den gemerkten Abschnitt nicht überschreiben.
+                    suppressScrollSyncUntil = Date().addingTimeInterval(1.2)
+                    Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(250))
+                        scrollProxy.scrollTo(target, anchor: .top)
+                        try? await Task.sleep(for: .milliseconds(300))
+                        scrollProxy.scrollTo(target, anchor: .top)
+                    }
                 }
             }
         }

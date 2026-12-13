@@ -8,6 +8,7 @@
 
 import CoreGraphics
 import Observation
+import AppKit
 import SwiftUI
 
 /// Zentraler Zustand für modale Bestätigungen und Eingaben über dem gesamten Fenster (auch über Detailblättern).
@@ -38,6 +39,8 @@ struct DetailSheet<Content: View>: View {
     let title: String
     var subtitle: String? = nil
     var symbol: String? = nil
+    /// Optionales Bild statt SF-Symbol (z. B. Pixel-Emblem eines KI-Tools).
+    var iconImage: NSImage? = nil
     var accent: Color = WidgetPalette.blue
     var isBlockedByModal: Bool = false
     let onClose: () -> Void
@@ -47,6 +50,7 @@ struct DetailSheet<Content: View>: View {
         title: String,
         subtitle: String? = nil,
         symbol: String? = nil,
+        iconImage: NSImage? = nil,
         accent: Color = WidgetPalette.blue,
         isBlockedByModal: Bool = false,
         onClose: @escaping () -> Void,
@@ -55,6 +59,7 @@ struct DetailSheet<Content: View>: View {
         self.title = title
         self.subtitle = subtitle
         self.symbol = symbol
+        self.iconImage = iconImage
         self.accent = accent
         self.isBlockedByModal = isBlockedByModal
         self.onClose = onClose
@@ -102,7 +107,13 @@ struct DetailSheet<Content: View>: View {
 
     private var header: some View {
         HStack(spacing: 12) {
-            if let symbol {
+            if let iconImage {
+                Image(nsImage: iconImage)
+                    .resizable()
+                    .interpolation(.none)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 34, height: 34)
+            } else if let symbol {
                 Image(systemName: symbol)
                     .font(.system(size: 16, weight: .semibold))
                     .foregroundStyle(accent)

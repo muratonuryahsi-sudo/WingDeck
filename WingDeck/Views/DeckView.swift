@@ -415,6 +415,7 @@ struct DeckView: View {
                 title: current.displayTitle,
                 subtitle: agentDetailSubtitle(for: current),
                 symbol: current.tool.symbol,
+                iconImage: AgentEmblem.image(named: current.tool.emblemName),
                 accent: current.tool.color,
                 isBlockedByModal: modals.hasActiveModal,
                 onClose: closeDetail

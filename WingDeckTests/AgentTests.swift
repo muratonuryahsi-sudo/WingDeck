@@ -587,3 +587,27 @@ struct AgentFixTests {
         #expect(!AgentText.isInjectedContext("Fix den Login-Bug"))
     }
 }
+
+
+struct AgyProcessModelTests {
+    @Test func argumenteAuswerten() {
+        let run = AgyProcessModels.parse(
+            arguments: ["--mode", "accept-edits", "--model", "gemini-4-neon", "--effort", "high", "-p", "x"],
+            workingDirectory: "/tmp/projekt"
+        )
+        #expect(run == .init(workingDirectory: "/tmp/projekt", model: "gemini-4-neon", effort: "high"))
+        #expect(AgyProcessModels.parse(arguments: ["--hub", "--hub-port=1"], workingDirectory: nil) == nil)
+        #expect(AgyProcessModels.parse(arguments: ["-p", "x"], workingDirectory: nil) == nil)
+        #expect(AgyProcessModels.displayName("gemini-4-neon") == "Gemini 4 Neon")
+    }
+
+    @Test func passendenLaufWaehlen() {
+        let a = AgyProcessModels.Run(workingDirectory: "/tmp/a", model: "m1", effort: nil)
+        let b = AgyProcessModels.Run(workingDirectory: "/tmp/b", model: "m2", effort: nil)
+        #expect(AgyProcessModels.match(projectPath: "/tmp/b", in: [a, b]) == b)
+        #expect(AgyProcessModels.match(projectPath: "/tmp/c", in: [a, b]) == nil)
+        #expect(AgyProcessModels.match(projectPath: nil, in: [a]) == nil)
+        let unknown = AgyProcessModels.Run(workingDirectory: nil, model: "m3", effort: nil)
+        #expect(AgyProcessModels.match(projectPath: "/tmp/x", in: [unknown]) == unknown)
+    }
+}

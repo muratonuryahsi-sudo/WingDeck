@@ -84,9 +84,34 @@ nonisolated enum AntigravitySessionReader {
         }
 
         let conversationsDir = rootDirectory.appendingPathComponent("conversations", isDirectory: true)
-        return rows.map { row in
-            buildSession(from: row, modelInfo: model(for: row, in: conversationsDir, now: now), now: now)
+        let processRuns = AgyProcessModels.runningRuns()
+        // Pro Ordner nur die jüngste Unterhaltung mit einem laufenden Prozess verknüpfen.
+        var claimedPaths = Set<String>()
+        let newestFirst = rows.sorted { $0.lastModifiedTime > $1.lastModifiedTime }
+        var sessions: [String: AgentSession] = [:]
+        for row in newestFirst {
+            let stored = model(for: row, in: conversationsDir, now: now)
+            var session = buildSession(from: row, modelInfo: stored, now: now)
+            let path = session.projectPath.map { ($0 as NSString).standardizingPath }
+            if row.parentConversationID?.isEmpty ?? true,
+               let path, !claimedPaths.contains(path),
+               let run = AgyProcessModels.match(projectPath: path, in: processRuns, allowSingleFallback: false) {
+                // Prozess läuft noch: arbeitet, Modell aus den Argumenten (CLI speichert es nicht).
+                claimedPaths.insert(path)
+                let info = stored ?? (run.model.map(AgyProcessModels.displayName) ?? "Antigravity", run.effort)
+                session = buildSession(from: row, modelInfo: info, now: now)
+                session.state = .working
+            } else if stored == nil, session.state == .working, row.parentConversationID?.isEmpty ?? true,
+                      let run = AgyProcessModels.match(projectPath: path, in: processRuns) {
+                session = buildSession(
+                    from: row,
+                    modelInfo: (run.model.map(AgyProcessModels.displayName) ?? "Antigravity", run.effort),
+                    now: now
+                )
+            }
+            sessions[row.conversationID] = session
         }
+        return rows.compactMap { sessions[$0.conversationID] }
     }
 
     private static func model(for row: SummaryRow, in directory: URL, now: Date) -> (name: String, effort: String?)? {

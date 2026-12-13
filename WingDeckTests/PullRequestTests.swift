@@ -342,3 +342,10 @@ struct PullRequestTests {
         }
     }
 }
+
+struct HotkeyDescriptionTests {
+    @Test func beschreibungFolgtSeiten() {
+        let text = GlobalHotKeys.descriptions.last?.1 ?? ""
+        #expect(text == "Zum Abschnitt (Mac 1–5 · Zuhause 6–8)")
+    }
+}

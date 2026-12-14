@@ -92,10 +92,18 @@ final class AgentStore {
 
     // MARK: - Hintergrund-Scan
 
+    nonisolated static func codexSessions(rollouts: [AgentSession], desktop: [AgentSession]) -> [AgentSession] {
+        // Lokale Rollouts enthalten zusätzlich Modell und Werkzeugaufrufe.
+        var ids = Set(rollouts.map(\.id))
+        return rollouts + desktop.filter { ids.insert($0.id).inserted }
+    }
+
     private nonisolated static func scanAll(now: Date) -> [AgentSession] {
         var combined: [AgentSession] = []
         combined.append(contentsOf: ClaudeSessionReader.scan(now: now))
-        combined.append(contentsOf: CodexSessionReader.scan(now: now))
+        combined.append(contentsOf: codexSessions(
+            rollouts: CodexSessionReader.scan(now: now), desktop: ChatGPTWorkReader.scan(now: now)
+        ))
         combined.append(contentsOf: AntigravitySessionReader.scan(now: now))
         combined.append(contentsOf: CopilotSessionReader.scan(now: now))
         return combined

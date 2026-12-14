@@ -612,3 +612,61 @@ struct AgyProcessModelTests {
         #expect(AgyProcessModels.match(projectPath: "/tmp/x", in: [unknown]) == unknown)
     }
 }
+
+struct ChatGPTWorkReaderTests {
+    @Test func zeigtAuftragVorKatalogeintragUndDanachNurDenTitel() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let day = root.appending(path: "2026/12/14")
+        try FileManager.default.createDirectory(at: day, withIntermediateDirectories: true)
+        let file = day.appending(path: "codex-desktop-test.log")
+        let start = "2026-12-14T22:11:46.680Z info [browser-session-registry] IAB_LIFECYCLE prepared local Work session route conversationId=local-chatgpt:test windowId=1"
+        try start.write(to: file, atomically: true, encoding: .utf8)
+        let now = try #require(AgentDateParser.parseISO8601("2026-12-14T22:11:52.000Z"))
+        try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
+        let url = root.appending(path: "codex.db")
+        let live = ChatGPTWorkReader.scan(database: url, logs: root, now: now)
+        #expect(live.count == 1)
+        #expect(live.first?.state == .working)
+
+        let end = start.replacingOccurrences(of: "prepared", with: "canceled")
+            .replacingOccurrences(of: "46.680", with: "58.220")
+        try (start + "\n" + end).write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
+        var db: OpaquePointer?
+        try #require(sqlite3_open(url.path, &db) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        let t = now.timeIntervalSince1970
+        let sql = """
+            CREATE TABLE active_chat_turns(thread_id, observed_at_ms);
+            CREATE TABLE local_thread_catalog(thread_id, display_title, cwd, source_created_at,
+                source_updated_at, missing_candidate, conversation_origin, source_kind);
+            INSERT INTO local_thread_catalog VALUES
+                ('work','Tests prüfen',NULL,\(t),\(t),0,'tpp','chatgpt'),
+                ('chat','Privat',NULL,\(t),\(t),0,NULL,'chatgpt'),
+                ('old','Entfernt',NULL,\(t),\(t),1,'tpp','chatgpt'),
+                ('cli','CLI',NULL,\(t),\(t),0,NULL,'vscode');
+            """
+        try #require(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+        let result = ChatGPTWorkReader.scan(database: url, logs: root, now: now.addingTimeInterval(10))
+        #expect(result.map(\.title) == ["Tests prüfen"])
+        #expect(result.first?.state == .waiting)
+        let meta = #"{"type":"session_meta","payload":{"id":"work","cwd":"/tmp/Projekt"}}"#
+        let rollout = try #require(CodexSessionReader.parse(
+            id: "rollout-test", tailData: Data(meta.utf8), fileModifiedAt: now, now: now
+        ))
+        #expect(AgentStore.codexSessions(rollouts: [rollout], desktop: result) == [rollout])
+        // Auch ohne Abschlusszeile darf die temporäre Route keine zweite Karte erzeugen.
+        let uuid = "00000000-0000-4000-8000-000000000001"
+        let sync = "2026-12-14T22:11:50.000Z info IAB_LIFECYCLE received browser sidebar owner sync conversationId=client-new-thread:1 ownerRoutePath=/c/"
+        try [start, sync + "local-chatgpt%3Atest", sync + uuid].joined(separator: "\n")
+            .write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
+        let update = "UPDATE local_thread_catalog SET thread_id = '\(uuid)' WHERE thread_id = 'work'"
+        try #require(sqlite3_exec(db, update, nil, nil, nil) == SQLITE_OK)
+        let merged = ChatGPTWorkReader.scan(database: url, logs: root, now: now)
+        #expect(merged.map(\.id) == ["codex:" + uuid])
+        let later = ChatGPTWorkReader.scan(database: url, logs: root, now: now.addingTimeInterval(130))
+        #expect(later.first?.state == .finished)
+    }
+}

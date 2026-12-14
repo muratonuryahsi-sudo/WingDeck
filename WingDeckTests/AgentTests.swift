@@ -651,7 +651,21 @@ struct ChatGPTWorkReaderTests {
         let result = ChatGPTWorkReader.scan(database: url, logs: root, now: now.addingTimeInterval(10))
         #expect(result.map(\.title) == ["Tests prüfen"])
         #expect(result.first?.state == .waiting)
-        #expect(AgentStore.codexSessions(rollouts: result, desktop: result).count == 1)
+        let meta = #"{"type":"session_meta","payload":{"id":"work","cwd":"/tmp/Projekt"}}"#
+        let rollout = try #require(CodexSessionReader.parse(
+            id: "rollout-test", tailData: Data(meta.utf8), fileModifiedAt: now, now: now
+        ))
+        #expect(AgentStore.codexSessions(rollouts: [rollout], desktop: result) == [rollout])
+        // Auch ohne Abschlusszeile darf die temporäre Route keine zweite Karte erzeugen.
+        let uuid = "00000000-0000-4000-8000-000000000001"
+        let sync = "2026-12-14T22:11:50.000Z info IAB_LIFECYCLE received browser sidebar owner sync conversationId=client-new-thread:1 ownerRoutePath=/c/"
+        try [start, sync + "local-chatgpt%3Atest", sync + uuid].joined(separator: "\n")
+            .write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: now], ofItemAtPath: file.path)
+        let update = "UPDATE local_thread_catalog SET thread_id = '\(uuid)' WHERE thread_id = 'work'"
+        try #require(sqlite3_exec(db, update, nil, nil, nil) == SQLITE_OK)
+        let merged = ChatGPTWorkReader.scan(database: url, logs: root, now: now)
+        #expect(merged.map(\.id) == ["codex:" + uuid])
         let later = ChatGPTWorkReader.scan(database: url, logs: root, now: now.addingTimeInterval(130))
         #expect(later.first?.state == .finished)
     }

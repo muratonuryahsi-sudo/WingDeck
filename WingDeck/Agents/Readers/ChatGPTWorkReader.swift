@@ -14,9 +14,20 @@ nonisolated enum ChatGPTWorkReader {
     static func scan(database: URL = defaultDatabase, logs: URL = defaultLogs, now: Date = Date()) -> [AgentSession] {
         let catalog = readCatalog(database: database, now: now)
         // Bei neuen Aufträgen erscheint der Katalogeintrag erst nach der Antwort.
-        return catalog + liveSessions(logs: logs, now: now).filter { live in
-            !catalog.contains { $0.id == live.id }
+        var sessions = Dictionary(catalog.map { ($0.id, $0) }, uniquingKeysWith: {
+            $0.updatedAt >= $1.updatedAt ? $0 : $1
+        })
+        for live in liveSessions(logs: logs, now: now) {
+            if var known = sessions[live.id] {
+                guard known.updatedAt < live.startedAt else { continue }
+                known.state = .working
+                known.updatedAt = live.startedAt
+                sessions[live.id] = known
+            } else {
+                sessions[live.id] = live
+            }
         }
+        return sessions.values.sorted { $0.id < $1.id }
     }
 
     private static func liveSessions(logs: URL, now: Date) -> [AgentSession] {
@@ -26,7 +37,11 @@ nonisolated enum ChatGPTWorkReader {
         format.dateFormat = "yyyy/MM/dd"
         // Nach einem Absturz fehlt ggf. die Abschlusszeile.
         let cutoff = now.addingTimeInterval(-3600)
-        let days = Set([format.string(from: now), format.string(from: cutoff)])
+        var days = Set([format.string(from: now), format.string(from: cutoff)])
+        format.timeZone = .current
+        days.formUnion([format.string(from: now), format.string(from: cutoff)])
+        var localIDs: [String: String] = [:]
+        var threadIDs: [String: String] = [:]
         var starts: [String: Date] = [:]
         var ends: [String: Date] = [:]
         for day in days {
@@ -38,9 +53,24 @@ nonisolated enum ChatGPTWorkReader {
                 guard let modified = try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                       modified >= cutoff, let data = TailFileReader.readTail(of: file) else { continue }
                 for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
-                    guard let marker = line.range(of: " local Work session route conversationId="),
+                    guard line.contains("IAB_LIFECYCLE"),
                           let stamp = AgentDateParser.parseISO8601(String(line.prefix(24))),
-                          stamp >= cutoff, stamp <= now,
+                          stamp >= cutoff, stamp <= now else { continue }
+                    // Die Seitenleiste verknüpft die temporäre Route mit der endgültigen Thread-ID.
+                    if line.contains("received browser sidebar owner sync") {
+                        let fields = line.split(separator: " ")
+                        guard let client = fields.first(where: { $0.hasPrefix("conversationId=client-new-thread:") }),
+                              let path = fields.first(where: { $0.hasPrefix("ownerRoutePath=") }),
+                              path.contains("/c/"), let raw = path.split(separator: "/").last,
+                              let route = String(raw).removingPercentEncoding else { continue }
+                        if route.hasPrefix("local-chatgpt:") {
+                            localIDs[String(client)] = route
+                        } else if UUID(uuidString: route) != nil {
+                            threadIDs[String(client)] = route
+                        }
+                        continue
+                    }
+                    guard let marker = line.range(of: " local Work session route conversationId="),
                           let raw = line[marker.upperBound...].split(separator: " ").first else { continue }
                     let id = String(raw)
                     guard id.hasPrefix("local-chatgpt:") || UUID(uuidString: id) != nil else { continue }
@@ -53,9 +83,11 @@ nonisolated enum ChatGPTWorkReader {
                 }
             }
         }
+        var resolved: [String: String] = [:]
+        for (client, local) in localIDs { resolved[local] = threadIDs[client] }
         return starts.compactMap { id, start in
             guard start > (ends[id] ?? .distantPast) else { return nil }
-            return AgentSession(id: "codex:\(id)", tool: .codex, title: "ChatGPT · Codex",
+            return AgentSession(id: "codex:\(resolved[id] ?? id)", tool: .codex, title: "ChatGPT · Codex",
                                 state: .working, startedAt: start, updatedAt: start)
         }
     }
@@ -96,7 +128,8 @@ nonisolated enum ChatGPTWorkReader {
                 if now.timeIntervalSince(last) > ReaderLimits.activeWindow {
                     state = .finished
                 } else {
-                    state = sqlite3_column_type(query, 5) == SQLITE_NULL ? .waiting : .working
+                    state = observed >= updated && now.timeIntervalSince(observed) <= ReaderLimits.waitingThreshold
+                        ? .working : .waiting
                 }
                 sessions.append(AgentSession(
                     id: "codex:\(id)", tool: .codex, title: title.isEmpty ? "Codex" : title,

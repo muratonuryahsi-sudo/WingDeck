@@ -45,6 +45,8 @@ struct DeckView: View {
             let orientation = Orientation(size: proxy.size)
             let grid = WidgetGrid(containerWidth: proxy.size.width, orientation: orientation)
 
+            let clock = ClockLayout(contentWidth: grid.contentWidth)
+
             ZStack(alignment: .top) {
                 DeckBackground(page: navigation.activePage)
 
@@ -74,6 +76,7 @@ struct DeckView: View {
                 .simultaneousGesture(pageSwipeGesture)
 
                 floatingBar
+                    .padding(.trailing, clock.barInset)
                     .padding(.top, 14)
                     .padding(.horizontal, grid.margin)
 
@@ -85,6 +88,12 @@ struct DeckView: View {
 
                 modalOverlays
                     .zIndex(20)
+
+                DeckClock(layout: clock)
+                    .padding(.top, 14)
+                    .padding(.trailing, grid.margin)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .zIndex(30)
             }
             .environment(\.widgetGrid, grid)
             .environment(modals)
@@ -161,11 +170,11 @@ struct DeckView: View {
 
             let sectionChips = HStack(spacing: 2) {
                 if navigation.activePage == .deck {
-                    barChip("Deck bearbeiten", selected: false, fontSize: fontSize, padding: horizontalPadding) {
+                    barChip(scrollableChips ? "Bearbeiten" : "Deck bearbeiten", selected: false, fontSize: fontSize, padding: horizontalPadding) {
                         NSWorkspace.shared.open(deckStore.fileURL)
                     }
                     .disabled(deckStore.isDemoMode)
-                    barChip("Neu laden", selected: false, fontSize: fontSize, padding: horizontalPadding) {
+                    barChip(scrollableChips ? "Laden" : "Neu laden", selected: false, fontSize: fontSize, padding: horizontalPadding) {
                         deckStore.load()
                     }
                     .disabled(deckStore.isDemoMode)
@@ -181,7 +190,7 @@ struct DeckView: View {
             .frame(width: scrollableChips ? nil : (compactSwitcher ? 310 : 360))
 
             Group {
-                if scrollableChips && navigation.activePage != .deck {
+                if scrollableChips {
                     ScrollView(.horizontal, showsIndicators: false) {
                         sectionChips
                     }

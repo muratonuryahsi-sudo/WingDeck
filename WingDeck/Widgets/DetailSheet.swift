@@ -83,7 +83,9 @@ struct DetailSheet<Content: View>: View {
     var body: some View {
         GeometryReader { proxy in
             let maxPanelWidth = min(max(320, proxy.size.width - 48), 900)
-            let maxPanelHeight = min(max(360, proxy.size.height - 64), 820)
+            // Auf niedrigen Displays bleibt die Schließen-Taste unterhalb der Uhr.
+            let maxPanelHeight = min(820, max(0, proxy.size.height - 100))
+            let offset = max(0, 68 - (proxy.size.height - maxPanelHeight) / 2)
             let panelShape = RoundedRectangle(cornerRadius: 28, style: .continuous)
 
             ZStack {
@@ -109,6 +111,7 @@ struct DetailSheet<Content: View>: View {
                 .clipShape(panelShape)
                 .overlay(panelShape.strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
                 .shadow(color: .black.opacity(0.55), radius: 36, y: 18)
+                .offset(y: offset)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
         }

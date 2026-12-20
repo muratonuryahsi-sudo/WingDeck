@@ -81,7 +81,6 @@ struct ClaudeUsageTests {
     }
 }
 
-
 struct UsageMeterTests {
     @Test func abgelaufenesFensterGiltAlsLeer() {
         let now = Date(timeIntervalSince1970: 1000)
@@ -128,5 +127,21 @@ struct ClaudeCLITests {
         let data = Data(#"{"result":"Current week (all models): 0% used"}"#.utf8)
         let usage = try ClaudeUsage.parseCLI(data, at: Date())
         #expect(usage.meters == [UsageMeter(title: "Woche", usedFraction: 0, resetsAt: nil)])
+    }
+}
+
+struct ClaudeProcessTests {
+    @Test func zeitlimitBeendetHaengendenAufruf() throws {
+        let process = Process()
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        process.arguments = ["5"]
+        try process.run()
+        #expect(throws: UsageError.self) {
+            try CommandLine.readClaude(process, output: pipe.fileHandleForReading, timeout: 0.1)
+        }
+        process.waitUntilExit()
+        #expect(process.terminationStatus == SIGKILL)
     }
 }

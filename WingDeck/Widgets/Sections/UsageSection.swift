@@ -225,6 +225,10 @@ nonisolated struct GaugeWindow: Sendable {
     let title: String
     let remaining: String
     let countdown: String
+    var description: String {
+        let reset = countdown == "–" ? "Reset unbekannt" : "Reset in \(countdown)"
+        return "\(title), \(remaining) übrig, \(reset)"
+    }
 
     init(meter: UsageMeter, now: Date) {
         title = meter.title
@@ -297,7 +301,7 @@ private struct UsageGauge: View {
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(window.title), \(window.remaining) übrig, Reset in \(window.countdown)")
+                        .accessibilityLabel(window.description)
                     }
                 }
                 .frame(maxWidth: 154)

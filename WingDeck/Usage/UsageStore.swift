@@ -190,7 +190,7 @@ nonisolated enum CommandLine {
         let versions = (try? files.contentsOfDirectory(atPath: root.path)) ?? []
         for version in versions.sorted(by: { $0.compare($1, options: .numeric) == .orderedDescending }) {
             let folder = root.appending(path: version)
-            for build in (try? files.contentsOfDirectory(atPath: folder.path)) ?? [] {
+            for build in (try? files.contentsOfDirectory(atPath: folder.path))?.sorted() ?? [] {
                 let path = folder.appending(path: "\(build)/claude.app/Contents/MacOS/claude").path
                 if files.isExecutableFile(atPath: path) { return path }
             }
@@ -226,13 +226,16 @@ nonisolated enum CommandLine {
                     continuation.resume(throwing: error)
                     return
                 }
-                let killer = DispatchWorkItem { if process.isRunning {
-                    if tool == "claude" { kill(process.processIdentifier, SIGKILL) }
-                    else { process.terminate() }
-                } }
+                if tool == "claude" {
+                    continuation.resume(with: Result {
+                        try readClaude(process, output: output.fileHandleForReading, timeout: timeout)
+                    })
+                    return
+                }
+                let killer = DispatchWorkItem { if process.isRunning { process.terminate() } }
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
                 let data = output.fileHandleForReading.readDataToEndOfFile()
-                let errorData = tool == "claude" ? Data() : errors.fileHandleForReading.readDataToEndOfFile()
+                let errorData = errors.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
                 killer.cancel()
                 if process.terminationStatus == 0 {
@@ -245,5 +248,42 @@ nonisolated enum CommandLine {
                 }
             }
         }
+    }
+
+    /// Auch ein geerbtes, offenes Schreibende darf die nächste Aktualisierung nicht blockieren.
+    static func readClaude(_ process: Process, output: FileHandle, timeout: TimeInterval) throws -> Data {
+        let deadline = DispatchTime.now() + timeout
+        var descriptor = pollfd(fd: output.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        var data = Data()
+        var buffer = [UInt8](repeating: 0, count: 8192)
+        defer { try? output.close() }
+        while DispatchTime.now() < deadline {
+            let ready = poll(&descriptor, 1, 100)
+            if ready == 0 {
+                if !process.isRunning { break }
+                continue
+            }
+            if ready < 0 && errno == EINTR { continue }
+            let count = ready < 0 ? -1 : read(descriptor.fd, &buffer, buffer.count)
+            if count < 0 {
+                if process.isRunning { process.terminate() }
+                throw UsageError(message: "Claude: CLI-Ausgabe nicht lesbar")
+            }
+            if count == 0 {
+                if !process.isRunning { break }
+                Thread.sleep(forTimeInterval: 0.02)
+            } else {
+                data.append(contentsOf: buffer.prefix(count))
+            }
+        }
+        if process.isRunning {
+            let pid = process.processIdentifier
+            if pid > 0 { kill(getpgid(pid) == pid ? -pid : pid, SIGKILL) }
+            throw UsageError(message: "Claude: Zeitüberschreitung bei /usage")
+        }
+        guard process.terminationStatus == 0 else {
+            throw UsageError(message: "Claude: /usage fehlgeschlagen (Exit \(process.terminationStatus)). Anmeldung in Claude Code prüfen.")
+        }
+        return data
     }
 }

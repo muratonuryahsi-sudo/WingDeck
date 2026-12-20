@@ -19,6 +19,7 @@ nonisolated enum AudioRoute: CaseIterable, Sendable {
 nonisolated struct AudioDevice: Identifiable, Equatable, Sendable {
     let id: AudioDeviceID
     let name: String
+    var isUSBPad: Bool { name.localizedCaseInsensitiveContains("iPad") && AudioDevices.isUSB(id) }
 }
 
 nonisolated struct AudioSelection: Equatable, Sendable {
@@ -30,7 +31,7 @@ nonisolated struct AudioSelection: Equatable, Sendable {
     }
 }
 
-/// Ändert nur das Standardgerät. WingDeck öffnet keinen Audiostream.
+/// Geräteauswahl ohne eigenen Audiostream.
 nonisolated enum AudioDevices {
     private static let system = AudioObjectID(kAudioObjectSystemObject)
 
@@ -64,6 +65,10 @@ nonisolated enum AudioDevices {
 
     static func uid(_ id: AudioDeviceID) -> String? {
         string(id, kAudioDevicePropertyDeviceUID)
+    }
+
+    static func isUSB(_ id: AudioDeviceID) -> Bool {
+        value(kAudioDevicePropertyTransportType, device: id) == kAudioDeviceTransportTypeUSB
     }
 
     static func isBuiltIn(_ id: AudioDeviceID) -> Bool {

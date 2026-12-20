@@ -1,0 +1,168 @@
+import AVFoundation
+import CoreAudio
+import Foundation
+import Observation
+
+/// Stille ist kein Verbindungsabbruch. Nur ein verschwundenes iPad löst den Wechsel aus.
+struct InputBackup {
+    private(set) var watched: AudioDeviceID?
+    private(set) var lost: AudioDeviceID?
+
+    mutating func update(_ inputs: AudioSelection, ipad: Bool, muted: Bool,
+                         enabled: Bool, builtIn: AudioDeviceID?) -> AudioDeviceID? {
+        if ipad, let selected = inputs.selected {
+            lost = nil
+            watched = muted ? nil : selected.id
+            return nil
+        }
+        if let lost, inputs.devices.contains(where: { $0.id == lost }) { self.lost = nil }
+        guard let watched else { return nil }
+        self.watched = nil
+        // Bewusste Gerätewahl, während das iPad weiter verfügbar ist.
+        guard !inputs.devices.contains(where: { $0.id == watched }) else { return nil }
+        lost = watched
+        guard enabled, !muted, let builtIn, inputs.current != builtIn else { return nil }
+        return builtIn
+    }
+
+    mutating func acknowledge() { lost = nil }
+}
+
+nonisolated enum InputSignal: String {
+    case ready = "Verbunden"
+    case waiting = "Prüfe …"
+    case live = "Signal"
+    case quiet = "Kein Signal"
+    case lost = "iPad getrennt"
+    case missing = "Getrennt"
+    case denied = "Zugriff fehlt"
+    case failed = "Messfehler"
+}
+
+nonisolated struct SignalWindow {
+    private var lastSignal = -Double.infinity
+    private var lastSample = -Double.infinity
+
+    mutating func receive(_ decibels: Float, at now: TimeInterval) {
+        lastSample = now
+        if decibels.isFinite && decibels > -55 { lastSignal = now }
+    }
+
+    func status(at now: TimeInterval) -> InputSignal {
+        guard now - lastSample <= 2 else { return .failed }
+        return now - lastSignal < 2 ? .live : .quiet
+    }
+}
+
+/// Die Sitzung ist fest an die USB-UID gebunden. Nur Pegelwerte verlassen die Audio-Queue.
+private nonisolated final class InputMeter: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
+    private let queue = DispatchQueue(label: "WingDeck.Mikrofon")
+    private var session: AVCaptureSession?
+    private var window = SignalWindow()
+
+    func start(uid: String) async -> Bool {
+        await withCheckedContinuation { result in
+            queue.async { [self] in
+                guard let device = AVCaptureDevice(uniqueID: uid),
+                      let input = try? AVCaptureDeviceInput(device: device) else {
+                    result.resume(returning: false)
+                    return
+                }
+                let session = AVCaptureSession()
+                let output = AVCaptureAudioDataOutput()
+                guard session.canAddInput(input) else { result.resume(returning: false); return }
+                session.addInput(input)
+                guard session.canAddOutput(output) else { result.resume(returning: false); return }
+                session.addOutput(output)
+                output.setSampleBufferDelegate(self, queue: queue)
+                self.session = session
+                session.startRunning()
+                result.resume(returning: session.isRunning)
+            }
+        }
+    }
+
+    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer,
+                       from connection: AVCaptureConnection) {
+        let level = connection.audioChannels.map(\.averagePowerLevel).max() ?? -.infinity
+        window.receive(level, at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    func status() async -> InputSignal {
+        await withCheckedContinuation { result in
+            queue.async { [self] in
+                let now = ProcessInfo.processInfo.systemUptime
+                result.resume(returning: window.status(at: now))
+            }
+        }
+    }
+
+    func stop() {
+        queue.async { [self] in
+            session?.stopRunning()
+            session = nil
+        }
+    }
+}
+
+@Observable
+final class MicrophoneMonitor {
+    private(set) var backup = InputBackup()
+    var enabled = UserDefaults.standard.object(forKey: "ipadBackup") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(enabled, forKey: "ipadBackup") }
+    }
+    var measure = UserDefaults.standard.bool(forKey: "ipadMeter") {
+        didSet { UserDefaults.standard.set(measure, forKey: "ipadMeter") }
+    }
+    private(set) var signal = InputSignal.ready
+    @ObservationIgnored private var watcher: Task<Void, Never>?
+    @ObservationIgnored var switching = false
+
+    func start() {
+        watcher?.cancel()
+        watcher = Task { [weak self] in
+            for await _ in AudioDevices.changes() {
+                guard !Task.isCancelled else { break }
+                self?.refresh()
+            }
+        }
+    }
+
+    func stop() { watcher?.cancel(); watcher = nil }
+    func acknowledge() { backup.acknowledge() }
+
+    func refresh() {
+        guard !switching, let inputs = AudioDevices.snapshot()[.input] else { return }
+        let internalID = inputs.devices.first { AudioDevices.isBuiltIn($0.id) }?.id
+        let muted = AudioDevices.muted(.input) == true
+        let target = backup.update(inputs, ipad: inputs.selected?.isUSBPad == true,
+                                   muted: muted, enabled: enabled, builtIn: internalID)
+        guard let target, AudioDevices.current(.input) == inputs.current,
+              AudioDevices.muted(.input, device: target) == false else { return }
+        // Niemals ein Mikrofon freischalten. Die Anzeige folgt dem echten Standardgerät.
+        _ = AudioDevices.select(target, for: .input)
+    }
+
+    func monitor(uid: String?) async {
+        signal = .ready
+        guard let uid else { return }
+        signal = .waiting
+        let allowed = await AVCaptureDevice.requestAccess(for: .audio)
+        guard !Task.isCancelled else { return }
+        guard allowed else { signal = .denied; return }
+        guard let current = AudioDevices.current(.input), AudioDevices.uid(current) == uid,
+              AudioDevices.muted(.input) != true else { return }
+        let meter = InputMeter()
+        defer { meter.stop() }
+        let started = await meter.start(uid: uid)
+        guard !Task.isCancelled else { return }
+        guard started else { signal = .failed; return }
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            let status = await meter.status()
+            guard !Task.isCancelled else { return }
+            signal = status
+        }
+    }
+}

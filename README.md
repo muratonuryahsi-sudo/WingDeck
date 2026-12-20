@@ -12,6 +12,10 @@ Oben wechseln Mac, Zuhause und Deck zwischen den drei Seiten. Das Deck zeigt die
 
 **Mikrofon:** Die Taste schaltet den macOS-Standardeingang stumm. Bietet dieser keine Stummschaltung (z. B. ein iPad über USB), schaltet WingDeck zuerst das interne Mikrofon stumm und wählt es anschließend als Eingang aus. Ein zweiter Druck stellt den vorherigen Eingang wieder her. Apps, die das iPad direkt verwenden, können weiterhin Ton empfangen. Dort die Stummschaltung der jeweiligen App verwenden.
 
+Im Mikrofonmenü aktiviert „iPad-Pegel im Deck“ den lokalen Pegelmesser für den ausgewählten USB-Eingang mit „iPad“ im Namen. Dafür benötigt WingDeck Mikrofonzugriff. Solange die Deck-Ansicht geöffnet ist, zeigt Grün ein Signal über −55 dBFS an. Nach zwei ruhigen Sekunden wird die Anzeige gelb. Es werden keine Audiodaten gespeichert oder übertragen. Andere iPad-Töne können ebenfalls ausschlagen. Die Anzeige prüft nicht, welches Gerät eine Konferenz-App verwendet.
+
+„Internes Mikrofon als Ersatz“ ist standardmäßig aktiv, auch auf anderen Seiten. Verschwindet das ausgewählte USB-iPad, meldet Deck die Trennung rot und versucht, den macOS-Standardeingang auf das interne Mikrofon umzustellen. WingDeck hebt dabei keine Stummschaltung auf. Stille allein löst keinen Wechsel aus. Nach dem Wiederanschließen das gewünschte Gerät prüfen. macOS kann unabhängig davon selbst umschalten.
+
 Mit „Bildschirm füllen“ und „Immer im Vordergrund“ überdeckt WingDeck auf dem Nebenbildschirm auch Menüleiste und Dock. Mit ⌃⌥⌘W lässt sich das Dashboard ausblenden.
 
 | Seite | Inhalt |

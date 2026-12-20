@@ -8,6 +8,8 @@ Entstanden als Alternative zu einem Stream Deck, das nur Knöpfe kann: WingDeck 
 
 ## Seiten
 
+Oben wechseln Mac, Zuhause und Deck zwischen den drei Seiten. Das Deck bündelt die Audioauswahl, Spotify und die Tasten aus `deck.json`.
+
 | Seite | Inhalt |
 |---|---|
 | **System** | CPU, Arbeitsspeicher, Akku, Netzwerk, Laufzeit, Laufwerke und die Prozesse mit der höchsten Last |
@@ -18,7 +20,7 @@ Entstanden als Alternative zu einem Stream Deck, das nur Knöpfe kann: WingDeck 
 | **Roborock** | Status, Akku, Start/Pause/Station, Räume und Modus (Saugen, Wischen, Stärke, Wasser), Verbrauchsteile, letzte Reinigungen |
 
 Bedienung per Finger wie am iPhone: Seiten folgen dem Wischen und rasten ein. Dazu globale Tastenkürzel
-(⌃⌥⌘W ein-/ausblenden, ⌃⌥⌘→ nächster Bildschirm, ⌃⌥⌘1–6 Seite wählen).
+(⌃⌥⌘W ein-/ausblenden, ⌃⌥⌘→ nächster Bildschirm, ⌃⌥⌘1–4 Mac, ⌃⌥⌘5 Deck, ⌃⌥⌘6–8 Zuhause).
 
 ## Technik
 

@@ -2,7 +2,7 @@
 //  DeckView.swift
 //  WingDeck
 //
-//  Hauptansicht: zwei Seiten (Mac · Zuhause) mit je eigenem vertikal scrollendem
+//  Hauptansicht: drei Seiten (Mac · Zuhause · Deck) mit je eigenem vertikal scrollendem
 //  Widget-Feed, schwebender Glas-Leiste oben, Wischgeste und seitenspezifischer Tönung.
 //
 
@@ -11,7 +11,7 @@ import CoreGraphics
 import Foundation
 import SwiftUI
 
-/// Hauptansicht des Dashboards: zwei Seiten (Mac und Zuhause), pro Seite ein vertikaler Feed,
+/// Hauptansicht des Dashboards: drei Seiten (Mac, Zuhause und Deck), pro Seite ein vertikaler Feed,
 /// schwebende Kapsel-Leiste mit Segmentschalter und Abschnitts-Chips der aktiven Seite.
 struct DeckView: View {
     private enum ActiveDetail: Equatable {
@@ -49,33 +49,16 @@ struct DeckView: View {
                 DeckBackground(page: navigation.activePage)
 
                 ZStack {
-                    if navigation.activePage == .mac {
-                        PageFeedView(
-                            page: .mac,
-                            grid: grid,
-                            navigation: navigation,
-                            subtitle: { subtitle(for: $0) }
-                        ) { section in
-                            sectionContent(section)
-                        }
-                        .transition(.asymmetric(
-                            insertion: .move(edge: .leading).combined(with: .opacity),
-                            removal: .move(edge: .leading).combined(with: .opacity)
-                        ))
-                    } else {
-                        PageFeedView(
-                            page: .home,
-                            grid: grid,
-                            navigation: navigation,
-                            subtitle: { subtitle(for: $0) }
-                        ) { section in
-                            sectionContent(section)
-                        }
-                        .transition(.asymmetric(
-                            insertion: .move(edge: .trailing).combined(with: .opacity),
-                            removal: .move(edge: .trailing).combined(with: .opacity)
-                        ))
+                    PageFeedView(
+                        page: navigation.activePage,
+                        grid: grid,
+                        navigation: navigation,
+                        subtitle: { subtitle(for: $0) }
+                    ) { section in
+                        sectionContent(section)
                     }
+                    .id(navigation.activePage)
+                    .transition(.opacity.combined(with: .scale(scale: 0.985)))
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
                 .animation(.easeInOut(duration: 0.3), value: navigation.activePage)
@@ -104,10 +87,10 @@ struct DeckView: View {
             dismissOverlays()
         }
         .onAppear {
-            liveState.setActive(navigation.activePage == .mac)
+            liveState.setActive(navigation.activePage == .deck)
         }
         .onChange(of: navigation.activePage) { _, page in
-            liveState.setActive(page == .mac)
+            liveState.setActive(page == .deck)
         }
         .onDisappear {
             liveState.setActive(false)
@@ -193,22 +176,24 @@ struct DeckView: View {
             }
             .padding(5)
 
-            Group {
-                if scrollableChips {
-                    ScrollView(.horizontal, showsIndicators: false) {
+            if navigation.activePage.sections.count > 1 {
+                Group {
+                    if scrollableChips {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            sectionChips
+                        }
+                    } else {
                         sectionChips
                     }
-                } else {
-                    sectionChips
                 }
+                .background(.ultraThinMaterial, in: Capsule())
+                .background(Color(red: 40 / 255, green: 40 / 255, blue: 48 / 255).opacity(0.35), in: Capsule())
+                .clipShape(Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+                .animation(.easeOut(duration: 0.2), value: navigation.activeSection)
+                .animation(.easeOut(duration: 0.2), value: navigation.activePage)
             }
-            .background(.ultraThinMaterial, in: Capsule())
-            .background(Color(red: 40 / 255, green: 40 / 255, blue: 48 / 255).opacity(0.35), in: Capsule())
-            .clipShape(Capsule())
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
-            .animation(.easeOut(duration: 0.2), value: navigation.activeSection)
-            .animation(.easeOut(duration: 0.2), value: navigation.activePage)
 
             Button {
                 // Nicht aktivierendes Panel: App erst nach vorne holen, damit die Einstellungen sichtbar werden.
@@ -637,17 +622,19 @@ private struct PageFeedView<SectionContent: View>: View {
                 VStack(alignment: .leading, spacing: 28) {
                     ForEach(page.sections) { section in
                         VStack(alignment: .leading, spacing: 12) {
-                            HStack(alignment: .center, spacing: 10) {
-                                SectionHeader(title: section.heading, subtitle: subtitle(section))
-                                if section == .pulls {
-                                    PRUnreadBadge()
+                            if section != .actions {
+                                HStack(alignment: .center, spacing: 10) {
+                                    SectionHeader(title: section.heading, subtitle: subtitle(section))
+                                    if section == .pulls {
+                                        PRUnreadBadge()
+                                    }
                                 }
-                            }
-                            .onGeometryChange(for: CGFloat.self) { proxy in
-                                proxy.frame(in: .named(coordinateSpaceName)).minY
-                            } action: { minY in
-                                sectionOffsets[section] = minY
-                                updateActiveSectionFromScroll()
+                                .onGeometryChange(for: CGFloat.self) { proxy in
+                                    proxy.frame(in: .named(coordinateSpaceName)).minY
+                                } action: { minY in
+                                    sectionOffsets[section] = minY
+                                    updateActiveSectionFromScroll()
+                                }
                             }
 
                             sectionContent(section)
@@ -786,6 +773,13 @@ struct DeckBackground: View {
                 topLeft: Color(red: 31 / 255, green: 58 / 255, blue: 107 / 255),
                 right: Color(red: 75 / 255, green: 31 / 255, blue: 94 / 255),
                 bottom: Color(red: 15 / 255, green: 74 / 255, blue: 74 / 255)
+            )
+        case .deck:
+            (
+                base: Color(red: 0.035, green: 0.042, blue: 0.073),
+                topLeft: Color(red: 0.16, green: 0.14, blue: 0.34),
+                right: Color(red: 0.04, green: 0.20, blue: 0.27),
+                bottom: Color(red: 0.12, green: 0.10, blue: 0.22)
             )
         case .home:
             (

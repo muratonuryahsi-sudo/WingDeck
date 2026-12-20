@@ -51,6 +51,6 @@ final class GlobalHotKeys {
     static let descriptions: [(String, String)] = [
         ("\(modifierSymbols)W", "Deck zeigen/verbergen"),
         ("\(modifierSymbols)→", "Auf nächsten Bildschirm"),
-        ("\(modifierSymbols)1 … \(DeckSection.allCases.count)", "Zum Abschnitt (Mac 1–\(DeckPage.mac.sections.count) · Zuhause \(DeckPage.mac.sections.count + 1)–\(DeckSection.allCases.count))"),
+        ("\(modifierSymbols)1 … \(DeckSection.allCases.count)", "Zum Abschnitt (Mac 1–4 · Deck 5 · Zuhause 6–8)"),
     ]
 }

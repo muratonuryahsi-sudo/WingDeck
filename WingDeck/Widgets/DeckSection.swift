@@ -2,7 +2,7 @@
 //  DeckSection.swift
 //  WingDeck
 //
-//  Seiten (Mac · Zuhause), Abschnitte des scrollenden Widget-Feeds,
+//  Seiten (Mac · Zuhause · Deck), Abschnitte des scrollenden Widget-Feeds,
 //  Persistenz und Ermittlung aus der Scrollposition.
 //
 
@@ -10,10 +10,11 @@ import CoreGraphics
 import Foundation
 import Observation
 
-/// Die zwei Hauptseiten des Dashboards: Computer-Infos („Mac“) und Smart Home („Zuhause“).
+/// Die drei Hauptseiten des Dashboards: Computer-Infos („Mac“), Smart Home („Zuhause“) und Schnellzugriff („Deck“).
 nonisolated enum DeckPage: String, CaseIterable, Identifiable, Sendable, Hashable {
     case mac = "Mac"
     case home = "Zuhause"
+    case deck = "Deck"
 
     /// UserDefaults-Schlüssel für die zuletzt gewählte Seite.
     static let storageKey = "selectedDeckPage"
@@ -28,13 +29,15 @@ nonisolated enum DeckPage: String, CaseIterable, Identifiable, Sendable, Hashabl
         switch self {
         case .mac: "laptopcomputer"
         case .home: "house.fill"
+        case .deck: "square.grid.2x2.fill"
         }
     }
 
     /// Die Abschnitte dieser Seite in fester Reihenfolge von oben nach unten.
     var sections: [DeckSection] {
         switch self {
-        case .mac: [.agents, .pulls, .system, .usage, .actions]
+        case .mac: [.agents, .pulls, .system, .usage]
+        case .deck: [.actions]
         case .home: [.light, .robot, .power]
         }
     }
@@ -47,13 +50,14 @@ nonisolated enum DeckPage: String, CaseIterable, Identifiable, Sendable, Hashabl
         }
         switch storedValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "mac": self = .mac
+        case "deck": self = .deck
         case "home", "zuhause": self = .home
         default: return nil
         }
     }
 }
 
-/// Die acht Abschnitte des Dashboards in fester Hotkey-Reihenfolge (Mac 1–5, Zuhause 6–8).
+/// Die acht Abschnitte des Dashboards in fester Hotkey-Reihenfolge (Mac 1–4, Deck 5, Zuhause 6–8).
 nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hashable {
     case agents = "Agenten"
     case pulls = "PRs"
@@ -69,10 +73,11 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
 
     var id: Self { self }
 
-    /// Zugehörige Hauptseite (Mac oder Zuhause).
+    /// Zugehörige Hauptseite (Mac, Zuhause oder Deck).
     var page: DeckPage {
         switch self {
-        case .agents, .pulls, .system, .usage, .actions: .mac
+        case .agents, .pulls, .system, .usage: .mac
+        case .actions: .deck
         case .light, .robot, .power: .home
         }
     }
@@ -102,7 +107,7 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
         }
     }
 
-    /// Abschnitt 1…8 für die globalen Hotkeys ⌃⌥⌘1–8 (Mac zuerst, dann Zuhause).
+    /// Abschnitt 1…8 für die globalen Hotkeys ⌃⌥⌘1–8 (Mac, Deck, Zuhause).
     init?(number: Int) {
         let sections = Self.allCases
         guard number >= 1, number <= sections.count else { return nil }
@@ -218,7 +223,10 @@ final class DeckNavigation {
             let storedSection = defaults.string(forKey: DeckSection.storageKey)
                 .flatMap(DeckSection.init(storedValue:))
 
-            if let storedPage {
+            if storedPage == .mac, storedSection == .actions {
+                self.activePage = .deck
+                self.activeSection = .actions
+            } else if let storedPage {
                 self.activePage = storedPage
                 if let storedSection, storedSection.page == storedPage {
                     self.activeSection = storedSection

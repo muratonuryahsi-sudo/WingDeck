@@ -85,6 +85,8 @@ struct ActionsSection: View {
                 AccessibilityHintCard()
             }
 
+            AudioDeviceControls(isDemo: store.isDemoMode, onError: showActionError)
+
             if let spotify = liveState.spotify, spotify.isRunning {
                 NowPlayingCard(
                     spotify: spotify,

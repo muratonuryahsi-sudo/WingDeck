@@ -37,6 +37,7 @@ struct InputBackup {
 
 nonisolated enum InputSignal: String {
     case ready = "Verbunden"
+    case standby = "Bereit"
     case waiting = "Prüfe …"
     case live = "Signal"
     case quiet = "Kein Signal"
@@ -82,6 +83,7 @@ private nonisolated final class InputMeter: NSObject, AVCaptureAudioDataOutputSa
                 guard session.canAddOutput(output) else { result.resume(returning: false); return }
                 session.addOutput(output)
                 output.setSampleBufferDelegate(self, queue: queue)
+                guard InputActivity.isExternal(uid: uid) else { result.resume(returning: false); return }
                 self.session = session
                 session.startRunning()
                 result.resume(returning: session.isRunning)
@@ -179,23 +181,55 @@ final class MicrophoneMonitor {
     func monitor(uid: String?) async {
         signal = .ready
         guard let uid else { return }
-        signal = .waiting
-        let allowed = await AVCaptureDevice.requestAccess(for: .audio)
-        guard !Task.isCancelled else { return }
-        guard allowed else { signal = .denied; return }
-        guard let current = AudioDevices.current(.input), AudioDevices.uid(current) == uid,
-              AudioDevices.muted(.input) != true else { return }
-        let meter = InputMeter()
-        defer { meter.stop() }
-        let started = await meter.start(uid: uid)
-        guard !Task.isCancelled else { return }
-        guard started else { signal = .failed; return }
-        while !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(350))
+        let events = InputEvents()
+        var meter: InputMeter?
+        var attempted = false
+        events.start()
+        defer {
+            meter?.stop()
+            events.stop()
+        }
+        for await _ in events.events {
             guard !Task.isCancelled else { return }
-            let status = await meter.status()
+            events.update()
+            guard !events.asleep, InputActivity.isExternal(uid: uid) else {
+                meter?.stop()
+                meter = nil
+                events.setMeasuring(false)
+                attempted = false
+                signal = .standby
+                continue
+            }
+            if let meter {
+                let status = await meter.status()
+                guard !Task.isCancelled else { return }
+                signal = status
+                continue
+            }
+            // Keine Wiederholungsschleife bei verweigertem Zugriff oder Startfehler.
+            guard !attempted else { continue }
+            attempted = true
+            signal = .waiting
+            let allowed = await AVCaptureDevice.requestAccess(for: .audio)
             guard !Task.isCancelled else { return }
-            signal = status
+            guard allowed else { signal = .denied; continue }
+            guard !events.asleep, InputActivity.isExternal(uid: uid) else {
+                attempted = false
+                signal = .standby
+                continue
+            }
+            let candidate = InputMeter()
+            meter = candidate
+            let started = await candidate.start(uid: uid)
+            guard !Task.isCancelled else { return }
+            guard started, !events.asleep, InputActivity.isExternal(uid: uid) else {
+                candidate.stop()
+                meter = nil
+                attempted = !started && !events.asleep && InputActivity.isExternal(uid: uid)
+                signal = attempted ? .failed : .standby
+                continue
+            }
+            events.setMeasuring(true)
         }
     }
 }

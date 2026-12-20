@@ -157,7 +157,7 @@ struct AudioDeviceControls: View {
                 }
             }
             Toggle("iPad-Pegel im Deck", isOn: $settings.measure)
-            Text("Misst nur im sichtbaren Deck. Keine Speicherung oder Übertragung.")
+            Text("Misst nur, wenn eine andere App das iPad-Mikrofon nutzt und das Deck geöffnet ist. Keine Speicherung oder Übertragung.")
                 .font(.caption).foregroundStyle(.secondary)
             if monitor.signal == .denied && monitor.measure {
                 Button("Mikrofonzugriff erlauben …") {
@@ -216,7 +216,7 @@ private struct SignalBadge: View {
         case .live: WidgetPalette.green
         case .quiet: .yellow
         case .lost, .missing, .denied, .failed: WidgetPalette.red
-        case .ready, .waiting: WidgetPalette.cyan
+        case .ready, .standby, .waiting: WidgetPalette.cyan
         }
     }
 

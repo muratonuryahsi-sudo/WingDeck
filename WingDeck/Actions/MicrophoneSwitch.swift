@@ -62,7 +62,11 @@ struct MicrophoneSwitch {
                let prior = AudioDevices.muted(.input, device: other.id) else {
                 throw ActionError(message: "Nicht stumm. Bitte direkt in der Mikrofon-App stummschalten.")
             }
-            let route = ReturnRoute(original: uid, temporary: otherUID, wasMuted: prior)
+            // Bei einem fehlgeschlagenen Rückweg den ursprünglichen Zustand behalten.
+            let previous = saved
+            let wasMuted = previous?.original == uid && previous?.temporary == otherUID
+                ? (previous?.wasMuted ?? prior) && prior : prior
+            let route = ReturnRoute(original: uid, temporary: otherUID, wasMuted: wasMuted)
             let data = try JSONEncoder().encode(route)
             guard prior || AudioDevices.setInputMute(true, device: other.id) else {
                 throw ActionError(message: "Internes Mikrofon konnte nicht stummgeschaltet werden.")
@@ -86,13 +90,14 @@ struct MicrophoneSwitch {
                   await verify({ AudioDevices.current(.input) == source.id }) else {
                 throw ActionError(message: "Vorheriges Mikrofon nicht verfügbar. Bitte Eingang wählen.")
             }
-            defaults.removeObject(forKey: key)
-            if !route.wasMuted && AudioDevices.current(.input) == source.id {
-                guard AudioDevices.setInputMute(false, device: id),
+            if !route.wasMuted {
+                guard AudioDevices.current(.input) == source.id,
+                      AudioDevices.setInputMute(false, device: id),
                       await verify({ AudioDevices.muted(.input, device: id) == false }) else {
                     throw ActionError(message: "Eingang wiederhergestellt. Internes Mikrofon noch stumm.")
                 }
             }
+            defaults.removeObject(forKey: key)
         }
     }
 }

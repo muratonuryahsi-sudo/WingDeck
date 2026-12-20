@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension WidgetGrid {
+    var deckAudioHeight: CGFloat { min(172, max(134, columnWidth * 0.5)) }
+}
+
 struct AudioDeviceControls: View {
     @Environment(\.widgetGrid) private var grid
     let isDemo: Bool
@@ -8,7 +12,7 @@ struct AudioDeviceControls: View {
     @State private var selections: [AudioRoute: AudioSelection] = [:]
 
     var body: some View {
-        let layout = grid.contentWidth < 500 ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 14))
+        let layout = grid.contentWidth < 500 ? AnyLayout(VStackLayout(spacing: grid.spacing)) : AnyLayout(HStackLayout(spacing: grid.spacing))
         layout {
             controls
         }
@@ -34,42 +38,40 @@ struct AudioDeviceControls: View {
     private func menu(_ route: AudioRoute, title: String, symbol: String) -> some View {
         let selection = selections[route] ?? AudioSelection()
         let name = selection.selected?.name ?? (selection.devices.isEmpty ? "Kein Gerät" : "Bitte wählen")
-        let tint = route == .input ? Color(red: 0.74, green: 0.63, blue: 1) : Color(red: 0.37, green: 0.91, blue: 0.92)
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        let tint = route == .input ? WidgetPalette.purple : WidgetPalette.cyan
         return Button {
             openRoute = route
         } label: {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
                     Image(systemName: symbol)
-                        .font(.system(size: 19, weight: .semibold))
-                        .frame(width: 38, height: 38)
-                        .background(tint.opacity(0.16), in: Circle())
-                    Text(title).font(.system(size: 15, weight: .semibold))
-                    Spacer(minLength: 0)
+                        .font(.system(size: 20, weight: .semibold))
+                        .frame(width: 44, height: 44)
+                        .background(tint.opacity(0.85), in: Circle())
+                    Spacer()
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.headline)
+                        .foregroundStyle(WidgetPalette.secondaryText)
                 }
-                .foregroundStyle(tint)
-                HStack(spacing: 6) {
-                    Text(name)
-                        .font(.system(size: 19, weight: .semibold, design: .rounded))
-                        .lineLimit(1).minimumScaleFactor(0.75).truncationMode(.middle)
-                    Spacer(minLength: 0)
-                    Image(systemName: "chevron.up.chevron.down").font(.headline)
-                }
-                .foregroundStyle(.white)
+                Spacer(minLength: 4)
+                Text(title)
+                    .font(.system(size: 17, weight: .semibold))
+                Text(name)
+                    .font(.system(size: 15))
+                    .foregroundStyle(WidgetPalette.secondaryText)
+                    .lineLimit(1).minimumScaleFactor(0.8).truncationMode(.middle)
             }
-            .padding(.horizontal, 18)
-            .frame(maxWidth: .infinity, minHeight: 116)
-            .background {
-                ZStack(alignment: .topTrailing) {
-                    LinearGradient(colors: [tint.opacity(0.25), tint.opacity(0.065)], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    AudioRibbon(isInput: route == .input, tint: tint)
-                        .frame(height: 76)
-                }
+            .foregroundStyle(.white)
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: grid.deckAudioHeight, maxHeight: grid.deckAudioHeight)
+            .background(alignment: .topTrailing) {
+                AudioRibbon(isInput: route == .input, tint: tint)
+                    .padding(.trailing, 54)
+                    .frame(height: 76)
+                    .opacity(0.65)
             }
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(tint.opacity(0.26)))
-            .contentShape(shape)
+            .deckSurface(grid)
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .popover(isPresented: Binding(
@@ -122,7 +124,7 @@ private struct AudioRibbon: View {
 
     var body: some View {
         Canvas { context, size in
-            let width = min(size.width * 0.54, size.width - 144)
+            let width = min(size.width * 0.54, size.width - 74)
             guard width > 0 else { return }
             for index in 0..<18 {
                 let t = Double(index) / 17

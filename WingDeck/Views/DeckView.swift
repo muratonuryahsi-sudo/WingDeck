@@ -27,6 +27,10 @@ struct DeckView: View {
     @Environment(PlugStore.self) private var plugs
     @Environment(RobotStore.self) private var robot
     @Environment(LightController.self) private var light
+    @Environment(DeckConfigStore.self) private var deckStore
+    @State private var selectedArea = DeckArea.audio
+    @State private var deckJump: DeckJump?
+    @State private var followsDeckScroll = true
     @Environment(DeckLiveState.self) private var liveState
     @Environment(\.openSettings) private var openSettings
     let runner: ActionRunner
@@ -53,11 +57,19 @@ struct DeckView: View {
                         page: navigation.activePage,
                         grid: grid,
                         navigation: navigation,
+                        deckJump: deckJump,
+                        followsDeckScroll: $followsDeckScroll,
                         subtitle: { subtitle(for: $0) }
                     ) { section in
                         sectionContent(section)
                     }
                     .id(navigation.activePage)
+                    .onPreferenceChange(DeckAreaPositions.self) { positions in
+                        guard navigation.activePage == .deck, !positions.isEmpty else { return }
+                        guard followsDeckScroll || positions[selectedArea] == nil else { return }
+                        let current = DeckArea.allCases.last { (positions[$0] ?? .infinity) <= 150 } ?? .audio
+                        if selectedArea != current { selectedArea = current }
+                    }
                     .transition(.opacity.combined(with: .scale(scale: 0.985)))
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
@@ -90,6 +102,8 @@ struct DeckView: View {
             liveState.setActive(navigation.activePage == .deck)
         }
         .onChange(of: navigation.activePage) { _, page in
+            selectedArea = .audio
+            followsDeckScroll = true
             liveState.setActive(page == .deck)
         }
         .onDisappear {
@@ -151,49 +165,40 @@ struct DeckView: View {
             pageSwitcherPill(fontSize: fontSize, horizontalPadding: horizontalPadding, compact: compactSwitcher)
 
             let sectionChips = HStack(spacing: 2) {
-                ForEach(navigation.activePage.sections) { section in
-                    let isSelected = navigation.activeSection == section
-                    Button {
-                        navigation.select(section)
-                    } label: {
-                        Text(section.title)
-                            .font(.system(size: fontSize, weight: isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? .black : Color.white.opacity(0.8))
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, horizontalPadding)
-                            .padding(.vertical, 7)
-                            .background {
-                                if isSelected {
-                                    Capsule()
-                                        .fill(Color.white.opacity(0.92))
-                                }
-                            }
-                            .contentShape(Capsule())
+                if navigation.activePage == .deck {
+                    ForEach(DeckArea.visible(in: deckStore.config.groupedButtons()), id: \.self) { area in
+                        barChip(area.rawValue, selected: selectedArea == area, fontSize: fontSize, padding: horizontalPadding) {
+                            followsDeckScroll = false
+                            selectedArea = area
+                            deckJump = DeckJump(area: area)
+                        }
                     }
-                    .buttonStyle(.plain)
+                } else {
+                    ForEach(navigation.activePage.sections) { section in
+                        barChip(section.title, selected: navigation.activeSection == section, fontSize: fontSize, padding: horizontalPadding) {
+                            navigation.select(section)
+                        }
+                    }
                 }
             }
             .padding(5)
+            .frame(width: scrollableChips ? nil : (compactSwitcher ? 310 : 360))
 
-            if navigation.activePage.sections.count > 1 {
-                Group {
-                    if scrollableChips {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            sectionChips
-                        }
-                    } else {
+            Group {
+                if scrollableChips {
+                    ScrollView(.horizontal, showsIndicators: false) {
                         sectionChips
                     }
+                } else {
+                    sectionChips
                 }
-                .background(.ultraThinMaterial, in: Capsule())
-                .background(Color(red: 40 / 255, green: 40 / 255, blue: 48 / 255).opacity(0.35), in: Capsule())
-                .clipShape(Capsule())
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
-                .animation(.easeOut(duration: 0.2), value: navigation.activeSection)
-                .animation(.easeOut(duration: 0.2), value: navigation.activePage)
             }
+            .background(.ultraThinMaterial, in: Capsule())
+            .background(Color(red: 40 / 255, green: 40 / 255, blue: 48 / 255).opacity(0.35), in: Capsule())
+            .clipShape(Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+            .animation(.easeOut(duration: 0.2), value: navigation.activeSection)
 
             Button {
                 // Nicht aktivierendes Panel: App erst nach vorne holen, damit die Einstellungen sichtbar werden.
@@ -214,6 +219,24 @@ struct DeckView: View {
 
             Spacer(minLength: 0)
         }
+    }
+
+    private func barChip(_ title: String, selected: Bool, fontSize: CGFloat, padding: CGFloat,
+                         action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: fontSize, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? .black : Color.white.opacity(0.8))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, padding)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity)
+                .background(selected ? Color.white.opacity(0.92) : .clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func pageSwitcherPill(fontSize: CGFloat, horizontalPadding: CGFloat, compact: Bool) -> some View {
@@ -600,10 +623,17 @@ struct DeckView: View {
 // MARK: - Eigenständiger Seiten-Feed
 
 /// Vertikal scrollender Feed für genau eine `DeckPage` mit eigener Scroll-Nachverfolgung.
+private struct DeckJump: Equatable {
+    let area: DeckArea
+    let token = UUID()
+}
+
 private struct PageFeedView<SectionContent: View>: View {
     let page: DeckPage
     let grid: WidgetGrid
     let navigation: DeckNavigation
+    let deckJump: DeckJump?
+    @Binding var followsDeckScroll: Bool
     let subtitle: (DeckSection) -> String
     @ViewBuilder let sectionContent: (DeckSection) -> SectionContent
 
@@ -655,8 +685,20 @@ private struct PageFeedView<SectionContent: View>: View {
                 isAtBottom = bottom
                 updateActiveSectionFromScroll()
             }
+            .onScrollPhaseChange { _, phase in
+                if page == .deck, phase == .interacting || phase == .tracking {
+                    followsDeckScroll = true
+                }
+            }
+            .onChange(of: deckJump) { _, jump in
+                guard page == .deck, let jump else { return }
+                withAnimation(.easeInOut(duration: 0.3)) {
+                    scrollProxy.scrollTo(jump.area, anchor: .top)
+                }
+            }
             .onChange(of: navigation.scrollRequest) { _, request in
                 guard let request, request.section.page == page else { return }
+                if page == .deck { followsDeckScroll = true }
                 suppressScrollSyncUntil = Date().addingTimeInterval(0.45)
                 withAnimation(.easeInOut(duration: 0.35)) {
                     scrollProxy.scrollTo(request.section, anchor: .top)

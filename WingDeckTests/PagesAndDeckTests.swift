@@ -319,6 +319,26 @@ struct DeckUtilityTests {
         #expect(SpotifyState.parse(scriptOutput: "") == nil)
     }
 
+    @Test func deckZeigtNurBelegteBereiche() {
+        #expect(DeckArea.visible(in: []) == [.audio])
+        let button = DeckButton(title: "Test", action: .app("Test"))
+        let custom = DeckButtonGroup(name: "Eigene Gruppe", buttons: [button])
+        #expect(DeckArea.visible(in: [custom]) == [.audio, .shortcuts])
+        let config = DeckConfig.default.groupedButtons() + [custom]
+        #expect(DeckArea.visible(in: config) == [.audio, .apps, .controls, .shortcuts])
+    }
+
+    @Test func medienUndSystemTeilenNurImQuerformatEineZeile() {
+        let groups = DeckConfig.default.groupedButtons().filter { DeckArea.area(for: $0) == .controls }
+        let portrait = DeckKeyLayout(grid: WidgetGrid(containerWidth: 1080, orientation: .portrait))
+        let landscape = DeckKeyLayout(grid: WidgetGrid(containerWidth: 1280, orientation: .landscape))
+        #expect(portrait.rows(groups).count == 2)
+        #expect(landscape.rows(groups).count == 1)
+        for group in groups {
+            #expect(landscape.groupWidth(group, in: groups) == landscape.grid.frame(for: .medium).width)
+        }
+    }
+
     @Test func tastenRasterFülltZeilenOhneVerlust() {
         let groups = DeckConfig.default.groupedButtons()
         for width: CGFloat in [360, 720, 768, 1080, 1366] {
@@ -327,7 +347,7 @@ struct DeckUtilityTests {
             #expect(rows.flatMap { $0 }.map(\.name).sorted() == groups.map(\.name).sorted())
             for row in rows {
                 let widths = row.map { layout.groupWidth($0, in: row) }
-                let sum = widths.reduce(0, +) + CGFloat(row.count - 1) * DeckKeyLayout.spacing
+                let sum = widths.reduce(0, +) + CGFloat(row.count - 1) * layout.grid.spacing
                 #expect(abs(sum - layout.width) < 0.01)
                 #expect(widths.allSatisfy { $0 >= DeckKeyLayout.minKeySize })
             }

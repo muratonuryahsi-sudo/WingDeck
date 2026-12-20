@@ -573,3 +573,13 @@ struct WidgetSectionNotice: View {
         .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 }
+
+// Karten mit inhaltsabhängiger Höhe im selben Raster wie die übrigen Widgets.
+extension View {
+    func deckSurface(_ grid: WidgetGrid) -> some View {
+        let shape = RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous)
+        return background(WidgetPalette.cardPlain, in: shape)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(.white.opacity(0.06), lineWidth: 0.5))
+    }
+}

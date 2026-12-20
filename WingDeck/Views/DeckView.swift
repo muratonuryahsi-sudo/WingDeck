@@ -75,7 +75,7 @@ struct DeckView: View {
                 .simultaneousGesture(pageSwipeGesture)
 
                 floatingBar
-                    .padding(.trailing, clock.barInset)
+                    .padding(.trailing, clock.barInset(onDeck: navigation.activePage == .deck))
                     .padding(.top, 14)
                     .padding(.horizontal, grid.margin)
 
@@ -165,7 +165,7 @@ struct DeckView: View {
         HStack(spacing: 8) {
             Spacer(minLength: 0)
 
-            pageSwitcherPill(fontSize: fontSize, horizontalPadding: horizontalPadding, compact: compactSwitcher)
+            pageSwitcherPill(fontSize: fontSize, horizontalPadding: horizontalPadding, compact: compactSwitcher, naturalWidth: scrollableChips)
 
             // Das Deck ist eine feste Seite ohne Abschnitte: dort keine Chip-Leiste.
             if navigation.activePage != .deck {
@@ -213,11 +213,6 @@ struct DeckView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Einstellungen")
 
-            // Die Seitenwahl bleibt beim Wechsel aufs Deck an derselben Stelle.
-            if navigation.activePage == .deck && !scrollableChips {
-                Color.clear.frame(width: compactSwitcher ? 310 : 360, height: 1)
-                    .allowsHitTesting(false)
-            }
             Spacer(minLength: 0)
         }
     }
@@ -240,7 +235,7 @@ struct DeckView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func pageSwitcherPill(fontSize: CGFloat, horizontalPadding: CGFloat, compact: Bool) -> some View {
+    private func pageSwitcherPill(fontSize: CGFloat, horizontalPadding: CGFloat, compact: Bool, naturalWidth: Bool) -> some View {
         HStack(spacing: 2) {
             ForEach(DeckPage.allCases) { page in
                 let isSelected = navigation.activePage == page
@@ -258,6 +253,7 @@ struct DeckView: View {
                     .fixedSize()
                     .padding(.horizontal, compact ? max(8, horizontalPadding - 1) : horizontalPadding)
                     .padding(.vertical, 7)
+                    .frame(width: navigation.activePage == .deck && !naturalWidth ? (compact ? 110 : ClockLayout.deckTabWidth) : nil)
                     .background {
                         if isSelected {
                             Capsule()

@@ -52,10 +52,14 @@ nonisolated struct ClockLayout {
     var showsSeconds: Bool { contentWidth >= 700 }
     var width: CGFloat { showsDate ? 196 : (showsSeconds ? 114 : 82) }
 
-    /// Die Navigationsleiste bleibt möglichst mittig, auch beim Seitenwechsel.
-    var barInset: CGFloat {
+    static let deckTabWidth: CGFloat = 156
+
+    /// Die Navigationsleiste bleibt möglichst mittig, ohne die Uhr zu überdecken.
+    func barInset(onDeck: Bool) -> CGFloat {
+        // Drei Segmente, zwei Zwischenräume, Innenabstand und Einstellungstaste.
+        let barWidth = onDeck ? 3 * Self.deckTabWidth + 4 + 10 + 8 + 38 : 710
         let needed = width + 12
-        return min(needed, max(0, 710 + 2 * needed - contentWidth))
+        return min(needed, max(0, barWidth + 2 * needed - contentWidth))
     }
 }
 

@@ -35,7 +35,7 @@ final class DisplayManager {
         }
     }
 
-    /// Randloses Fenster, das den sichtbaren Bereich des Bildschirms ausfüllt.
+    /// Randloses Fenster, das den ganzen Bildschirm ausfüllt.
     var fillScreen: Bool {
         didSet {
             defaults.set(fillScreen, forKey: Keys.fillScreen)
@@ -93,7 +93,7 @@ final class DisplayManager {
     private func placeWindow() {
         guard let window else { return }
         guard let target = DisplaySelection.choose(preferredName: preferredName, from: displays),
-              let screen = NSScreen.screens.first(where: { Self.displayID(of: $0) == target.id })
+              NSScreen.screens.contains(where: { Self.displayID(of: $0) == target.id })
         else {
             // Kein Bildschirm verfügbar: ausblenden statt irgendwo hinzulegen.
             current = nil
@@ -103,20 +103,18 @@ final class DisplayManager {
         }
 
         current = target
-        window.level = alwaysOnTop ? .floating : .normal
+        // Nur das fest angeheftete Dashboard auf dem Nebenbildschirm überdeckt
+        // Dock und Menüleiste. Globale macOS-Einstellungen bleiben unverändert.
+        let coversBars = target.coversSystemBars(fillScreen: fillScreen, alwaysOnTop: alwaysOnTop)
+        window.level = coversBars ? NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
+                                  : (alwaysOnTop ? .floating : .normal)
 
-        // Den Panel-Typ (nicht aktivierend) beim Umschalten des Rahmens beibehalten.
         let panelMask = window.styleMask.intersection(.nonactivatingPanel)
-        let frame: NSRect
-        if fillScreen {
-            window.styleMask = panelMask.union(.borderless)
-            frame = screen.visibleFrame
-        } else {
-            window.styleMask = panelMask.union([.titled, .closable, .miniaturizable, .resizable])
-            let area = screen.visibleFrame
-            frame = area.insetBy(dx: area.width * 0.1, dy: area.height * 0.1)
-        }
-        window.setFrame(frame, display: true)
+        let style: NSWindow.StyleMask = fillScreen ? .borderless : [.titled, .closable, .miniaturizable, .resizable]
+        let mask = panelMask.union(style)
+        if window.styleMask != mask { window.styleMask = mask }
+        let frame = target.dashboardFrame(fillScreen: fillScreen)
+        if window.frame != frame { window.setFrame(frame, display: true) }
         if !isHidden { window.makeKeyAndOrderFront(nil) }
         log.info("Dashboard auf \(target.name, privacy: .public) \(NSStringFromRect(frame), privacy: .public)")
     }

@@ -2,8 +2,7 @@
 //  DeckView.swift
 //  WingDeck
 //
-//  Hauptansicht: drei Seiten (Mac · Zuhause · Deck) mit je eigenem vertikal scrollendem
-//  Widget-Feed, schwebender Glas-Leiste oben, Wischgeste und seitenspezifischer Tönung.
+//  Hauptansicht: zwei Widget-Feeds und ein festes Deck, schwebender Glas-Leiste oben, Wischgeste und seitenspezifischer Tönung.
 //
 
 import AppKit
@@ -11,7 +10,7 @@ import CoreGraphics
 import Foundation
 import SwiftUI
 
-/// Hauptansicht des Dashboards: drei Seiten (Mac, Zuhause und Deck), pro Seite ein vertikaler Feed,
+/// Hauptansicht des Dashboards: zwei vertikale Feeds (Mac, Zuhause) und ein festes Deck,
 /// schwebende Kapsel-Leiste mit Segmentschalter und Abschnitts-Chips der aktiven Seite.
 struct DeckView: View {
     private enum ActiveDetail: Equatable {
@@ -28,9 +27,6 @@ struct DeckView: View {
     @Environment(RobotStore.self) private var robot
     @Environment(LightController.self) private var light
     @Environment(DeckConfigStore.self) private var deckStore
-    @State private var selectedArea = DeckArea.audio
-    @State private var deckJump: DeckJump?
-    @State private var followsDeckScroll = true
     @Environment(DeckLiveState.self) private var liveState
     @Environment(\.openSettings) private var openSettings
     let runner: ActionRunner
@@ -53,23 +49,24 @@ struct DeckView: View {
                 DeckBackground(page: navigation.activePage)
 
                 ZStack {
-                    PageFeedView(
-                        page: navigation.activePage,
-                        grid: grid,
-                        navigation: navigation,
-                        deckJump: deckJump,
-                        followsDeckScroll: $followsDeckScroll,
-                        subtitle: { subtitle(for: $0) }
-                    ) { section in
-                        sectionContent(section)
+                    Group {
+                        if navigation.activePage == .deck {
+                            SinglePageDeck(runner: runner)
+                                .padding(.horizontal, grid.margin)
+                                .padding(.top, 76)
+                                .padding(.bottom, grid.spacing)
+                        } else {
+                            PageFeedView(
+                                page: navigation.activePage,
+                                grid: grid,
+                                navigation: navigation,
+                                subtitle: { subtitle(for: $0) }
+                            ) { section in
+                                sectionContent(section)
+                            }
+                        }
                     }
                     .id(navigation.activePage)
-                    .onPreferenceChange(DeckAreaPositions.self) { positions in
-                        guard navigation.activePage == .deck, !positions.isEmpty else { return }
-                        guard followsDeckScroll || positions[selectedArea] == nil else { return }
-                        let current = DeckArea.allCases.last { (positions[$0] ?? .infinity) <= 150 } ?? .audio
-                        if selectedArea != current { selectedArea = current }
-                    }
                     .transition(.opacity.combined(with: .scale(scale: 0.985)))
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
@@ -102,8 +99,6 @@ struct DeckView: View {
             liveState.setActive(navigation.activePage == .deck)
         }
         .onChange(of: navigation.activePage) { _, page in
-            selectedArea = .audio
-            followsDeckScroll = true
             liveState.setActive(page == .deck)
         }
         .onDisappear {
@@ -166,13 +161,14 @@ struct DeckView: View {
 
             let sectionChips = HStack(spacing: 2) {
                 if navigation.activePage == .deck {
-                    ForEach(DeckArea.visible(in: deckStore.config.groupedButtons()), id: \.self) { area in
-                        barChip(area.rawValue, selected: selectedArea == area, fontSize: fontSize, padding: horizontalPadding) {
-                            followsDeckScroll = false
-                            selectedArea = area
-                            deckJump = DeckJump(area: area)
-                        }
+                    barChip("Deck bearbeiten", selected: false, fontSize: fontSize, padding: horizontalPadding) {
+                        NSWorkspace.shared.open(deckStore.fileURL)
                     }
+                    .disabled(deckStore.isDemoMode)
+                    barChip("Neu laden", selected: false, fontSize: fontSize, padding: horizontalPadding) {
+                        deckStore.load()
+                    }
+                    .disabled(deckStore.isDemoMode)
                 } else {
                     ForEach(navigation.activePage.sections) { section in
                         barChip(section.title, selected: navigation.activeSection == section, fontSize: fontSize, padding: horizontalPadding) {
@@ -185,7 +181,7 @@ struct DeckView: View {
             .frame(width: scrollableChips ? nil : (compactSwitcher ? 310 : 360))
 
             Group {
-                if scrollableChips {
+                if scrollableChips && navigation.activePage != .deck {
                     ScrollView(.horizontal, showsIndicators: false) {
                         sectionChips
                     }
@@ -623,17 +619,10 @@ struct DeckView: View {
 // MARK: - Eigenständiger Seiten-Feed
 
 /// Vertikal scrollender Feed für genau eine `DeckPage` mit eigener Scroll-Nachverfolgung.
-private struct DeckJump: Equatable {
-    let area: DeckArea
-    let token = UUID()
-}
-
 private struct PageFeedView<SectionContent: View>: View {
     let page: DeckPage
     let grid: WidgetGrid
     let navigation: DeckNavigation
-    let deckJump: DeckJump?
-    @Binding var followsDeckScroll: Bool
     let subtitle: (DeckSection) -> String
     @ViewBuilder let sectionContent: (DeckSection) -> SectionContent
 
@@ -652,19 +641,17 @@ private struct PageFeedView<SectionContent: View>: View {
                 VStack(alignment: .leading, spacing: 28) {
                     ForEach(page.sections) { section in
                         VStack(alignment: .leading, spacing: 12) {
-                            if section != .actions {
-                                HStack(alignment: .center, spacing: 10) {
-                                    SectionHeader(title: section.heading, subtitle: subtitle(section))
-                                    if section == .pulls {
-                                        PRUnreadBadge()
-                                    }
+                            HStack(alignment: .center, spacing: 10) {
+                                SectionHeader(title: section.heading, subtitle: subtitle(section))
+                                if section == .pulls {
+                                    PRUnreadBadge()
                                 }
-                                .onGeometryChange(for: CGFloat.self) { proxy in
-                                    proxy.frame(in: .named(coordinateSpaceName)).minY
-                                } action: { minY in
-                                    sectionOffsets[section] = minY
-                                    updateActiveSectionFromScroll()
-                                }
+                            }
+                            .onGeometryChange(for: CGFloat.self) { proxy in
+                                proxy.frame(in: .named(coordinateSpaceName)).minY
+                            } action: { minY in
+                                sectionOffsets[section] = minY
+                                updateActiveSectionFromScroll()
                             }
 
                             sectionContent(section)
@@ -685,20 +672,8 @@ private struct PageFeedView<SectionContent: View>: View {
                 isAtBottom = bottom
                 updateActiveSectionFromScroll()
             }
-            .onScrollPhaseChange { _, phase in
-                if page == .deck, phase == .interacting || phase == .tracking {
-                    followsDeckScroll = true
-                }
-            }
-            .onChange(of: deckJump) { _, jump in
-                guard page == .deck, let jump else { return }
-                withAnimation(.easeInOut(duration: 0.3)) {
-                    scrollProxy.scrollTo(jump.area, anchor: .top)
-                }
-            }
             .onChange(of: navigation.scrollRequest) { _, request in
                 guard let request, request.section.page == page else { return }
-                if page == .deck { followsDeckScroll = true }
                 suppressScrollSyncUntil = Date().addingTimeInterval(0.45)
                 withAnimation(.easeInOut(duration: 0.35)) {
                     scrollProxy.scrollTo(request.section, anchor: .top)

@@ -319,6 +319,20 @@ struct DeckUtilityTests {
         #expect(SpotifyState.parse(scriptOutput: "") == nil)
     }
 
+    @Test func deckPasstOhneScrollenInDieVerfügbareHöhe() {
+        #expect(SinglePageDeck.scale(content: 0, available: 900) == 1)
+        #expect(SinglePageDeck.scale(content: 800, available: 900) == 1)
+        #expect(SinglePageDeck.scale(content: 1200, available: 900) == 0.75)
+    }
+
+    @Test func nurHoheMonitoreVerteilenAppsAufZweiReihen() {
+        let apps = DeckButtonGroup(name: "Apps", buttons: Array(repeating: DeckButton(title: "A", action: .app("A")), count: 8))
+        let portrait = WidgetGrid(containerWidth: 1080, orientation: .portrait)
+        let sidecar = WidgetGrid(containerWidth: 1324, orientation: .landscape)
+        #expect(DeckKeyLayout(grid: portrait, availableHeight: 1828).columnCount(for: apps) == 4)
+        #expect(DeckKeyLayout(grid: sidecar, availableHeight: 897).columnCount(for: apps) == 8)
+    }
+
     @Test func deckZeigtNurBelegteBereiche() {
         #expect(DeckArea.visible(in: []) == [.audio])
         let button = DeckButton(title: "Test", action: .app("Test"))

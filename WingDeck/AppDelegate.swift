@@ -12,6 +12,11 @@ import SwiftUI
 final class DeckWindow: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect {
+        if !styleMask.contains(.titled) { return frameRect }
+        return super.constrainFrameRect(frameRect, to: screen)
+    }
 }
 
 /// Erstellt das Dashboard-Fenster selbst, weil SwiftUI-Szenen sich nicht gezielt auf einem Bildschirm platzieren lassen.

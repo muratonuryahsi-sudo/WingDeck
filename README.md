@@ -8,7 +8,9 @@ Entstanden als Alternative zu einem Stream Deck, das nur Knöpfe kann: WingDeck 
 
 ## Seiten
 
-Oben wechseln Mac, Zuhause und Deck zwischen den drei Seiten. Das Deck bündelt die Audioauswahl, Spotify und die Tasten aus `deck.json`.
+Oben wechseln Mac, Zuhause und Deck zwischen den drei Seiten. Das Deck zeigt die Audioauswahl, Spotify und alle Tasten aus `deck.json` ohne Scrollen. Zum Bearbeiten und Neuladen dienen die beiden Schaltflächen oben.
+
+Mit „Bildschirm füllen“ und „Immer im Vordergrund“ überdeckt WingDeck auf dem Nebenbildschirm auch Menüleiste und Dock. Mit ⌃⌥⌘W lässt sich das Dashboard ausblenden.
 
 | Seite | Inhalt |
 |---|---|

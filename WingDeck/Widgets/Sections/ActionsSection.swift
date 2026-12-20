@@ -11,7 +11,7 @@ import CoreGraphics
 import Foundation
 import SwiftUI
 
-/// Die Sprungziele der Deck-Seite richten sich nach den tatsächlich belegten Gruppen.
+/// Die Gruppen bestimmen die Reihenfolge der Karten auf dem Deck.
 nonisolated enum DeckArea: String, CaseIterable {
     case audio = "Audio"
     case apps = "Apps"
@@ -32,10 +32,28 @@ nonisolated enum DeckArea: String, CaseIterable {
     }
 }
 
-struct DeckAreaPositions: PreferenceKey {
-    static let defaultValue: [DeckArea: CGFloat] = [:]
-    static func reduce(value: inout [DeckArea: CGFloat], nextValue: () -> [DeckArea: CGFloat]) {
-        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+/// Das Deck hat keinen Scrollbereich. Bei Platzmangel wird die gesamte Tafel
+/// einschließlich ihrer Trefferflächen gleichmäßig verkleinert.
+struct SinglePageDeck: View {
+    @Environment(\.widgetGrid) private var grid
+    @State private var measuredHeight: CGFloat = 0
+    let runner: ActionRunner
+
+    nonisolated static func scale(content: CGFloat, available: CGFloat) -> CGFloat {
+        guard content > 0 else { return 1 }
+        return min(1, max(0, available) / content)
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let factor = Self.scale(content: measuredHeight, available: proxy.size.height)
+            ActionsSection(runner: runner, availableHeight: proxy.size.height)
+                .frame(width: grid.contentWidth)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { measuredHeight = $0 }
+                .scaleEffect(factor, anchor: .top)
+                .frame(width: proxy.size.width, height: proxy.size.height, alignment: .top)
+        }
     }
 }
 
@@ -45,6 +63,16 @@ nonisolated struct DeckKeyLayout {
     static let minKeySize: CGFloat = 76
     static let padding: CGFloat = 16
     let grid: WidgetGrid
+    var availableHeight: CGFloat = 0
+
+    func columnCount(for group: DeckButtonGroup) -> Int {
+        let count = group.buttons.count
+        let tall = grid.orientation == .portrait && availableHeight >= 1450
+        let limit = tall && DeckArea.area(for: group) == .apps ? min(4, columns) : columns
+        let lines = max(1, (count + limit - 1) / limit)
+        return max(1, (count + lines - 1) / lines)
+    }
+
     var width: CGFloat { grid.contentWidth }
     var columns: Int {
         max(1, min(grid.orientation == .portrait ? 8 : 12,
@@ -90,15 +118,33 @@ struct ActionsSection: View {
     @Environment(\.widgetGrid) private var grid
 
     let runner: ActionRunner
+    var availableHeight: CGFloat = 0
 
     @State private var lastActionError: String?
     @State private var errorClearTask: Task<Void, Never>?
 
     var body: some View {
-        let keyLayout = DeckKeyLayout(grid: grid)
+        let keyLayout = DeckKeyLayout(grid: grid, availableHeight: availableHeight)
         let groups = store.config.groupedButtons()
 
-        VStack(alignment: .leading, spacing: 28) {
+        let rows = DeckArea.visible(in: groups).flatMap { area in
+            keyLayout.rows(groups.filter { DeckArea.area(for: $0) == area })
+        }
+        let audioRows = liveState.spotify?.isRunning == true && !wideAudio ? 2 : 1
+        let reserved = CGFloat(audioRows) * (grid.deckAudioHeight + grid.spacing)
+        let lines = rows.reduce(0) { total, row in
+            total + (row.map { group in
+                let columns = keyLayout.columnCount(for: group)
+                return (group.buttons.count + columns - 1) / columns
+            }.max() ?? 1)
+        }
+        // Pro Karte Platz für Beschriftung, Innenabstand und Zwischenräume lassen.
+        let overhead = CGFloat(rows.count) * (62 + grid.spacing) + CGFloat(lines - rows.count) * DeckKeyLayout.spacing
+        let perKey = (availableHeight - reserved + grid.spacing - overhead) / CGFloat(max(1, lines))
+        let keyHeight = min(max(80, perKey), min(160, grid.columnWidth * 0.48))
+        let extraInset = min(32, max(0, perKey - keyHeight) / 2)
+
+        VStack(alignment: .leading, spacing: grid.spacing) {
             if let error = store.error {
                 WidgetSectionNotice(
                     symbol: "exclamationmark.triangle.fill",
@@ -119,31 +165,13 @@ struct ActionsSection: View {
                 AccessibilityHintCard()
             }
 
-            ForEach(DeckArea.visible(in: groups), id: \.self) { area in
-                let subset = groups.filter { DeckArea.area(for: $0) == area }
-                VStack(alignment: .leading, spacing: 12) {
-                    SectionHeader(title: area == .shortcuts ? "Schnellzugriff" : area.rawValue,
-                                  subtitle: subtitle(for: area, groups: subset))
-                    if area == .audio {
-                        audio
-                    } else {
-                        VStack(alignment: .leading, spacing: grid.spacing) {
-                            ForEach(keyLayout.rows(subset), id: \.first?.id) { row in
-                                HStack(alignment: .top, spacing: grid.spacing) {
-                                    ForEach(row) { group in
-                                        DeckGroupCard(group: group, layout: keyLayout, runner: runner, onError: showActionError)
-                                            .frame(width: keyLayout.groupWidth(group, in: row))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                .id(area)
-                .background {
-                    GeometryReader { proxy in
-                        Color.clear.preference(key: DeckAreaPositions.self,
-                            value: [area: proxy.frame(in: .scrollView).minY])
+            audio
+            ForEach(rows, id: \.first?.id) { row in
+                HStack(alignment: .top, spacing: grid.spacing) {
+                    ForEach(row) { group in
+                        DeckGroupCard(group: group, layout: keyLayout, keyHeight: keyHeight, extraInset: extraInset,
+                                      runner: runner, onError: showActionError)
+                            .frame(width: keyLayout.groupWidth(group, in: row))
                     }
                 }
             }
@@ -152,32 +180,24 @@ struct ActionsSection: View {
                 WidgetSectionNotice(symbol: "square.grid.2x2", color: WidgetPalette.secondaryText,
                                     text: "Keine Tasten in deck.json definiert.")
             }
-
-            footerControls
         }
         .onDisappear {
             errorClearTask?.cancel()
         }
     }
 
-    private func subtitle(for area: DeckArea, groups: [DeckButtonGroup]) -> String? {
-        let count = groups.reduce(0) { $0 + $1.buttons.count }
-        switch area {
-        case .audio: return "Ein- und Ausgabe"
-        case .apps: return "\(count)"
-        default: return count == 1 ? "1 Taste" : "\(count) Tasten"
-        }
+    private var wideAudio: Bool {
+        grid.contentWidth >= 960 && grid.orientation == .landscape
     }
 
     @ViewBuilder private var audio: some View {
         if let spotify = liveState.spotify, spotify.isRunning {
-            let wide = grid.contentWidth >= 960 && grid.orientation == .landscape
-            let layout = wide ? AnyLayout(HStackLayout(spacing: grid.spacing)) : AnyLayout(VStackLayout(spacing: grid.spacing))
+            let layout = wideAudio ? AnyLayout(HStackLayout(spacing: grid.spacing)) : AnyLayout(VStackLayout(spacing: grid.spacing))
             layout {
                 AudioDeviceControls(isDemo: store.isDemoMode, onError: showActionError)
                 NowPlayingCard(spotify: spotify, artwork: liveState.spotifyArtwork,
                                runner: runner, onError: showActionError)
-                    .frame(width: wide ? grid.frame(for: .medium).width : nil)
+                    .frame(width: wideAudio ? grid.frame(for: .medium).width : nil)
             }
         } else {
             AudioDeviceControls(isDemo: store.isDemoMode, onError: showActionError)
@@ -194,40 +214,6 @@ struct ActionsSection: View {
         }
     }
 
-    @ViewBuilder
-    private var footerControls: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) {
-                footerButtons
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                footerButtons
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var footerButtons: some View {
-        CapsuleButton(
-            title: "Deck bearbeiten",
-            symbol: "square.and.pencil",
-            background: Color.white.opacity(0.10),
-            foreground: Color.white.opacity(0.82),
-            isDisabled: store.isDemoMode
-        ) {
-            guard !store.isDemoMode else { return }
-            NSWorkspace.shared.open(store.fileURL)
-        }
-
-        CapsuleButton(
-            title: "Neu laden",
-            symbol: "arrow.clockwise",
-            background: Color.white.opacity(0.10),
-            foreground: Color.white.opacity(0.82)
-        ) {
-            store.load()
-        }
-    }
 }
 
 // MARK: - Now-Playing-Karte (Spotify)
@@ -378,18 +364,16 @@ private struct DeckGroupCard: View {
 
     let group: DeckButtonGroup
     let layout: DeckKeyLayout
+    let keyHeight: CGFloat
+    let extraInset: CGFloat
     let runner: ActionRunner
     let onError: (String) -> Void
 
     var body: some View {
-        let count = group.buttons.count
-        let rows = max(1, (count + layout.columns - 1) / layout.columns)
-        let columnCount = (count + rows - 1) / rows
+        let columnCount = layout.columnCount(for: group)
         let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: DeckKeyLayout.spacing), count: columnCount)
         VStack(alignment: .leading, spacing: 10) {
-            if DeckArea.area(for: group) != .apps {
-                WidgetLabel(title: group.name, symbol: Self.symbol(for: group.name))
-            }
+            WidgetLabel(title: group.name, symbol: Self.symbol(for: group.name))
 
             LazyVGrid(columns: columns, spacing: DeckKeyLayout.spacing) {
                 ForEach(Array(group.buttons.enumerated()), id: \.offset) { _, button in
@@ -399,11 +383,8 @@ private struct DeckGroupCard: View {
             }
         }
         .padding(DeckKeyLayout.padding)
+        .padding(.vertical, extraInset)
         .deckSurface(grid)
-    }
-
-    private var keyHeight: CGFloat {
-        min(108, max(80, grid.columnWidth * 0.32))
     }
 
     private static func symbol(for groupName: String) -> String {
@@ -447,7 +428,7 @@ struct DeckKey: View {
     @State private var feedbackTask: Task<Void, Never>?
 
     var body: some View {
-        let radius = (size * 0.18).rounded()
+        let radius = min(22, (size * 0.18).rounded())
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let activeTimer = liveState.timer(for: button)
         let loadedIcon = icons.image(for: button)
@@ -550,7 +531,7 @@ struct DeckKey: View {
 
     private func realIconContent(_ image: NSImage) -> some View {
         // Randlos auf die Taste gesetzt (~60 % der Kantenlänge, abzüglich Platz für die Beschriftung).
-        let iconDimension = size * 0.60
+        let iconDimension = min(82, size * 0.60)
 
         return Image(nsImage: image)
             .resizable()
@@ -568,7 +549,7 @@ struct DeckKey: View {
     private var symbolBadgeContent: some View {
         let visual = symbolAppearance
         return Image(systemName: visual.symbol)
-            .font(.system(size: size * 0.31, weight: .medium))
+            .font(.system(size: min(40, size * 0.31), weight: .medium))
             .foregroundStyle(visual.tint.mix(with: .white, by: 0.28))
             .frame(height: size * 0.45)
     }

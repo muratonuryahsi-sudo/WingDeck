@@ -7,12 +7,19 @@ import Observation
 struct InputBackup {
     private(set) var watched: AudioDeviceID?
     private(set) var lost: AudioDeviceID?
+    private var blocked = false
+
+    mutating func updateMute(_ muted: Bool?, device: AudioDeviceID) {
+        guard watched == device else { return }
+        blocked = muted != false
+    }
 
     mutating func update(_ inputs: AudioSelection, ipad: Bool, muted: Bool,
                          enabled: Bool, builtIn: AudioDeviceID?) -> AudioDeviceID? {
         if ipad, let selected = inputs.selected {
             lost = nil
-            watched = muted ? nil : selected.id
+            watched = selected.id
+            blocked = muted
             return nil
         }
         if let lost, inputs.devices.contains(where: { $0.id == lost }) { self.lost = nil }
@@ -21,7 +28,7 @@ struct InputBackup {
         // Bewusste Gerätewahl, während das iPad weiter verfügbar ist.
         guard !inputs.devices.contains(where: { $0.id == watched }) else { return nil }
         lost = watched
-        guard enabled, !muted, let builtIn, inputs.current != builtIn else { return nil }
+        guard enabled, !blocked, !muted, let builtIn, inputs.current != builtIn else { return nil }
         return builtIn
     }
 
@@ -116,6 +123,8 @@ final class MicrophoneMonitor {
     }
     private(set) var signal = InputSignal.ready
     @ObservationIgnored private var watcher: Task<Void, Never>?
+    @ObservationIgnored private var muteWatcher: Task<Void, Never>?
+    @ObservationIgnored private var muteDevice: AudioDeviceID?
     @ObservationIgnored var switching = false
 
     func start() {
@@ -128,14 +137,37 @@ final class MicrophoneMonitor {
         }
     }
 
-    func stop() { watcher?.cancel(); watcher = nil }
+    func stop() {
+        watcher?.cancel()
+        watcher = nil
+        observeMute(nil)
+    }
+
+    private func observeMute(_ device: AudioDeviceID?) {
+        guard muteDevice != device else { return }
+        muteWatcher?.cancel()
+        muteDevice = device
+        guard let device else { return }
+        muteWatcher = Task { [weak self] in
+            for await _ in AudioDevices.inputMuteChanges(device) {
+                guard !Task.isCancelled else { return }
+                self?.backup.updateMute(AudioDevices.muted(.input, device: device), device: device)
+            }
+            if !Task.isCancelled { self?.backup.updateMute(nil, device: device) }
+        }
+    }
     func acknowledge() { backup.acknowledge() }
 
     func refresh() {
         guard !switching, let inputs = AudioDevices.snapshot()[.input] else { return }
         let internalID = inputs.devices.first { AudioDevices.isBuiltIn($0.id) }?.id
-        let muted = AudioDevices.muted(.input) == true
-        let target = backup.update(inputs, ipad: inputs.selected?.isUSBPad == true,
+        let ipad = inputs.selected?.isUSBPad == true
+        // USB-iPads ohne Mute-Eigenschaft nutzen den stummen Ersatz aus MicrophoneSwitch.
+        // Bei vorhandener Eigenschaft ist ein Lesefehler dagegen ein Sperrgrund.
+        let hasMute = inputs.selected.map { AudioDevices.hasInputMute($0.id) } ?? false
+        let muted = hasMute && AudioDevices.muted(.input, device: inputs.current) != false
+        observeMute(ipad && hasMute ? inputs.current : nil)
+        let target = backup.update(inputs, ipad: ipad,
                                    muted: muted, enabled: enabled, builtIn: internalID)
         guard let target, AudioDevices.current(.input) == inputs.current,
               AudioDevices.muted(.input, device: target) == false else { return }

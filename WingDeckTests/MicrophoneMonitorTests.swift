@@ -56,6 +56,17 @@ struct MicrophoneMonitorTests {
         }
     }
 
+    @Test func externeStummschaltungUndLesefehlerSperrenErsatz() {
+        for value: Bool? in [true, nil] {
+            var backup = armed()
+            backup.updateMute(value, device: 1)
+            let target = backup.update(.init(devices: [mac], current: nil), ipad: false,
+                                       muted: false, enabled: true, builtIn: 2)
+            #expect(target == nil)
+            #expect(backup.lost == 1)
+        }
+    }
+
     @Test func systemHatBereitsGewechselt() {
         var backup = armed()
         let target = backup.update(.init(devices: [mac], current: 2), ipad: false,

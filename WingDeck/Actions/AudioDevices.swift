@@ -85,6 +85,27 @@ nonisolated enum AudioDevices {
         return flag != 0
     }
 
+    static func hasInputMute(_ id: AudioDeviceID) -> Bool {
+        var property = address(kAudioDevicePropertyMute, scope: AudioRoute.input.scope)
+        return AudioObjectHasProperty(id, &property)
+    }
+
+    static func inputMuteChanges(_ id: AudioDeviceID) -> AsyncStream<Void> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            var property = address(kAudioDevicePropertyMute, scope: AudioRoute.input.scope)
+            let listener: AudioObjectPropertyListenerBlock = { _, _ in continuation.yield(()) }
+            guard AudioObjectAddPropertyListenerBlock(id, &property, .main, listener) == noErr else {
+                continuation.finish()
+                return
+            }
+            continuation.onTermination = { _ in
+                var property = address(kAudioDevicePropertyMute, scope: AudioRoute.input.scope)
+                AudioObjectRemovePropertyListenerBlock(id, &property, .main, listener)
+            }
+            continuation.yield(())
+        }
+    }
+
     static func canMute(_ id: AudioDeviceID) -> Bool {
         var property = address(kAudioDevicePropertyMute, scope: AudioRoute.input.scope)
         var writable: DarwinBoolean = false

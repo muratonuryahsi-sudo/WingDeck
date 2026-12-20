@@ -7,6 +7,7 @@ extension WidgetGrid {
 struct AudioDeviceControls: View {
     @Environment(\.widgetGrid) private var grid
     @Environment(DeckLiveState.self) private var liveState
+    @Environment(DisplayManager.self) private var displays
     let isDemo: Bool
     let onError: (String) -> Void
     @State private var openRoute: AudioRoute?
@@ -15,7 +16,7 @@ struct AudioDeviceControls: View {
     private var monitor: MicrophoneMonitor { liveState.microphoneMonitor }
 
     private var meterUID: String? {
-        guard !isDemo, monitor.measure, !inputMuted,
+        guard !isDemo, !displays.isHidden, displays.current != nil, monitor.measure, !inputMuted,
               let device = selections[.input]?.selected, device.isUSBPad else { return nil }
         return AudioDevices.uid(device.id)
     }

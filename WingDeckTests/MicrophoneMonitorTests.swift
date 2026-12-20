@@ -15,6 +15,9 @@ struct MicrophoneMonitorTests {
 
     @Test func pegelMitNachlaufUndAusbleibendenMesswerten() {
         var window = SignalWindow()
+        window.started = 0
+        #expect(window.status(at: 0.35) == .waiting)
+        #expect(window.status(at: 2) == .failed)
         window.receive(-90, at: 0)
         #expect(window.status(at: 0) == .quiet)
         window.receive(-35, at: 1)

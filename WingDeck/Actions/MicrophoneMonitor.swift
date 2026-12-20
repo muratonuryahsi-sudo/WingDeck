@@ -48,6 +48,7 @@ nonisolated enum InputSignal: String {
 }
 
 nonisolated struct SignalWindow {
+    var started: TimeInterval = -.infinity
     private var lastSignal = -Double.infinity
     private var lastSample = -Double.infinity
 
@@ -57,6 +58,7 @@ nonisolated struct SignalWindow {
     }
 
     func status(at now: TimeInterval) -> InputSignal {
+        if !lastSample.isFinite && now - started < 2 { return .waiting }
         guard now - lastSample <= 2 else { return .failed }
         return now - lastSignal < 2 ? .live : .quiet
     }
@@ -85,6 +87,7 @@ private nonisolated final class InputMeter: NSObject, AVCaptureAudioDataOutputSa
                 output.setSampleBufferDelegate(self, queue: queue)
                 guard InputActivity.isExternal(uid: uid) else { result.resume(returning: false); return }
                 self.session = session
+                self.window.started = ProcessInfo.processInfo.systemUptime
                 session.startRunning()
                 result.resume(returning: session.isRunning)
             }
@@ -197,7 +200,10 @@ final class MicrophoneMonitor {
                 meter = nil
                 events.setMeasuring(false)
                 attempted = false
-                signal = .standby
+                switch AVCaptureDevice.authorizationStatus(for: .audio) {
+                case .denied, .restricted: signal = .denied
+                default: signal = .standby
+                }
                 continue
             }
             if let meter {

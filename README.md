@@ -8,7 +8,9 @@ Entstanden als Alternative zu einem Stream Deck, das nur Knöpfe kann: WingDeck 
 
 ## Seiten
 
-Oben wechseln Mac, Zuhause und Deck zwischen den drei Seiten. Das Deck zeigt die Audioauswahl, Spotify und alle Tasten aus `deck.json` ohne Scrollen. Zum Bearbeiten und Neuladen dienen die beiden Schaltflächen oben.
+Oben wechseln Mac, Zuhause und Deck zwischen den drei Seiten. Das Deck zeigt die Audioauswahl, Spotify und alle Tasten aus `deck.json` ohne Scrollen. Änderungen an `deck.json` werden automatisch geladen.
+
+**Mikrofon:** Die Taste schaltet den macOS-Standardeingang stumm. Bietet dieser keine Stummschaltung (z. B. ein iPad über USB), schaltet WingDeck zuerst das interne Mikrofon stumm und wählt es anschließend als Eingang aus. Ein zweiter Druck stellt den vorherigen Eingang wieder her. Apps, die das iPad direkt verwenden, können weiterhin Ton empfangen. Dort die Stummschaltung der jeweiligen App verwenden.
 
 Mit „Bildschirm füllen“ und „Immer im Vordergrund“ überdeckt WingDeck auf dem Nebenbildschirm auch Menüleiste und Dock. Mit ⌃⌥⌘W lässt sich das Dashboard ausblenden.
 

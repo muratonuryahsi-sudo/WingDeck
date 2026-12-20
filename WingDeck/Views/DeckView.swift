@@ -26,7 +26,6 @@ struct DeckView: View {
     @Environment(PlugStore.self) private var plugs
     @Environment(RobotStore.self) private var robot
     @Environment(LightController.self) private var light
-    @Environment(DeckConfigStore.self) private var deckStore
     @Environment(DeckLiveState.self) private var liveState
     @Environment(\.openSettings) private var openSettings
     let runner: ActionRunner
@@ -168,42 +167,34 @@ struct DeckView: View {
 
             pageSwitcherPill(fontSize: fontSize, horizontalPadding: horizontalPadding, compact: compactSwitcher)
 
-            let sectionChips = HStack(spacing: 2) {
-                if navigation.activePage == .deck {
-                    barChip(scrollableChips ? "Bearbeiten" : "Deck bearbeiten", selected: false, fontSize: fontSize, padding: horizontalPadding) {
-                        NSWorkspace.shared.open(deckStore.fileURL)
-                    }
-                    .disabled(deckStore.isDemoMode)
-                    barChip(scrollableChips ? "Laden" : "Neu laden", selected: false, fontSize: fontSize, padding: horizontalPadding) {
-                        deckStore.load()
-                    }
-                    .disabled(deckStore.isDemoMode)
-                } else {
+            // Das Deck ist eine feste Seite ohne Abschnitte: dort keine Chip-Leiste.
+            if navigation.activePage != .deck {
+                let sectionChips = HStack(spacing: 2) {
                     ForEach(navigation.activePage.sections) { section in
                         barChip(section.title, selected: navigation.activeSection == section, fontSize: fontSize, padding: horizontalPadding) {
                             navigation.select(section)
                         }
                     }
                 }
-            }
-            .padding(5)
-            .frame(width: scrollableChips ? nil : (compactSwitcher ? 310 : 360))
+                .padding(5)
+                .frame(width: scrollableChips ? nil : (compactSwitcher ? 310 : 360))
 
-            Group {
-                if scrollableChips {
-                    ScrollView(.horizontal, showsIndicators: false) {
+                Group {
+                    if scrollableChips {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            sectionChips
+                        }
+                    } else {
                         sectionChips
                     }
-                } else {
-                    sectionChips
                 }
+                .background(.ultraThinMaterial, in: Capsule())
+                .background(Color(red: 40 / 255, green: 40 / 255, blue: 48 / 255).opacity(0.35), in: Capsule())
+                .clipShape(Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+                .animation(.easeOut(duration: 0.2), value: navigation.activeSection)
             }
-            .background(.ultraThinMaterial, in: Capsule())
-            .background(Color(red: 40 / 255, green: 40 / 255, blue: 48 / 255).opacity(0.35), in: Capsule())
-            .clipShape(Capsule())
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
-            .animation(.easeOut(duration: 0.2), value: navigation.activeSection)
 
             Button {
                 // Nicht aktivierendes Panel: App erst nach vorne holen, damit die Einstellungen sichtbar werden.
@@ -222,6 +213,11 @@ struct DeckView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Einstellungen")
 
+            // Die Seitenwahl bleibt beim Wechsel aufs Deck an derselben Stelle.
+            if navigation.activePage == .deck && !scrollableChips {
+                Color.clear.frame(width: compactSwitcher ? 310 : 360, height: 1)
+                    .allowsHitTesting(false)
+            }
             Spacer(minLength: 0)
         }
     }

@@ -64,36 +64,6 @@ nonisolated enum SystemCommand: String, Equatable, Sendable, CaseIterable {
     }
 }
 
-/// Reine Umschaltlogik für die Mikrofon-Eingangslautstärke (0 ↔ vorheriger Wert).
-nonisolated struct MicMuteToggle: Equatable, Sendable {
-    static let defaultRestoreVolume = 50
-
-    private(set) var savedVolume: Int?
-
-    init(savedVolume: Int? = nil) {
-        self.savedVolume = savedVolume
-    }
-
-    /// Berechnet die nächste Eingangslautstärke (0…100) und merkt den vorherigen Pegel beim Stummschalten.
-    mutating func nextVolume(currentVolume: Int) -> Int {
-        let clamped = min(max(currentVolume, 0), 100)
-        if clamped > 0 {
-            savedVolume = clamped
-            return 0
-        }
-        if let saved = savedVolume, saved > 0 {
-            return min(saved, 100)
-        }
-        return Self.defaultRestoreVolume
-    }
-
-    /// Ob der gemessene Pegel als stumm gilt.
-    static func isMuted(volume: Int?) -> Bool {
-        guard let volume else { return false }
-        return volume <= 0
-    }
-}
-
 /// Was eine Taste auslöst. JSON-Form: `{ "type": "app", "value": "com.apple.dt.Xcode" }`.
 nonisolated enum DeckAction: Equatable, Sendable, Codable {
     /// App öffnen: Bundle-ID, App-Name (in /Applications) oder Pfad zur .app.

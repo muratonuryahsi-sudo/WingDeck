@@ -6,6 +6,7 @@ extension WidgetGrid {
 
 struct AudioDeviceControls: View {
     @Environment(\.widgetGrid) private var grid
+    @Environment(DeckLiveState.self) private var liveState
     let isDemo: Bool
     let onError: (String) -> Void
     @State private var openRoute: AudioRoute?
@@ -26,32 +27,56 @@ struct AudioDeviceControls: View {
             }
             for await _ in AudioDevices.changes() {
                 selections = AudioDevices.snapshot()
+                liveState.refreshAudio()
             }
         }
     }
 
+    /// Stummschaltung der macOS-Standardgeräte.
+    private var inputMuted: Bool { liveState.isMicMuted }
+    private var outputMuted: Bool { liveState.isOutputMuted == true }
+
     @ViewBuilder private var controls: some View {
-        menu(.input, title: "Mikrofon", symbol: "mic.fill")
-        menu(.output, title: "Ausgabe", symbol: "speaker.wave.2.fill")
+        menu(.input, title: "Mikrofon", symbol: inputMuted ? "mic.slash.fill" : "mic.fill", muted: inputMuted,
+             mutedText: "Standard stumm")
+        menu(.output, title: "Ausgabe", symbol: outputMuted ? "speaker.slash.fill" : "speaker.wave.2.fill",
+             muted: outputMuted, mutedText: "Ton aus")
     }
 
-    private func menu(_ route: AudioRoute, title: String, symbol: String) -> some View {
+    private func menu(_ route: AudioRoute, title: String, symbol: String, muted: Bool, mutedText: String) -> some View {
         let selection = selections[route] ?? AudioSelection()
         let name = selection.selected?.name ?? (selection.devices.isEmpty ? "Kein Gerät" : "Bitte wählen")
         let tint = route == .input ? WidgetPalette.purple : WidgetPalette.cyan
+        let help = route == .input
+            ? "\(name). Die Stummschaltung betrifft das macOS-Standardmikrofon; bei fehlender Gerätesteuerung wechselt "
+                + "WingDeck auf das stumme interne Mikrofon. Apps mit fest gewähltem Mikrofon hören weiter zu."
+            : name
         return Button {
             openRoute = route
         } label: {
             VStack(alignment: .leading, spacing: 4) {
-                HStack {
+                HStack(alignment: .top) {
                     Image(systemName: symbol)
                         .font(.system(size: 20, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .contentTransition(.symbolEffect(.replace))
                         .frame(width: 44, height: 44)
-                        .background(tint.opacity(0.85), in: Circle())
+                        .background(muted ? WidgetPalette.red : tint.opacity(0.85), in: Circle())
                     Spacer()
+                    if muted {
+                        // Deutlicher Dauerhinweis, auch ohne Farbe lesbar.
+                        Text(mutedText)
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(WidgetPalette.red.opacity(0.85), in: Capsule())
+                    }
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.headline)
                         .foregroundStyle(WidgetPalette.secondaryText)
+                        .padding(.top, 4)
                 }
                 Spacer(minLength: 4)
                 Text(title)
@@ -68,7 +93,7 @@ struct AudioDeviceControls: View {
                 AudioRibbon(isInput: route == .input, tint: tint)
                     .padding(.trailing, 54)
                     .frame(height: 76)
-                    .opacity(0.65)
+                    .opacity(muted ? 0 : 0.65)
             }
             .deckSurface(grid)
             .contentShape(Rectangle())
@@ -112,8 +137,9 @@ struct AudioDeviceControls: View {
         .disabled(selection.devices.isEmpty)
         .allowsHitTesting(!isDemo)
         .accessibilityLabel(title)
-        .accessibilityValue(name)
-        .help(name)
+        .accessibilityValue(muted ? "\(name), \(mutedText)" : name)
+        .help(help)
+        .animation(.easeInOut(duration: 0.2), value: muted)
     }
 }
 

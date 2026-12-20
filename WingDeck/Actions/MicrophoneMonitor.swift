@@ -162,7 +162,8 @@ final class MicrophoneMonitor {
         guard !switching, let inputs = AudioDevices.snapshot()[.input] else { return }
         let internalID = inputs.devices.first { AudioDevices.isBuiltIn($0.id) }?.id
         let ipad = inputs.selected?.isUSBPad == true
-        // USB-iPads ohne Mute-Eigenschaft nutzen den stummen Ersatz aus MicrophoneSwitch.
+        // Nur beim manuellen Stummschalten wählt MicrophoneSwitch einen stummen Eingang.
+        // Bei Kabelverlust soll das bereits offene interne Mikrofon übernehmen.
         // Bei vorhandener Eigenschaft ist ein Lesefehler dagegen ein Sperrgrund.
         let hasMute = inputs.selected.map { AudioDevices.hasInputMute($0.id) } ?? false
         let muted = hasMute && AudioDevices.muted(.input, device: inputs.current) != false

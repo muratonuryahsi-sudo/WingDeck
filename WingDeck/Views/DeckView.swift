@@ -2,8 +2,7 @@
 //  DeckView.swift
 //  WingDeck
 //
-//  Hauptansicht: zwei Seiten (Mac · Zuhause) mit je eigenem vertikal scrollendem
-//  Widget-Feed, schwebender Glas-Leiste oben, Wischgeste und seitenspezifischer Tönung.
+//  Hauptansicht: zwei Widget-Feeds und ein festes Deck, schwebender Glas-Leiste oben, Wischgeste und seitenspezifischer Tönung.
 //
 
 import AppKit
@@ -11,7 +10,7 @@ import CoreGraphics
 import Foundation
 import SwiftUI
 
-/// Hauptansicht des Dashboards: zwei Seiten (Mac und Zuhause), pro Seite ein vertikaler Feed,
+/// Hauptansicht des Dashboards: zwei vertikale Feeds (Mac, Zuhause) und ein festes Deck,
 /// schwebende Kapsel-Leiste mit Segmentschalter und Abschnitts-Chips der aktiven Seite.
 struct DeckView: View {
     private enum ActiveDetail: Equatable {
@@ -27,6 +26,7 @@ struct DeckView: View {
     @Environment(PlugStore.self) private var plugs
     @Environment(RobotStore.self) private var robot
     @Environment(LightController.self) private var light
+    @Environment(DeckConfigStore.self) private var deckStore
     @Environment(DeckLiveState.self) private var liveState
     @Environment(\.openSettings) private var openSettings
     let runner: ActionRunner
@@ -49,33 +49,25 @@ struct DeckView: View {
                 DeckBackground(page: navigation.activePage)
 
                 ZStack {
-                    if navigation.activePage == .mac {
-                        PageFeedView(
-                            page: .mac,
-                            grid: grid,
-                            navigation: navigation,
-                            subtitle: { subtitle(for: $0) }
-                        ) { section in
-                            sectionContent(section)
+                    Group {
+                        if navigation.activePage == .deck {
+                            SinglePageDeck(runner: runner)
+                                .padding(.horizontal, grid.margin)
+                                .padding(.top, 76)
+                                .padding(.bottom, grid.spacing)
+                        } else {
+                            PageFeedView(
+                                page: navigation.activePage,
+                                grid: grid,
+                                navigation: navigation,
+                                subtitle: { subtitle(for: $0) }
+                            ) { section in
+                                sectionContent(section)
+                            }
                         }
-                        .transition(.asymmetric(
-                            insertion: .move(edge: .leading).combined(with: .opacity),
-                            removal: .move(edge: .leading).combined(with: .opacity)
-                        ))
-                    } else {
-                        PageFeedView(
-                            page: .home,
-                            grid: grid,
-                            navigation: navigation,
-                            subtitle: { subtitle(for: $0) }
-                        ) { section in
-                            sectionContent(section)
-                        }
-                        .transition(.asymmetric(
-                            insertion: .move(edge: .trailing).combined(with: .opacity),
-                            removal: .move(edge: .trailing).combined(with: .opacity)
-                        ))
                     }
+                    .id(navigation.activePage)
+                    .transition(.opacity.combined(with: .scale(scale: 0.985)))
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
                 .animation(.easeInOut(duration: 0.3), value: navigation.activePage)
@@ -104,10 +96,10 @@ struct DeckView: View {
             dismissOverlays()
         }
         .onAppear {
-            liveState.setActive(navigation.activePage == .mac)
+            liveState.setActive(navigation.activePage == .deck)
         }
         .onChange(of: navigation.activePage) { _, page in
-            liveState.setActive(page == .mac)
+            liveState.setActive(page == .deck)
         }
         .onDisappear {
             liveState.setActive(false)
@@ -168,33 +160,28 @@ struct DeckView: View {
             pageSwitcherPill(fontSize: fontSize, horizontalPadding: horizontalPadding, compact: compactSwitcher)
 
             let sectionChips = HStack(spacing: 2) {
-                ForEach(navigation.activePage.sections) { section in
-                    let isSelected = navigation.activeSection == section
-                    Button {
-                        navigation.select(section)
-                    } label: {
-                        Text(section.title)
-                            .font(.system(size: fontSize, weight: isSelected ? .semibold : .medium))
-                            .foregroundStyle(isSelected ? .black : Color.white.opacity(0.8))
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, horizontalPadding)
-                            .padding(.vertical, 7)
-                            .background {
-                                if isSelected {
-                                    Capsule()
-                                        .fill(Color.white.opacity(0.92))
-                                }
-                            }
-                            .contentShape(Capsule())
+                if navigation.activePage == .deck {
+                    barChip("Deck bearbeiten", selected: false, fontSize: fontSize, padding: horizontalPadding) {
+                        NSWorkspace.shared.open(deckStore.fileURL)
                     }
-                    .buttonStyle(.plain)
+                    .disabled(deckStore.isDemoMode)
+                    barChip("Neu laden", selected: false, fontSize: fontSize, padding: horizontalPadding) {
+                        deckStore.load()
+                    }
+                    .disabled(deckStore.isDemoMode)
+                } else {
+                    ForEach(navigation.activePage.sections) { section in
+                        barChip(section.title, selected: navigation.activeSection == section, fontSize: fontSize, padding: horizontalPadding) {
+                            navigation.select(section)
+                        }
+                    }
                 }
             }
             .padding(5)
+            .frame(width: scrollableChips ? nil : (compactSwitcher ? 310 : 360))
 
             Group {
-                if scrollableChips {
+                if scrollableChips && navigation.activePage != .deck {
                     ScrollView(.horizontal, showsIndicators: false) {
                         sectionChips
                     }
@@ -208,7 +195,6 @@ struct DeckView: View {
             .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
             .animation(.easeOut(duration: 0.2), value: navigation.activeSection)
-            .animation(.easeOut(duration: 0.2), value: navigation.activePage)
 
             Button {
                 // Nicht aktivierendes Panel: App erst nach vorne holen, damit die Einstellungen sichtbar werden.
@@ -229,6 +215,24 @@ struct DeckView: View {
 
             Spacer(minLength: 0)
         }
+    }
+
+    private func barChip(_ title: String, selected: Bool, fontSize: CGFloat, padding: CGFloat,
+                         action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: fontSize, weight: selected ? .semibold : .medium))
+                .foregroundStyle(selected ? .black : Color.white.opacity(0.8))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, padding)
+                .padding(.vertical, 7)
+                .frame(maxWidth: .infinity)
+                .background(selected ? Color.white.opacity(0.92) : .clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private func pageSwitcherPill(fontSize: CGFloat, horizontalPadding: CGFloat, compact: Bool) -> some View {
@@ -786,6 +790,13 @@ struct DeckBackground: View {
                 topLeft: Color(red: 31 / 255, green: 58 / 255, blue: 107 / 255),
                 right: Color(red: 75 / 255, green: 31 / 255, blue: 94 / 255),
                 bottom: Color(red: 15 / 255, green: 74 / 255, blue: 74 / 255)
+            )
+        case .deck:
+            (
+                base: Color(red: 0.035, green: 0.042, blue: 0.073),
+                topLeft: Color(red: 0.16, green: 0.14, blue: 0.34),
+                right: Color(red: 0.04, green: 0.20, blue: 0.27),
+                bottom: Color(red: 0.12, green: 0.10, blue: 0.22)
             )
         case .home:
             (

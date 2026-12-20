@@ -1,0 +1,107 @@
+import CoreAudio
+import Foundation
+
+nonisolated enum AudioRoute: CaseIterable, Sendable {
+    case input, output
+
+    var selector: AudioObjectPropertySelector {
+        switch self {
+        case .input: kAudioHardwarePropertyDefaultInputDevice
+        case .output: kAudioHardwarePropertyDefaultOutputDevice
+        }
+    }
+
+    var scope: AudioObjectPropertyScope {
+        self == .input ? kAudioDevicePropertyScopeInput : kAudioDevicePropertyScopeOutput
+    }
+}
+
+nonisolated struct AudioDevice: Identifiable, Equatable, Sendable {
+    let id: AudioDeviceID
+    let name: String
+}
+
+nonisolated struct AudioSelection: Equatable, Sendable {
+    var devices: [AudioDevice] = []
+    var current: AudioDeviceID?
+
+    var selected: AudioDevice? {
+        devices.first { $0.id == current }
+    }
+}
+
+/// Ändert nur das Standardgerät. WingDeck öffnet keinen Audiostream.
+nonisolated enum AudioDevices {
+    private static let system = AudioObjectID(kAudioObjectSystemObject)
+
+    private static func address(
+        _ selector: AudioObjectPropertySelector,
+        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal
+    ) -> AudioObjectPropertyAddress {
+        .init(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
+    }
+
+    private static func value(
+        _ selector: AudioObjectPropertySelector,
+        device: AudioObjectID = system,
+        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal
+    ) -> UInt32? {
+        var property = address(selector, scope: scope)
+        var result: UInt32 = 0
+        var size = UInt32(MemoryLayout.size(ofValue: result))
+        guard AudioObjectGetPropertyData(device, &property, 0, nil, &size, &result) == noErr else { return nil }
+        return result
+    }
+
+    private static func name(_ id: AudioDeviceID) -> String? {
+        var property = address(kAudioObjectPropertyName)
+        var result: Unmanaged<CFString>?
+        var size = UInt32(MemoryLayout.size(ofValue: result))
+        guard AudioObjectGetPropertyData(id, &property, 0, nil, &size, &result) == noErr,
+              let result else { return nil }
+        return result.takeRetainedValue() as String
+    }
+
+    static func snapshot() -> [AudioRoute: AudioSelection] {
+        var property = address(kAudioHardwarePropertyDevices)
+        var size: UInt32 = 0
+        guard AudioObjectGetPropertyDataSize(system, &property, 0, nil, &size) == noErr, size > 0 else { return [:] }
+        let stride = MemoryLayout<AudioDeviceID>.stride
+        var ids = [AudioDeviceID](repeating: 0, count: Int(size) / stride)
+        guard AudioObjectGetPropertyData(system, &property, 0, nil, &size, &ids) == noErr else { return [:] }
+
+        return Dictionary(uniqueKeysWithValues: AudioRoute.allCases.map { route in
+            let devices = ids.prefix(Int(size) / stride).compactMap { id -> AudioDevice? in
+                guard value(kAudioDevicePropertyDeviceCanBeDefaultDevice, device: id, scope: route.scope) == 1,
+                      let name = name(id) else { return nil }
+                return AudioDevice(id: id, name: name)
+            }
+            return (route, AudioSelection(devices: devices, current: value(route.selector)))
+        })
+    }
+
+    static func select(_ id: AudioDeviceID, for route: AudioRoute) -> Bool {
+        var property = address(route.selector)
+        var device = id
+        return AudioObjectSetPropertyData(system, &property, 0, nil,
+                                          UInt32(MemoryLayout.size(ofValue: device)), &device) == noErr
+    }
+
+    static func changes() -> AsyncStream<Void> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            let selectors = [kAudioHardwarePropertyDevices] + AudioRoute.allCases.map(\.selector)
+            let listener: AudioObjectPropertyListenerBlock = { _, _ in continuation.yield(()) }
+            for selector in selectors {
+                var property = address(selector)
+                AudioObjectAddPropertyListenerBlock(system, &property, .main, listener)
+            }
+            continuation.onTermination = { _ in
+                for selector in selectors {
+                    var property = address(selector)
+                    AudioObjectRemovePropertyListenerBlock(system, &property, .main, listener)
+                }
+            }
+            continuation.yield(())
+        }
+    }
+}

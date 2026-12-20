@@ -2,7 +2,7 @@
 //  PagesAndDeckTests.swift
 //  WingDeckTests
 //
-//  Tests für Seiten (Mac/Zuhause), Hotkey-Reihenfolge, deck.json-Kompatibilität,
+//  Tests für Seiten (Mac/Zuhause/Deck), Hotkey-Reihenfolge, deck.json-Kompatibilität,
 //  neue Aktionstypen, Gruppenableitung, Timer-Format, Favicon-Kandidaten und Mikro-Umschaltung.
 //
 
@@ -14,14 +14,15 @@ import Testing
 // MARK: - Seiten & Hotkeys
 
 struct DeckPageAndSectionTests {
-    @Test func ordnetAbschnitteDenZweiSeitenZu() {
-        #expect(DeckPage.allCases == [.mac, .home])
+    @Test func ordnetAbschnitteDenDreiSeitenZu() {
+        #expect(DeckPage.allCases == [.mac, .home, .deck])
         #expect(DeckPage.mac.title == "Mac")
         #expect(DeckPage.mac.symbol == "laptopcomputer")
         #expect(DeckPage.home.title == "Zuhause")
         #expect(DeckPage.home.symbol == "house.fill")
 
-        #expect(DeckPage.mac.sections == [.agents, .pulls, .system, .usage, .actions])
+        #expect(DeckPage.mac.sections == [.agents, .pulls, .system, .usage])
+        #expect(DeckPage.deck.sections == [.actions])
         #expect(DeckPage.home.sections == [.light, .robot, .power])
 
         for page in DeckPage.allCases {
@@ -65,11 +66,26 @@ struct DeckPageAndSectionTests {
         #expect(PageSwipeDetector.targetPage(from: .home, translation: CGSize(width: 90, height: -15)) == .mac)
         // Am Rand passiert nichts.
         #expect(PageSwipeDetector.targetPage(from: .mac, translation: CGSize(width: 120, height: 0)) == nil)
-        #expect(PageSwipeDetector.targetPage(from: .home, translation: CGSize(width: -120, height: 0)) == nil)
+        #expect(PageSwipeDetector.targetPage(from: .home, translation: CGSize(width: -120, height: 0)) == .deck)
+        #expect(PageSwipeDetector.targetPage(from: .deck, translation: CGSize(width: 120, height: 0)) == .home)
+        #expect(PageSwipeDetector.targetPage(from: .deck, translation: CGSize(width: -120, height: 0)) == nil)
         // Zu kurz (< 80 pt).
         #expect(PageSwipeDetector.targetPage(from: .mac, translation: CGSize(width: -60, height: 0)) == nil)
         // Diagonal / eher vertikal darf beim Scrollen nicht umschalten.
         #expect(PageSwipeDetector.targetPage(from: .mac, translation: CGSize(width: -85, height: 70)) == nil)
+    }
+
+    @MainActor
+    @Test func deckÜbernimmtFrüherenMacAbschnitt() {
+        let defaults = UserDefaults(suiteName: "DeckMigration-\(UUID())")!
+        defaults.set("Mac", forKey: DeckPage.storageKey)
+        defaults.set("Deck", forKey: DeckSection.storageKey)
+        let nav = DeckNavigation(defaults: defaults, persistsSelection: true)
+        #expect(nav.activePage == .deck)
+        nav.selectPage(.home)
+        nav.select(.actions)
+        #expect(nav.activePage == .deck)
+        #expect(nav.activeSection == .actions)
     }
 
     @MainActor
@@ -303,18 +319,53 @@ struct DeckUtilityTests {
         #expect(SpotifyState.parse(scriptOutput: "") == nil)
     }
 
-    @Test func tastenRasterLeitetSpaltenUndMindestgroesseAusWidgetGridAb() {
-        let portrait = DeckKeyLayout(grid: WidgetGrid(containerWidth: 768, orientation: .portrait))
-        #expect(portrait.columns == 4)
-        #expect(portrait.keySize >= DeckKeyLayout.minKeySize)
+    @Test func deckPasstOhneScrollenInDieVerfügbareHöhe() {
+        #expect(SinglePageDeck.scale(content: 0, available: 900) == 1)
+        #expect(SinglePageDeck.scale(content: 800, available: 900) == 1)
+        #expect(SinglePageDeck.scale(content: 1200, available: 900) == 0.75)
+    }
 
-        let landscapeWide = DeckKeyLayout(grid: WidgetGrid(containerWidth: 1366, orientation: .landscape))
-        #expect((6...8).contains(landscapeWide.columns))
-        #expect(landscapeWide.keySize >= DeckKeyLayout.minKeySize)
+    @Test func nurHoheMonitoreVerteilenAppsAufZweiReihen() {
+        let apps = DeckButtonGroup(name: "Apps", buttons: Array(repeating: DeckButton(title: "A", action: .app("A")), count: 8))
+        let portrait = WidgetGrid(containerWidth: 1080, orientation: .portrait)
+        let sidecar = WidgetGrid(containerWidth: 1324, orientation: .landscape)
+        #expect(DeckKeyLayout(grid: portrait, availableHeight: 1828).columnCount(for: apps) == 4)
+        #expect(DeckKeyLayout(grid: sidecar, availableHeight: 897).columnCount(for: apps) == 8)
+    }
 
-        let landscapeCompact = DeckKeyLayout(grid: WidgetGrid(containerWidth: 720, orientation: .landscape))
-        #expect(landscapeCompact.columns == 6)
-        #expect(landscapeCompact.keySize >= DeckKeyLayout.minKeySize)
+    @Test func deckZeigtNurBelegteBereiche() {
+        #expect(DeckArea.visible(in: []) == [.audio])
+        let button = DeckButton(title: "Test", action: .app("Test"))
+        let custom = DeckButtonGroup(name: "Eigene Gruppe", buttons: [button])
+        #expect(DeckArea.visible(in: [custom]) == [.audio, .shortcuts])
+        let config = DeckConfig.default.groupedButtons() + [custom]
+        #expect(DeckArea.visible(in: config) == [.audio, .apps, .controls, .shortcuts])
+    }
+
+    @Test func medienUndSystemTeilenNurImQuerformatEineZeile() {
+        let groups = DeckConfig.default.groupedButtons().filter { DeckArea.area(for: $0) == .controls }
+        let portrait = DeckKeyLayout(grid: WidgetGrid(containerWidth: 1080, orientation: .portrait))
+        let landscape = DeckKeyLayout(grid: WidgetGrid(containerWidth: 1280, orientation: .landscape))
+        #expect(portrait.rows(groups).count == 2)
+        #expect(landscape.rows(groups).count == 1)
+        for group in groups {
+            #expect(landscape.groupWidth(group, in: groups) == landscape.grid.frame(for: .medium).width)
+        }
+    }
+
+    @Test func tastenRasterFülltZeilenOhneVerlust() {
+        let groups = DeckConfig.default.groupedButtons()
+        for width: CGFloat in [360, 720, 768, 1080, 1366] {
+            let layout = DeckKeyLayout(grid: WidgetGrid(containerWidth: width, orientation: .portrait))
+            let rows = layout.rows(groups)
+            #expect(rows.flatMap { $0 }.map(\.name).sorted() == groups.map(\.name).sorted())
+            for row in rows {
+                let widths = row.map { layout.groupWidth($0, in: row) }
+                let sum = widths.reduce(0, +) + CGFloat(row.count - 1) * layout.grid.spacing
+                #expect(abs(sum - layout.width) < 0.01)
+                #expect(widths.allSatisfy { $0 >= DeckKeyLayout.minKeySize })
+            }
+        }
     }
 }
 

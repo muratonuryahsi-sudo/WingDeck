@@ -28,6 +28,15 @@ struct DisplaySelectionTests {
         isMain: false
     )
 
+    @Test func vollbildIgnoriertDockUndMenüleiste() {
+        #expect(ipad.dashboardFrame(fillScreen: true) == ipad.frame)
+        #expect(ipad.visibleFrame.contains(ipad.dashboardFrame(fillScreen: false)))
+        #expect(ipad.coversSystemBars(fillScreen: true, alwaysOnTop: true))
+        #expect(!ipad.coversSystemBars(fillScreen: false, alwaysOnTop: true))
+        #expect(!ipad.coversSystemBars(fillScreen: true, alwaysOnTop: false))
+        #expect(!lg.coversSystemBars(fillScreen: true, alwaysOnTop: true))
+    }
+
     @Test func bevorzugterBildschirmWirdGewaehlt() {
         let chosen = DisplaySelection.choose(preferredName: "Sidecar Display", from: [lg, zowie, ipad])
         #expect(chosen == ipad)

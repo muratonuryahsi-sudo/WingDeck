@@ -8,17 +8,21 @@ Entstanden als Alternative zu einem Stream Deck, das nur Knöpfe kann: WingDeck 
 
 ## Seiten
 
+Oben wechseln Mac, Zuhause und Deck zwischen den drei Seiten. Das Deck zeigt die Audioauswahl, Spotify und alle Tasten aus `deck.json` ohne Scrollen. Zum Bearbeiten und Neuladen dienen die beiden Schaltflächen oben.
+
+Mit „Bildschirm füllen“ und „Immer im Vordergrund“ überdeckt WingDeck auf dem Nebenbildschirm auch Menüleiste und Dock. Mit ⌃⌥⌘W lässt sich das Dashboard ausblenden.
+
 | Seite | Inhalt |
 |---|---|
 | **System** | CPU, Arbeitsspeicher, Akku, Netzwerk, Laufzeit, Laufwerke und die Prozesse mit der höchsten Last |
-| **Actions** | Frei belegbare Knöpfe: Apps, Dateien, URLs, Kurzbefehle, Shell-Skripte, Tastenkombinationen, Licht |
+| **Deck** | Mikrofon und Audioausgabe des Mac wählen, einschließlich des iPhone-Mikrofons über die Integrationskamera. Frei belegbare Knöpfe: Apps, Dateien, URLs, Kurzbefehle, Shell-Skripte, Tastenkombinationen, Licht |
 | **Light** | Govee-Leuchte über die lokale LAN-API: Ein/Aus, Helligkeit, Weißton, Farbe, Segmente, Szenen |
 | **AI** | Verbleibende Limits und Reset-Zeiten je Zeitfenster für Claude, Codex, Copilot und Antigravity |
 | **Strom** | Drei Smart-Life-Steckdosen: Live-Leistung, Kosten heute/gestern/Monat, Hochrechnung, 30-Tage-Verlauf, Schalten mit Sicherheitsabfrage |
 | **Roborock** | Status, Akku, Start/Pause/Station, Räume und Modus (Saugen, Wischen, Stärke, Wasser), Verbrauchsteile, letzte Reinigungen |
 
 Bedienung per Finger wie am iPhone: Seiten folgen dem Wischen und rasten ein. Dazu globale Tastenkürzel
-(⌃⌥⌘W ein-/ausblenden, ⌃⌥⌘→ nächster Bildschirm, ⌃⌥⌘1–6 Seite wählen).
+(⌃⌥⌘W ein-/ausblenden, ⌃⌥⌘→ nächster Bildschirm, ⌃⌥⌘1–4 Mac, ⌃⌥⌘5 Deck, ⌃⌥⌘6–8 Zuhause).
 
 ## Technik
 

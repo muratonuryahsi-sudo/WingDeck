@@ -29,6 +29,15 @@ nonisolated struct DisplayInfo: Equatable, Identifiable, Sendable {
 
     var orientation: Orientation { Orientation(size: frame.size) }
 
+    func dashboardFrame(fillScreen: Bool) -> CGRect {
+        if fillScreen { return frame }
+        return visibleFrame.insetBy(dx: visibleFrame.width * 0.1, dy: visibleFrame.height * 0.1)
+    }
+
+    func coversSystemBars(fillScreen: Bool, alwaysOnTop: Bool) -> Bool {
+        fillScreen && alwaysOnTop && !isMain
+    }
+
     var resolutionText: String { "\(Int(frame.width)) × \(Int(frame.height))" }
 }
 

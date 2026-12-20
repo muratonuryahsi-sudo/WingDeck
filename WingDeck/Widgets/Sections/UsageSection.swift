@@ -115,26 +115,17 @@ struct UsageSection: View {
         // Primäres Meter: höchster effektiver Verbrauch, bei Gleichstand das erste.
         if let meter = primaryMeter(in: usage.meters, at: now) {
             let remaining = min(max(1 - meter.effectiveUsed(at: now), 0), 1)
-            // Veraltete Werte (z. B. Claude-Bridge seit Tagen ohne Update) nicht als aktuell ausgeben.
-            if let age = UsageFreshness.staleAge(updatedAt: usage.updatedAt, now: now) {
-                return GaugeEntry(
-                    id: entryID,
-                    fraction: remaining,
-                    color: WidgetPalette.secondaryText,
-                    centerText: "\(Int((remaining * 100).rounded())) %",
-                    sourceID: sourceID,
-                    title: usage.name,
-                    subtitle: "Stand vor \(shortCountdown(to: now, from: now.addingTimeInterval(-age)))"
-                )
-            }
+            let age = UsageFreshness.staleAge(updatedAt: usage.updatedAt, now: now)
+            let windows = usage.meters.sorted { $0.title != "Woche" && $1.title == "Woche" }
             return GaugeEntry(
                 id: entryID,
                 fraction: remaining,
-                color: color,
+                color: age == nil ? color : WidgetPalette.secondaryText,
                 centerText: "\(Int((remaining * 100).rounded())) %",
                 sourceID: sourceID,
                 title: usage.name,
-                subtitle: subtitle(for: meter, now: now)
+                subtitle: age.map { "Stand vor \(shortCountdown(to: now, from: now.addingTimeInterval(-$0)))" } ?? "",
+                windows: windows.map { GaugeWindow(meter: $0, now: now) }
             )
         }
 
@@ -168,12 +159,6 @@ struct UsageSection: View {
 
     private func isUnlimited(_ usage: ProviderUsage) -> Bool {
         usage.detail?.localizedCaseInsensitiveContains("unbegrenzt") == true
-    }
-
-    private func subtitle(for meter: UsageMeter, now: Date) -> String {
-        guard let reset = meter.resetsAt else { return meter.title }
-        if reset <= now { return "Zurückgesetzt" }
-        return "Reset \(shortCountdown(to: reset, from: now))"
     }
 
     private func shortCountdown(to date: Date, from now: Date) -> String {
@@ -232,6 +217,30 @@ private nonisolated struct GaugeEntry: Identifiable, Sendable {
     let sourceID: String
     let title: String
     let subtitle: String
+    var windows: [GaugeWindow] = []
+}
+
+/// Gleiche Reihenfolge für alle Anbieter, unabhängig vom aktuellen Verbrauch.
+nonisolated struct GaugeWindow: Sendable {
+    let title: String
+    let remaining: String
+    let countdown: String
+    var description: String {
+        let reset = countdown == "–" ? "Reset unbekannt" : "Reset in \(countdown)"
+        return "\(title), \(remaining) übrig, \(reset)"
+    }
+
+    init(meter: UsageMeter, now: Date) {
+        title = meter.title
+        remaining = "\(Int(((1 - meter.effectiveUsed(at: now)) * 100).rounded())) %"
+        countdown = meter.resetsAt.map { reset in
+            if reset <= now { return "jetzt" }
+            return UsageMeter.countdown(to: reset, from: now)
+                .replacingOccurrences(of: " min", with: "m")
+                .replacingOccurrences(of: " h", with: "h")
+                .replacingOccurrences(of: " T", with: "T")
+        } ?? "–"
+    }
 }
 
 /// Ring mit echtem App-Logo in der Mitte, darunter Prozent, Name und Reset.
@@ -269,19 +278,42 @@ private struct UsageGauge: View {
             .frame(width: diameter, height: diameter)
             .padding(.bottom, 4)
 
-            Text(entry.centerText)
-                .font(.system(size: 24, weight: .bold, design: .rounded))
-                .monospacedDigit()
-                .foregroundStyle(.white)
             Text(entry.title)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            Text(entry.subtitle)
-                .font(.system(size: 12))
-                .foregroundStyle(WidgetPalette.secondaryText)
-                .lineLimit(1)
+            if entry.windows.isEmpty {
+                Text(entry.centerText)
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+            } else {
+                VStack(spacing: 4) {
+                    ForEach(Array(entry.windows.enumerated()), id: \.offset) { _, window in
+                        HStack(spacing: 4) {
+                            Text(window.title).foregroundStyle(WidgetPalette.secondaryText)
+                            Spacer(minLength: 0)
+                            Text(window.remaining).bold().foregroundStyle(entry.color.mix(with: .white, by: 0.25))
+                            Spacer(minLength: 0)
+                            Text(window.countdown).foregroundStyle(.white)
+                        }
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel(window.description)
+                    }
+                }
+                .frame(maxWidth: 154)
+                .padding(.horizontal, 6)
+                .help("Verbleibendes Kontingent · Zeit bis zum Reset")
+            }
+            if !entry.subtitle.isEmpty {
+                Text(entry.subtitle)
+                    .font(.system(size: 12))
+                    .foregroundStyle(WidgetPalette.secondaryText)
+                    .lineLimit(1)
+            }
         }
     }
 }

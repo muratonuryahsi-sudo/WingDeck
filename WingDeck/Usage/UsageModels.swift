@@ -206,56 +206,45 @@ nonisolated enum ClaudeUsage {
             return UsageMeter(title: title, usedFraction: used / 100,
                               resetsAt: window.resets_at.map(Date.init(timeIntervalSince1970:)))
         }
+        guard !meters.isEmpty else { throw UsageError(message: "Claude: Keine Limits in der Bridge") }
         return ProviderUsage(name: "Claude", meters: meters,
                              updatedAt: file.updated_at.map(Date.init(timeIntervalSince1970:)))
     }
 
-    // MARK: Direktabfrage (inoffiziell)
-
-    /// Antwort von https://api.anthropic.com/api/oauth/usage, wie sie Claude Code selbst nutzt.
-    static func parseOAuth(_ data: Data, at now: Date) throws -> ProviderUsage {
-        struct Window: Decodable { let utilization: Double?; let utilization_precise: Double?; let resets_at: String? }
-        struct Response: Decodable { let five_hour: Window?; let seven_day: Window? }
-        let response = try JSONDecoder().decode(Response.self, from: data)
-        let windows: [(String, Window?)] = [("5 Std", response.five_hour), ("Woche", response.seven_day)]
-        let meters = windows.compactMap { title, window -> UsageMeter? in
-            guard let window, let used = window.utilization_precise ?? window.utilization else { return nil }
-            return UsageMeter(title: title, usedFraction: used / 100, resetsAt: window.resets_at.flatMap(parseDate))
+    /// /usage liefert auch im JSON-Modus die Limits als formatierten Text.
+    static func parseCLI(_ data: Data, at now: Date) throws -> ProviderUsage {
+        struct Reply: Decodable { let result: String; let is_error: Bool? }
+        let invalid = UsageError(message: "Claude: Keine lesbaren Limits von /usage")
+        guard let reply = try? JSONDecoder().decode(Reply.self, from: data),
+              reply.is_error != true else { throw invalid }
+        var meters: [UsageMeter] = []
+        for (prefix, title) in [("Current session:", "5 Std"), ("Current week (all models):", "Woche")] {
+            guard let line = reply.result.split(whereSeparator: \.isNewline).first(where: { $0.hasPrefix(prefix) }) else { continue }
+            guard let match = line.dropFirst(prefix.count).prefixMatch(of: /\s*([0-9]+(?:\.[0-9]+)?)%\s+used/),
+                  let percent = Double(match.1), (0...100).contains(percent) else { throw invalid }
+            let reset = resetDate(String(line), now: now)
+            if line.contains("resets "), reset == nil { throw invalid }
+            meters.append(UsageMeter(title: title, usedFraction: percent / 100, resetsAt: reset))
         }
-        guard !meters.isEmpty else { throw UsageError(message: "Claude: Antwort ohne Limits") }
-        return ProviderUsage(name: "Claude", meters: meters, updatedAt: now)
+        guard !meters.isEmpty else { throw invalid }
+        return ProviderUsage(name: "Claude", meters: meters, detail: "Claude Code", updatedAt: now)
     }
 
-    struct OAuthToken: Equatable, Sendable {
-        let accessToken: String
-        let expiresAt: Date?
-    }
-
-    /// Inhalt des Keychain-Eintrags „Claude Code-credentials“.
-    static func token(fromCredentials data: Data) throws -> OAuthToken {
-        struct Credentials: Decodable {
-            struct OAuth: Decodable { let accessToken: String; let expiresAt: Double? }
-            let claudeAiOauth: OAuth?
+    /// Die CLI lässt Jahr und bei vollen Stunden auch Minuten weg.
+    private static func resetDate(_ line: String, now: Date) -> Date? {
+        guard let match = line.firstMatch(of: /resets ([A-Za-z]+ [0-9]+) at ([0-9]+(?::[0-9]+)?[ap]m) \(([^)]+)\)/),
+              let zone = TimeZone(identifier: String(match.3)) else { return nil }
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = zone
+        let year = calendar.component(.year, from: now)
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.timeZone = zone
+        formatter.dateFormat = match.2.contains(":") ? "yyyy MMM d h:mma" : "yyyy MMM d ha"
+        for candidate in [year, year + 1] {
+            if let date = formatter.date(from: "\(candidate) \(match.1) \(match.2)"),
+               (-60.0...691200.0).contains(date.timeIntervalSince(now)) { return date }
         }
-        guard let oauth = try JSONDecoder().decode(Credentials.self, from: data).claudeAiOauth else {
-            throw UsageError(message: "Claude: kein OAuth-Token im Schlüsselbund")
-        }
-        return OAuthToken(accessToken: oauth.accessToken,
-                          expiresAt: oauth.expiresAt.map { Date(timeIntervalSince1970: $0 / 1000) })
-    }
-
-    /// ISO 8601 mit Mikrosekunden („2026-12-11T03:00:00.820722+00:00“).
-    private static func parseDate(_ text: String) -> Date? {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: text) { return date }
-        // ISO8601DateFormatter versteht nur Millisekunden: Nachkommastellen kürzen.
-        if let dot = text.firstIndex(of: "."),
-           let zone = text[dot...].firstIndex(where: { $0 == "+" || $0 == "-" || $0 == "Z" }) {
-            let fraction = text[text.index(after: dot)..<zone].prefix(3)
-            if let date = formatter.date(from: String(text[..<dot]) + "." + fraction + String(text[zone...])) { return date }
-        }
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: text)
+        return nil
     }
 }

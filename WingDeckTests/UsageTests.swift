@@ -81,27 +81,6 @@ struct ClaudeUsageTests {
     }
 }
 
-struct ClaudeOAuthUsageTests {
-    @Test func liestUsageEndpunkt() throws {
-        let json = #"{"five_hour":{"utilization":62.0,"utilization_precise":61.9,"resets_at":"2026-12-11T03:00:00.820722+00:00"},"seven_day":{"utilization":9.0,"resets_at":"2026-12-15T22:00:00.820747+00:00"},"seven_day_opus":null}"#
-        let now = Date(timeIntervalSince1970: 1_796_947_000)
-        let usage = try ClaudeUsage.parseOAuth(Data(json.utf8), at: now)
-        #expect(usage.meters.map(\.title) == ["5 Std", "Woche"])
-        #expect(abs(usage.meters[0].usedFraction - 0.619) < 0.0001)
-        #expect(abs(usage.meters[1].usedFraction - 0.09) < 0.0001)
-        let reset = try #require(usage.meters[0].resetsAt)
-        #expect(abs(reset.timeIntervalSince1970 - 1_796_958_000.82) < 0.01)
-        #expect(usage.updatedAt == now)
-    }
-
-    @Test func tokenAusKeychainJSON() throws {
-        let json = #"{"claudeAiOauth":{"accessToken":"abc","refreshToken":"r","expiresAt":2000000}}"#
-        let token = try ClaudeUsage.token(fromCredentials: Data(json.utf8))
-        #expect(token.accessToken == "abc")
-        #expect(token.expiresAt == Date(timeIntervalSince1970: 2000))
-    }
-}
-
 struct UsageMeterTests {
     @Test func abgelaufenesFensterGiltAlsLeer() {
         let now = Date(timeIntervalSince1970: 1000)
@@ -117,5 +96,52 @@ struct UsageMeterTests {
         #expect(UsageMeter.countdown(to: Date(timeIntervalSince1970: 3 * 3600 + 20 * 60), from: now) == "3 h 20 min")
         #expect(UsageMeter.countdown(to: Date(timeIntervalSince1970: 2 * 86400 + 5 * 3600), from: now) == "2 T 5 h")
         #expect(UsageMeter.countdown(to: Date(timeIntervalSince1970: -5), from: now) == "jetzt")
+    }
+}
+
+struct ClaudeCLITests {
+    @Test func beideFensterMitJahreswechsel() throws {
+        let data = Data(#"{"result":"Current session: 34% used · 4h 59m of 5h · resets Dec 31 at 3:20pm (Europe/Berlin)\nCurrent week (all models): 49% used · day 5 of 7 · resets Jan 2 at 11pm (Europe/Berlin)\nCurrent week (Sonnet only): 1% used"}"#.utf8)
+        let now = try Date("2026-12-31T14:10:00Z", strategy: .iso8601)
+        let usage = try ClaudeUsage.parseCLI(data, at: now)
+        let week = try Date("2027-01-02T22:00:00Z", strategy: .iso8601)
+        #expect(usage.meters == [
+            UsageMeter(title: "5 Std", usedFraction: 0.34, resetsAt: now.addingTimeInterval(600)),
+            UsageMeter(title: "Woche", usedFraction: 0.49, resetsAt: week)
+        ])
+        #expect(usage.updatedAt == now)
+        let rows = usage.meters.map { GaugeWindow(meter: $0, now: now) }
+        #expect(rows.map(\.remaining) == ["66 %", "51 %"])
+        #expect(rows.map(\.countdown) == ["10m", "2T 7h"])
+    }
+
+    @Test func fehlerUeberschreibenKeineMessung() {
+        for json in [#"{"result":"Login required"}"#, #"{"result":"Current session: 101% used"}"#,
+                     #"{"result":"Current session: 5% used · resets tomorrow"}"#,
+                     #"{"is_error":true,"result":"Current session: 5% used"}"#, "{}"] {
+            #expect(throws: UsageError.self) { try ClaudeUsage.parseCLI(Data(json.utf8), at: Date()) }
+        }
+    }
+
+    @Test func fensterOhneReset() throws {
+        let data = Data(#"{"result":"Current week (all models): 0% used"}"#.utf8)
+        let usage = try ClaudeUsage.parseCLI(data, at: Date())
+        #expect(usage.meters == [UsageMeter(title: "Woche", usedFraction: 0, resetsAt: nil)])
+    }
+}
+
+struct ClaudeProcessTests {
+    @Test func zeitlimitBeendetHaengendenAufruf() throws {
+        let process = Process()
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.executableURL = URL(fileURLWithPath: "/bin/sleep")
+        process.arguments = ["5"]
+        try process.run()
+        #expect(throws: UsageError.self) {
+            try CommandLine.readClaude(process, output: pipe.fileHandleForReading, timeout: 0.1)
+        }
+        process.waitUntilExit()
+        #expect(process.terminationStatus == SIGKILL)
     }
 }

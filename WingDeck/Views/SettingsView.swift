@@ -154,7 +154,7 @@ private struct ConnectionSettings: View {
             }
             Section("Claude") {
                 status("Statusline-Bridge eingerichtet (nur Claude Code im Terminal)", ok: bridgeInstalled)
-                Text("Der KI-Bereich fragt Claude zusätzlich direkt ab; dafür einmal den Schlüsselbund-Zugriff erlauben.")
+                Text("WingDeck liest die Limits alle fünf Minuten über Claude Code (/usage). Die Anmeldung verwaltet Claude Code.")
                     .font(.callout).foregroundStyle(.secondary)
             }
         }

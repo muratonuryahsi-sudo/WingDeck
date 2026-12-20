@@ -13,7 +13,7 @@ Entstanden als Alternative zu einem Stream Deck, das nur Knöpfe kann: WingDeck 
 | **System** | CPU, Arbeitsspeicher, Akku, Netzwerk, Laufzeit, Laufwerke und die Prozesse mit der höchsten Last |
 | **Actions** | Frei belegbare Knöpfe: Apps, Dateien, URLs, Kurzbefehle, Shell-Skripte, Tastenkombinationen, Licht |
 | **Light** | Govee-Leuchte über die lokale LAN-API: Ein/Aus, Helligkeit, Weißton, Farbe, Segmente, Szenen |
-| **AI** | Verbleibende Limits und Reset-Countdown für Claude, Codex, Copilot und Antigravity |
+| **AI** | Verbleibende Limits und Reset-Zeiten je Zeitfenster für Claude, Codex, Copilot und Antigravity |
 | **Strom** | Drei Smart-Life-Steckdosen: Live-Leistung, Kosten heute/gestern/Monat, Hochrechnung, 30-Tage-Verlauf, Schalten mit Sicherheitsabfrage |
 | **Roborock** | Status, Akku, Start/Pause/Station, Räume und Modus (Saugen, Wischen, Stärke, Wasser), Verbrauchsteile, letzte Reinigungen |
 

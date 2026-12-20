@@ -7,7 +7,6 @@
 
 import Foundation
 import Observation
-import Security
 
 @Observable
 final class UsageStore {
@@ -32,9 +31,11 @@ final class UsageStore {
 
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var lastSlowRefresh = Date.distantPast
-    /// Letzte erfolgreiche Direktabfrage bei Claude und deren Fehler.
+    /// Letzte erfolgreiche CLI-Abfrage bei Claude und deren Fehler.
     @ObservationIgnored private var claudePolled: ProviderUsage?
     @ObservationIgnored private var claudePollError: Error?
+    @ObservationIgnored private var claudeFailures = 0
+    @ObservationIgnored private var nextClaudePoll = Date.distantPast
     /// gh und agy fragen Server ab: höchstens alle 5 Minuten.
     private static let slowInterval: TimeInterval = 300
 
@@ -65,19 +66,26 @@ final class UsageStore {
             lastSlowRefresh = Date()
             async let copilot = Self.capture { try await Self.loadCopilot() }
             async let antigravity = Self.capture { try await Self.loadAntigravity() }
-            async let claudePoll = Self.capture { try await Self.pollClaude() }
+            let poll = force || Date() >= nextClaudePoll
+            async let claudePoll = poll ? Self.capture { try await Self.pollClaude() } : nil
             update("Copilot", with: await copilot)
             update("Antigravity", with: await antigravity)
             switch await claudePoll {
+            case nil: break
             case .success(let usages):
+                claudeFailures = 0
+                nextClaudePoll = .distantPast
                 claudePolled = usages.first
                 claudePollError = nil
             case .failure(let error):
+                claudeFailures = min(claudeFailures + 1, 4)
+                let delay = min(Self.slowInterval * pow(2.0, Double(claudeFailures - 1)), 1800)
+                nextClaudePoll = lastSlowRefresh.addingTimeInterval(delay)
                 claudePollError = error
             }
         }
         update("Claude", with: Self.newestClaude(bridge: await claude, polled: claudePolled, pollError: claudePollError))
-        // Sind die angezeigten Werte veraltet, den Grund der fehlgeschlagenen Direktabfrage zeigen statt ihn zu schlucken.
+        // Sind die angezeigten Werte veraltet, den Grund der fehlgeschlagenen CLI-Abfrage zeigen statt ihn zu schlucken.
         if let pollError = claudePollError,
            let index = sources.firstIndex(where: { $0.id == "Claude" }),
            UsageFreshness.staleAge(updatedAt: sources[index].usages.first?.updatedAt, now: Date()) != nil {
@@ -103,7 +111,7 @@ final class UsageStore {
         do { return .success(try await work()) } catch { return .failure(error) }
     }
 
-    /// Claude hat zwei Quellen: Bridge-Datei (nur bei Claude Code im Terminal) und Direktabfrage.
+    /// Claude hat zwei Quellen: Bridge-Datei (nur bei Claude Code im Terminal) und CLI-Abfrage.
     /// Angezeigt wird die frischere; ein Fehler nur, wenn keine Quelle Werte hat.
     private static func newestClaude(bridge: Result<[ProviderUsage], Error>, polled: ProviderUsage?,
                                      pollError: Error?) -> Result<[ProviderUsage], Error> {
@@ -118,36 +126,14 @@ final class UsageStore {
 
     // MARK: - Quellen
 
-    /// Fragt die Limits so ab, wie Claude Code es selbst tut (inoffiziell). Liest nur das Token aus dem
-    /// Schlüsselbund und erneuert es nie, damit Claude Codes eigene Anmeldung unberührt bleibt.
+    /// Anmeldung und Tokenwechsel bleiben vollständig bei Claude Code.
     private nonisolated static func pollClaude() async throws -> [ProviderUsage] {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: "Claude Code-credentials",
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne,
-        ]
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
-        guard status == errSecSuccess, let data = result as? Data else {
-            throw UsageError(message: "Claude-Anmeldung im Schlüsselbund nicht lesbar (\(status))")
-        }
-        let token = try ClaudeUsage.token(fromCredentials: data)
-        if let expires = token.expiresAt, expires <= Date() {
-            throw UsageError(message: "Claude-Token abgelaufen: Claude Code einmal benutzen, dann erneuert es sich")
-        }
-        var request = URLRequest(url: URL(string: "https://api.anthropic.com/api/oauth/usage")!)
-        request.timeoutInterval = 15
-        request.setValue("Bearer \(token.accessToken)", forHTTPHeaderField: "Authorization")
-        request.setValue("oauth-2025-04-20", forHTTPHeaderField: "anthropic-beta")
-        let (body, response) = try await URLSession.shared.data(for: request)
-        let code = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard code == 200 else {
-            throw UsageError(message: code == 401
-                ? "Claude-Token abgelaufen: Claude Code einmal benutzen, dann erneuert es sich"
-                : "Claude-Abfrage fehlgeschlagen (HTTP \(code))")
-        }
-        return [try ClaudeUsage.parseOAuth(body, at: Date())]
+        let start = Date()
+        let output = try await CommandLine.run("claude", [
+            "-p", "/usage", "--output-format", "json", "--tools", "",
+            "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence"
+        ], timeout: 20)
+        return [try ClaudeUsage.parseCLI(output, at: start)]
     }
 
     private nonisolated static func loadClaude() async throws -> [ProviderUsage] {
@@ -197,8 +183,25 @@ final class UsageStore {
 nonisolated enum CommandLine {
     private static let searchPaths = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
 
+    /// Desktop installiert die CLI in einem versions- und buildabhängigen Unterordner.
+    static func claudePath(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String? {
+        let files = FileManager.default
+        let root = home.appending(path: "Library/Application Support/Claude/claude-code")
+        let versions = (try? files.contentsOfDirectory(atPath: root.path)) ?? []
+        for version in versions.sorted(by: { $0.compare($1, options: .numeric) == .orderedDescending }) {
+            let folder = root.appending(path: version)
+            for build in (try? files.contentsOfDirectory(atPath: folder.path)) ?? [] {
+                let path = folder.appending(path: "\(build)/claude.app/Contents/MacOS/claude").path
+                if files.isExecutableFile(atPath: path) { return path }
+            }
+        }
+        let local = home.appending(path: ".local/bin/claude").path
+        return files.isExecutableFile(atPath: local) ? local : nil
+    }
+
     static func run(_ tool: String, _ arguments: [String], timeout: TimeInterval = 30) async throws -> Data {
-        guard let path = searchPaths.map({ "\($0)/\(tool)" }).first(where: FileManager.default.isExecutableFile) else {
+        let preferred = tool == "claude" ? claudePath() : nil
+        guard let path = preferred ?? searchPaths.map({ "\($0)/\(tool)" }).first(where: FileManager.default.isExecutableFile) else {
             throw UsageError(message: "\(tool) nicht gefunden")
         }
         return try await withCheckedThrowingContinuation { continuation in
@@ -212,16 +215,24 @@ nonisolated enum CommandLine {
                 let output = Pipe(), errors = Pipe()
                 process.standardOutput = output
                 process.standardError = errors
+                if tool == "claude" {
+                    process.currentDirectoryURL = URL(fileURLWithPath: "/")
+                    process.standardInput = FileHandle.nullDevice
+                    process.standardError = FileHandle.nullDevice
+                }
                 do {
                     try process.run()
                 } catch {
                     continuation.resume(throwing: error)
                     return
                 }
-                let killer = DispatchWorkItem { if process.isRunning { process.terminate() } }
+                let killer = DispatchWorkItem { if process.isRunning {
+                    if tool == "claude" { kill(process.processIdentifier, SIGKILL) }
+                    else { process.terminate() }
+                } }
                 DispatchQueue.global().asyncAfter(deadline: .now() + timeout, execute: killer)
                 let data = output.fileHandleForReading.readDataToEndOfFile()
-                let errorData = errors.fileHandleForReading.readDataToEndOfFile()
+                let errorData = tool == "claude" ? Data() : errors.fileHandleForReading.readDataToEndOfFile()
                 process.waitUntilExit()
                 killer.cancel()
                 if process.terminationStatus == 0 {

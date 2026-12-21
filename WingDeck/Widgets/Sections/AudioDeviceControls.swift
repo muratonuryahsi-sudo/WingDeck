@@ -7,6 +7,7 @@ extension WidgetGrid {
 struct AudioDeviceControls: View {
     @Environment(\.widgetGrid) private var grid
     @Environment(DeckLiveState.self) private var liveState
+    @Environment(AccessibilityPermission.self) private var accessibility
     @Environment(DisplayManager.self) private var displays
     let isDemo: Bool
     let onError: (String) -> Void
@@ -148,12 +149,30 @@ struct AudioDeviceControls: View {
 
     private var microphoneOptions: some View {
         @Bindable var settings = monitor
+        @Bindable var connection = monitor.reconnect
         return VStack(alignment: .leading, spacing: 8) {
             if monitor.backup.lost != nil {
                 HStack {
                     Label("iPad getrennt", systemImage: "cable.connector.slash").foregroundStyle(.red)
                     Spacer()
                     Button("OK") { monitor.acknowledge() }
+                }
+            }
+            Toggle("iPad automatisch verbinden", isOn: $connection.enabled)
+            if connection.enabled {
+                if connection.status != .idle {
+                    Text(connection.status.rawValue).font(.caption).foregroundStyle(.secondary)
+                }
+                HStack {
+                    if !accessibility.isTrusted {
+                        Button("Zugriff erlauben …") { accessibility.openSettings() }
+                    }
+                    if accessibility.isTrusted {
+                        Button("Erneut verbinden") { connection.schedule() }
+                    }
+                    if connection.status == .retry || !accessibility.isTrusted {
+                        Button("Audio-MIDI-Setup") { PadAudioSetup.open() }
+                    }
                 }
             }
             Toggle("iPad-Pegel im Deck", isOn: $settings.measure)
@@ -185,6 +204,8 @@ struct AudioDeviceControls: View {
                         guard !isDemo, !selected else { return }
                         if !AudioDevices.select(device.id, for: route) {
                             onError("„\(device.name)“ konnte nicht als \(title) gewählt werden.")
+                        } else if route == .input && !device.isUSBPad {
+                            monitor.reconnect.enabled = false
                         }
                         selections = AudioDevices.snapshot()
                     } label: {

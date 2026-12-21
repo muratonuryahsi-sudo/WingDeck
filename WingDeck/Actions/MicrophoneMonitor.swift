@@ -119,6 +119,7 @@ private nonisolated final class InputMeter: NSObject, AVCaptureAudioDataOutputSa
 
 @Observable
 final class MicrophoneMonitor {
+    let reconnect = PadReconnect()
     private(set) var backup = InputBackup()
     var enabled = UserDefaults.standard.object(forKey: "ipadBackup") as? Bool ?? true {
         didSet { UserDefaults.standard.set(enabled, forKey: "ipadBackup") }
@@ -133,6 +134,7 @@ final class MicrophoneMonitor {
     @ObservationIgnored var switching = false
 
     func start() {
+        reconnect.start(self)
         watcher?.cancel()
         watcher = Task { [weak self] in
             for await _ in AudioDevices.changes() {
@@ -143,6 +145,7 @@ final class MicrophoneMonitor {
     }
 
     func stop() {
+        reconnect.stop()
         watcher?.cancel()
         watcher = nil
         observeMute(nil)
@@ -163,10 +166,21 @@ final class MicrophoneMonitor {
     }
     func acknowledge() { backup.acknowledge() }
 
+    private func mutedTemporaryInput(_ inputs: AudioSelection) -> Bool {
+        guard let id = inputs.current else { return false }
+        return AudioDevices.isBuiltIn(id) && AudioDevices.muted(.input, device: id) != false
+    }
+
     func refresh() {
         guard !switching, let inputs = AudioDevices.snapshot()[.input] else { return }
         let internalID = inputs.devices.first { AudioDevices.isBuiltIn($0.id) }?.id
         let ipad = inputs.selected?.isUSBPad == true
+        if let prior = backup.watched, !ipad, inputs.selected != nil,
+           inputs.devices.contains(where: { $0.id == prior }), !mutedTemporaryInput(inputs) {
+            reconnect.enabled = false
+        }
+        reconnect.audioChanged(available: inputs.devices.contains(where: \.isUSBPad))
+        if ipad { reconnect.cancel() }
         // Nur beim manuellen Stummschalten wählt MicrophoneSwitch einen stummen Eingang.
         // Bei Kabelverlust soll das bereits offene interne Mikrofon übernehmen.
         // Bei vorhandener Eigenschaft ist ein Lesefehler dagegen ein Sperrgrund.

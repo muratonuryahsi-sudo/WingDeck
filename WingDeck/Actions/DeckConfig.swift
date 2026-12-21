@@ -311,9 +311,13 @@ extension DeckConfig {
 
     static func webLink(_ input: String) -> DeckButton? {
         let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        let address = text.contains("://") ? text : "https://" + text
+        let site = DeckWebsite.named(text)
+        let explicit = text.contains("://")
+        let address = explicit ? text : "https://" + (site?.host ?? text)
         guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
               let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else { return nil }
-        return DeckButton(title: host, symbol: "globe", color: "blue", action: .url(url.absoluteString))
+        guard explicit || host == "localhost" || host.contains(":") ||
+                (host.contains(".") && !host.hasPrefix(".") && !host.hasSuffix(".") && !host.contains("..")) else { return nil }
+        return DeckButton(title: site?.name ?? host, symbol: "globe", color: "blue", action: .url(url.absoluteString))
     }
 }

@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 /// Der Regler ist um 20 verschoben. Nullkorrektur entspricht der vorhandenen macOS-Kurve.
 struct ToneTable {
@@ -60,6 +61,15 @@ final class MonitorCurves {
         return ToneTable.neutral
     }
 
+    private func restoreTable(_ table: ToneTable, on id: CGDirectDisplayID) -> Bool {
+        for _ in 0..<2 {
+            if table.write(id), let actual = ToneTable.read(id), actual.close(to: table) { return true }
+        }
+        Logger(subsystem: "de.muratonuryahsi.WingDeck", category: "Monitor")
+            .error("Die bisherige Farbkurve konnte nicht wiederhergestellt werden.")
+        return false
+    }
+
     func apply(_ value: Int, to uuid: String) throws -> Int {
         guard let id = display(uuid), let current = ToneTable.read(id) else { throw DDCError.invalid }
         let previous = entries[uuid]
@@ -67,7 +77,12 @@ final class MonitorCurves {
         let target = baseline.adjusted(value)
         guard target.write(id) else { throw DDCError.rejected }
         guard let actual = ToneTable.read(id), actual.close(to: target) else {
-            _ = current.write(id)
+            if !restoreTable(current, on: id) {
+                if let partial = ToneTable.read(id) {
+                    entries[uuid] = Entry(original: baseline, applied: partial, value: value)
+                }
+                throw DDCError.restore
+            }
             throw DDCError.rejected
         }
         entries[uuid] = value == ToneTable.neutral ? nil : Entry(original: baseline, applied: actual, value: value)
@@ -76,11 +91,11 @@ final class MonitorCurves {
 
     func restore() {
         for (uuid, entry) in entries {
-            guard let id = display(uuid), let current = ToneTable.read(id),
-                  entry.applied.close(to: current) else { continue }
-            _ = entry.original.write(id)
+            guard let id = display(uuid), let current = ToneTable.read(id) else { continue }
+            if !entry.applied.close(to: current) || restoreTable(entry.original, on: id) {
+                entries[uuid] = nil
+            }
         }
-        entries.removeAll()
     }
 }
 

@@ -39,12 +39,13 @@ nonisolated struct DisplayLevels: Identifiable, Sendable, Equatable {
 }
 
 nonisolated enum DDCError: LocalizedError {
-    case unavailable, timeout, invalid, rejected
+    case unavailable, timeout, invalid, rejected, restore
     var errorDescription: String? {
         switch self {
         case .unavailable: "m1ddc fehlt. Bitte mit Homebrew installieren."
         case .timeout: "Zeitüberschreitung am Monitor."
         case .invalid: "Keine gültige DDC-Antwort. Kabel und DDC/CI prüfen."
+        case .restore: "Farbkurve prüfen. Wiederherstellung fehlgeschlagen."
         case .rejected: "Monitor hat den Wert nicht übernommen. Bildmodus prüfen."
         }
     }

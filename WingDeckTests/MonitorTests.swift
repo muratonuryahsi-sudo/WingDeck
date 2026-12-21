@@ -64,10 +64,13 @@ struct MonitorTests {
             return args[2] == "max" ? "100" : "50"
         }
         await store.refresh()
+        store.save("Tag")
         store.edit(first, "contrast", 70)
         try await waitForWrites(store)
         #expect(store.error != nil)
         #expect(store.screens.first?.values["contrast"] == nil)
+        store.save("Tag")
+        #expect(store.profiles["Tag"]?[first]?["contrast"] == 50)
     }
 
     private func waitForWrites(_ store: MonitorStore) async throws {

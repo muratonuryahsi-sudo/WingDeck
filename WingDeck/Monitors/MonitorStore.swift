@@ -85,7 +85,7 @@ final class MonitorStore {
                 }
             }
             try Task.checkCancellation()
-            try persist(originals, at: archive)
+            if !originals.isEmpty { try persist(originals, at: archive) }
             saved["Original"] = originals
             profiles = saved
             screens = devices
@@ -112,7 +112,9 @@ final class MonitorStore {
         guard !loading, !saving, !screens.isEmpty, name != "Original" else { return }
         var copy = profiles
         copy.removeValue(forKey: "Original")
-        copy[name, default: [:]].merge(confirmed) { _, current in current }
+        for (id, values) in confirmed {
+            copy[name, default: [:]][id, default: [:]].merge(values) { _, current in current }
+        }
         do {
             try persist(copy, at: presets)
             profiles[name] = copy[name]

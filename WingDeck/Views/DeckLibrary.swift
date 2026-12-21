@@ -63,6 +63,9 @@ struct DeckLibrary: View {
     let finish: ([DeckButton]) -> Void
     @State private var section = Section.apps
     @State private var query = ""
+    @Environment(DeckIconProvider.self) private var icons
+    @State private var webRequest: URL?
+    @State private var searchFailed = false
     @State private var address = ""
     @State private var title = ""
     @State private var folder = FileManager.default.homeDirectoryForCurrentUser
@@ -83,7 +86,7 @@ struct DeckLibrary: View {
     var body: some View {
         VStack(spacing: 12) {
             HStack {
-                Button(action: cancel) { Label("Zurück", systemImage: "chevron.left") }
+                Button { if webRequest != nil { webRequest = nil } else { cancel() } } label: { Label("Zurück", systemImage: "chevron.left") }
                 Spacer()
                 Text("Taste hinzufügen").font(.title3.bold())
                 Spacer()
@@ -108,7 +111,8 @@ struct DeckLibrary: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .onChange(of: !chosen.isEmpty || !address.isEmpty || !title.isEmpty) { _, value in pendingSelection = value }
-        .onChange(of: section) { query = "" }
+        .onChange(of: address) { searchFailed = false }
+        .onChange(of: section) { query = ""; webRequest = nil }
     }
 
     private func toggle(_ button: DeckButton) {
@@ -210,7 +214,29 @@ struct DeckLibrary: View {
         }.foregroundStyle(selected ? Color.accentColor : .primary)
     }
 
-    private var linkForm: some View {
+    @ViewBuilder private var linkForm: some View {
+        if let request = webRequest {
+            HStack {
+                Button { webRequest = nil } label: { Label("Zur Suche", systemImage: "chevron.left") }
+                Text("DuckDuckGo · Treffer antippen und Adresse prüfen").font(.callout).foregroundStyle(.secondary)
+                Spacer()
+            }
+            DeckWebSearch(request: request) { url in
+                title = ""
+                address = url.absoluteString
+                webRequest = nil
+            } failed: {
+                webRequest = nil
+                searchFailed = true
+            }
+            .clipShape(.rect(cornerRadius: 12))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            localLinks
+        }
+    }
+
+    private var localLinks: some View {
         let matches = DeckWebsite.suggestions(address)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 10) {
@@ -224,6 +250,12 @@ struct DeckLibrary: View {
                     Button { address = ""; title = "" } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.plain).accessibilityLabel("Suche löschen")
                 }
+                if let request = DeckSearch.query(address), !icons.isDemoMode, link == nil {
+                    Button { searchFailed = false; webRequest = request } label: {
+                        Label("Im Web suchen", systemImage: "globe")
+                    }
+                    .help("Suchbegriff an DuckDuckGo senden")
+                }
                 Button {
                     if let value = NSPasteboard.general.string(forType: .string) {
                         address = value.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -232,6 +264,9 @@ struct DeckLibrary: View {
             }
             .padding(10).background(.white.opacity(0.07), in: .rect(cornerRadius: 12))
 
+            if searchFailed {
+                Text("Websuche nicht erreichbar. Erneut versuchen oder Link einfügen.").foregroundStyle(.orange)
+            }
             if let resolved = DeckConfig.webLink(address), case .url(let url) = resolved.action {
                 HStack(spacing: 12) {
                     if let site = resolved.websiteLogo {
@@ -249,7 +284,9 @@ struct DeckLibrary: View {
                 .padding(12).background(WidgetPalette.cyan.opacity(0.09), in: .rect(cornerRadius: 12))
             }
             if matches.isEmpty && link == nil {
-                Label("Kein Treffer. Gib die Domain ein, z. B. example.com, oder füge einen Link ein.", systemImage: "globe")
+                Label(DeckSearch.query(address) != nil && !icons.isDemoMode
+                      ? "Mit „Im Web suchen“ sendest du den Suchbegriff an DuckDuckGo."
+                      : "Gib eine Domain ein oder füge einen Link ein.", systemImage: "info.circle")
                     .foregroundStyle(.secondary)
             } else if !matches.isEmpty {
                 Text(address.isEmpty ? "Beliebte Websites" : "Vorschläge").font(.headline)

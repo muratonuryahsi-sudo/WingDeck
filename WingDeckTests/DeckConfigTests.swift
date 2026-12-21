@@ -324,3 +324,27 @@ extension DeckDirectoryTests {
     #expect(DeckWebsite.logo(for: "https://gitlab.com.example.org") == nil)
     #expect(DeckButton(title: "Test", icon: "custom.png", action: .url("https://youtube.com")).websiteLogo == nil)
 }
+
+@Test func websucheUndTreffer() throws {
+    #expect(DeckSearch.query("https://example.com/private") == nil)
+    #expect(DeckSearch.query("user@example.com") == nil)
+    let query = try #require(DeckSearch.query("Zürich & Berlin"))
+    #expect(URLComponents(url: query, resolvingAgainstBaseURL: false)?.queryItems?.first?.value == "Zürich & Berlin")
+    let result = try #require(URL(string: "https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Ftest%3Fa%3D1%26b%3D2"))
+    #expect(DeckSearch.result(result)?.absoluteString == "https://example.com/test?a=1&b=2")
+    #expect(DeckSearch.result(query) == nil)
+    #expect(DeckSearch.result(URL(fileURLWithPath: "/tmp")) == nil)
+}
+
+@Test func websiteIconAusSeitenkopf() throws {
+    let origin = try #require(URL(string: "https://example.com/"))
+    let html = """
+    <link rel="icon" href="/tiny.ico" sizes="16x16">
+    <link href='assets/touch.png' rel='apple-touch-icon'>
+    <link href="//other.com/image.png" rel=icon>
+    <link rel=icon href="file:///tmp/icon.png">
+    <link rel="shortcut icon" href="/tiny.ico">
+    <link href="/normal.png" rel="icon" sizes="64x64">
+    """
+    #expect(WebsiteArtwork.candidates(html, origin: origin).map(\.path) == ["/assets/touch.png", "/normal.png", "/tiny.ico"])
+}

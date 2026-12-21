@@ -17,7 +17,7 @@ struct UsagePageView: View {
     var body: some View {
         // Countdown alle 30 Sekunden neu zeichnen, auch ohne neue Daten.
         TimelineView(.periodic(from: .now, by: 30)) { context in
-            ScrollView {
+            DetailScroll {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
                         Text("Verbleibende Kontingente")
@@ -35,7 +35,7 @@ struct UsagePageView: View {
 
                     LazyVGrid(
                         columns: Array(
-                            repeating: GridItem(.flexible(), spacing: 16),
+                            repeating: GridItem(.flexible(), spacing: 16, alignment: .top),
                             count: orientation == .portrait ? 1 : 2
                         ),
                         spacing: 16
@@ -61,7 +61,8 @@ private struct SourceDetailCard: View {
         VStack(alignment: .leading, spacing: 14) {
             ForEach(source.usages) { usage in
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(alignment: .firstTextBaseline) {
+                    HStack(spacing: 10) {
+                        UsageLogo(sourceID: source.id, usageName: usage.name, size: 28)
                         Text(usage.name)
                             .font(.system(size: 18, weight: .semibold))
                             .lineLimit(1)
@@ -110,11 +111,7 @@ private struct SourceDetailCard: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
-        )
+        .cardSurface(radius: 22)
     }
 }
 
@@ -136,15 +133,7 @@ private struct MeterRow: View {
                     .monospacedDigit()
                     .foregroundStyle(color(for: remaining))
             }
-            GeometryReader { proxy in
-                ZStack(alignment: .leading) {
-                    Capsule().fill(Color.white.opacity(0.1))
-                    Capsule()
-                        .fill(color(for: remaining))
-                        .frame(width: proxy.size.width * CGFloat(remaining))
-                }
-            }
-            .frame(height: 8)
+            MeterBar(fraction: remaining, tint: color(for: remaining))
             if let reset = meter.resetsAt {
                 Text(reset <= now ? "Zurückgesetzt" : "Reset in \(UsageMeter.countdown(to: reset, from: now))")
                     .font(.caption)

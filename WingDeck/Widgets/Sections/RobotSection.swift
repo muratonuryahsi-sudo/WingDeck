@@ -111,7 +111,7 @@ struct RobotSection: View {
     }
 
     private func statusContent(snapshot: RobotSnapshot, status: RobotStatus) -> some View {
-        let ringDiameter = min(78, max(58, grid.frame(for: .medium).height * 0.36))
+        let ringDiameter = min(104, max(58, grid.frame(for: .medium).height * 0.44))
         let battery = status.battery
 
         return VStack(alignment: .leading, spacing: 0) {
@@ -255,13 +255,8 @@ struct RobotSection: View {
     }
 
     private func roomsContent(rooms: [RobotRoom]) -> some View {
-        let cardHeight = grid.frame(for: .small).height
         // Konservatives Limit, damit auch lange Raumnamen nicht über die Kartenhöhe hinauslaufen.
-        let maxVisible: Int = if cardHeight >= 260 {
-            4
-        } else {
-            3
-        }
+        let maxVisible = grid.columnWidth >= 400 ? 9 : (grid.columnWidth >= 280 ? 5 : 3)
         let visibleRooms = Array(rooms.prefix(maxVisible))
         let remaining = max(0, rooms.count - visibleRooms.count)
 

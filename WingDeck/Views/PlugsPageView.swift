@@ -17,7 +17,7 @@ struct PlugsPageView: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 5)) { context in
-            ScrollView {
+            DetailScroll {
                 VStack(alignment: .leading, spacing: 16) {
                     if let snapshot = store.snapshot {
                         summary(snapshot)
@@ -33,7 +33,7 @@ struct PlugsPageView: View {
                                     price: store.pricePerKWh,
                                     isPending: store.pending.contains(plug.id)
                                 ) { on in
-                                    withAnimation(.easeOut(duration: 0.16)) {
+                                    withAnimation(DeckMotion.snappy) {
                                         modals.plugConfirmation = .init(plug: plug, on: on)
                                     }
                                 }
@@ -142,11 +142,7 @@ private struct SummaryTile: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
-        )
+        .cardSurface(radius: 18)
     }
 }
 
@@ -167,11 +163,7 @@ private struct PlugDetailCard: View {
             history
         }
         .padding(18)
-        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
-        )
+        .cardSurface(radius: 22)
         .opacity(plug.online ? 1 : 0.6)
     }
 
@@ -204,7 +196,7 @@ private struct PlugDetailCard: View {
                 .background(isOn ? WidgetPalette.green : Color.white.opacity(0.12), in: Circle())
                 .foregroundStyle(isOn ? .black : .white)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .disabled(isPending || !plug.online || plug.on == nil)
             .accessibilityLabel(isOn ? "Ausschalten" : "Einschalten")
         }
@@ -237,7 +229,7 @@ private struct PlugDetailCard: View {
                 Text("Hochrechnung").foregroundStyle(WidgetPalette.secondaryText)
                 Text("bei aktueller Leistung").font(.caption).foregroundStyle(WidgetPalette.secondaryText)
                 Text(PlugMath.euro(PlugMath.monthlyProjection(watts: isOn ? (plug.powerW ?? 0) : 0, price: price)) + " / Monat")
-                    .gridColumnAlignment(.trailing)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
         .font(.callout)
@@ -249,7 +241,7 @@ private struct PlugDetailCard: View {
             Text(title).foregroundStyle(WidgetPalette.secondaryText)
             Text(PlugMath.energy(kwh))
             Text(PlugMath.euro(PlugMath.cost(kwh: kwh, price: price)))
-                .gridColumnAlignment(.trailing)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 
@@ -268,13 +260,18 @@ private struct PlugDetailCard: View {
                 .foregroundStyle(WidgetPalette.green.gradient)
                 .cornerRadius(4)
             }
-            .chartXAxis {
-                AxisMarks(values: days.enumerated().compactMap { index, day in
-                    index % 7 == (days.count - 1) % 7 ? PlugMath.dayLabel(day.day) : nil
-                })
-            }
+            .chartXAxis(.hidden)
             .chartYAxis { AxisMarks(position: .trailing) }
             .frame(height: 110)
+            // Eigene Datumszeile: 30 schmale Balken lassen keinen Platz für lesbare Achsenmarken.
+            HStack {
+                Text(days.first.map { PlugMath.dayLabel($0.day) } ?? "")
+                Spacer()
+                Text(days.last.map { PlugMath.dayLabel($0.day) } ?? "")
+            }
+            .font(.caption)
+            .foregroundStyle(WidgetPalette.secondaryText)
+            .padding(.trailing, 26)
             if let since = plug.since {
                 Text("Gezählt seit \(PlugMath.sinceLabel(since)), nur solange WingDeck läuft")
                     .font(.caption2)

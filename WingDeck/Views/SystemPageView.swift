@@ -15,7 +15,7 @@ struct SystemPageView: View {
 
     var body: some View {
         if let snapshot = stats.snapshot {
-            ScrollView {
+            DetailScroll {
                 content(snapshot)
             }
         } else {
@@ -32,8 +32,8 @@ struct SystemPageView: View {
     @ViewBuilder
     private func content(_ snapshot: SystemSnapshot) -> some View {
         let columns = Array(
-            repeating: GridItem(.flexible(), spacing: 14),
-            count: orientation == .portrait ? 2 : 3
+            repeating: GridItem(.flexible(), spacing: 14, alignment: .top),
+            count: orientation == .portrait ? 2 : (snapshot.battery == nil ? 3 : 4)
         )
 
         VStack(alignment: .leading, spacing: 16) {
@@ -62,17 +62,10 @@ struct SystemPageView: View {
                         tint: WidgetPalette.green,
                         value: Self.percent(battery.level),
                         detail: battery.isCharging ? "Lädt" : (battery.isOnPowerAdapter ? "Am Netzteil" : "Im Akkubetrieb"),
-                        fraction: battery.level
+                        fraction: battery.level,
+                        isLevel: true
                     )
                 }
-                StatTile(
-                    title: "Netzwerk",
-                    systemImage: "arrow.up.arrow.down",
-                    tint: WidgetPalette.cyan,
-                    value: "↓ " + (snapshot.networkDown.map { RateFormat.compact($0) } ?? "–"),
-                    detail: "↑ " + (snapshot.networkUp.map { RateFormat.compact($0) } ?? "–"),
-                    fraction: nil
-                )
                 StatTile(
                     title: "Laufzeit",
                     systemImage: "clock",
@@ -83,6 +76,8 @@ struct SystemPageView: View {
                 )
             }
 
+            NetworkCard(down: snapshot.networkDown, up: snapshot.networkUp, history: stats.downloadHistory)
+
             if orientation == .portrait {
                 VolumesCard(volumes: snapshot.volumes)
                 ProcessesCard(processes: snapshot.topProcesses)
@@ -91,6 +86,7 @@ struct SystemPageView: View {
                     VolumesCard(volumes: snapshot.volumes)
                     ProcessesCard(processes: snapshot.topProcesses)
                 }
+                .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -114,12 +110,8 @@ private struct DetailCard<Content: View>: View {
             content
         }
         .padding(16)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
-        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .cardSurface(radius: 20)
     }
 }
 
@@ -130,12 +122,16 @@ private struct StatTile: View {
     let value: String
     let detail: String?
     let fraction: Double?
+    /// Füllstand (Akku): niedrig ist kritisch, nicht hoch.
+    var isLevel = false
 
     var body: some View {
         DetailCard(title: title, systemImage: systemImage, tint: tint) {
             Text(value)
                 .font(.system(size: 28, weight: .semibold, design: .rounded))
                 .monospacedDigit()
+                .contentTransition(.numericText())
+                .animation(DeckMotion.value, value: value)
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
             if let detail {
@@ -146,7 +142,13 @@ private struct StatTile: View {
                     .lineLimit(1)
             }
             if let fraction {
-                UsageBar(fraction: fraction, tint: tint)
+                if isLevel {
+                    MeterBar(fraction: fraction, tint: fraction < 0.2 ? WidgetPalette.red : tint)
+                } else {
+                    UsageBar(fraction: fraction, tint: tint)
+                }
+            } else {
+                Color.clear.frame(height: 8)
             }
         }
     }
@@ -157,16 +159,35 @@ private struct UsageBar: View {
     var tint: Color = WidgetPalette.blue
 
     var body: some View {
-        let clamped = min(max(fraction, 0), 1)
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.1))
-                Capsule()
-                    .fill(clamped > 0.9 ? WidgetPalette.red : clamped > 0.75 ? WidgetPalette.orange : tint)
-                    .frame(width: proxy.size.width * CGFloat(clamped))
+        MeterBar(fraction: fraction,
+                 tint: fraction > 0.9 ? WidgetPalette.red : fraction > 0.75 ? WidgetPalette.orange : tint)
+    }
+}
+
+/// Volle Breite, damit der Verlauf lesbar wird.
+private struct NetworkCard: View {
+    let down: Double?
+    let up: Double?
+    let history: [Double]
+
+    var body: some View {
+        DetailCard(title: "Netzwerk", systemImage: "arrow.up.arrow.down", tint: WidgetPalette.cyan) {
+            HStack(alignment: .bottom, spacing: 24) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("↓ " + (down.map { RateFormat.compact($0) } ?? "–"))
+                        .font(.system(size: 28, weight: .semibold, design: .rounded))
+                    Text("↑ " + (up.map { RateFormat.compact($0) } ?? "–"))
+                        .font(.callout)
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                }
+                .monospacedDigit()
+                .lineLimit(1)
+                .frame(width: 180, alignment: .leading)
+                AreaLineChart(values: history, color: WidgetPalette.cyan)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 84)
             }
         }
-        .frame(height: 6)
     }
 }
 

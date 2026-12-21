@@ -76,10 +76,12 @@ struct LightSection: View {
                     ZStack {
                         Circle()
                             .fill(isOn ? WidgetPalette.orange : Color.white.opacity(0.12))
-                            .frame(width: 44, height: 44)
+                            .frame(width: 52, height: 52)
+                            .shadow(color: isOn ? WidgetPalette.orange.opacity(0.5) : .clear, radius: 10)
                         Image(systemName: "lightbulb.fill")
-                            .font(.system(size: 20, weight: .semibold))
+                            .font(.system(size: 23, weight: .semibold))
                             .foregroundStyle(.white)
+                            .symbolEffect(.bounce, value: isOn)
                     }
 
                     Spacer(minLength: 4)
@@ -91,7 +93,7 @@ struct LightSection: View {
                             .frame(width: 38, height: 38, alignment: .topTrailing)
                             .contentShape(Circle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .help("Farbe, Weißton und Segmente öffnen")
                     .accessibilityLabel("Licht-Details öffnen")
                 }
@@ -138,7 +140,6 @@ struct LightSection: View {
                         .lineLimit(2)
                     Spacer(minLength: 4)
                 } else {
-                    Spacer(minLength: 0)
                     HStack(alignment: .top, spacing: 10) {
                         ForEach(Array(tiles.enumerated()), id: \.element.id) { index, tile in
                             sceneTileButton(tile, index: index)
@@ -151,7 +152,6 @@ struct LightSection: View {
                             }
                         }
                     }
-                    Spacer(minLength: 0)
                 }
             }
         }
@@ -159,31 +159,42 @@ struct LightSection: View {
 
     private func sceneTileButton(_ tile: QuickTile, index: Int) -> some View {
         let active = isActive(tile)
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
         return Button {
             apply(tile)
         } label: {
-            VStack(spacing: 6) {
-                shape
-                    .fill(gradient(for: tile, index: index))
-                    .aspectRatio(1, contentMode: .fit)
-                    .overlay {
-                        if active {
-                            shape.strokeBorder(.white, lineWidth: 2.5)
-                        }
+            shape
+                .fill(gradient(for: tile, index: index))
+                .overlay(shape.fill(LinearGradient(colors: [.white.opacity(0.18), .clear, .black.opacity(0.35)],
+                                                   startPoint: .top, endPoint: .bottom)))
+                .overlay(alignment: .topTrailing) {
+                    if active {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.system(size: 18, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .padding(9)
+                            .transition(.scale.combined(with: .opacity))
                     }
-                    .contentShape(shape)
-
-                Text(tile.title)
-                    .font(.system(size: 12))
-                    .foregroundStyle(active ? .white : WidgetPalette.secondaryText)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.75)
-            }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    Text(tile.title)
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.35), radius: 3)
+                        .lineLimit(2)
+                        .minimumScaleFactor(0.75)
+                        .multilineTextAlignment(.leading)
+                        .padding(11)
+                }
+                .overlay(shape.strokeBorder(.white.opacity(active ? 0.95 : 0.16), lineWidth: active ? 2.5 : 0.75))
+                .opacity(light.isOn ? 1 : 0.62)
+                .contentShape(shape)
+                .animation(DeckMotion.snappy, value: active)
+                .animation(DeckMotion.snappy, value: light.isOn)
             .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 
     // MARK: - Helligkeit (Small)
@@ -197,7 +208,9 @@ struct LightSection: View {
                 VerticalLevelSlider(
                     value: $light.brightness,
                     range: 1...100,
-                    label: "\(Int(light.brightness.rounded())) %"
+                    label: "\(Int(light.brightness.rounded())) %",
+                    isOn: light.isOn,
+                    tint: Color(red: 1, green: 0.76, blue: 0.36)
                 ) {
                     light.commitBrightness()
                 }

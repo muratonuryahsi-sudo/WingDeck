@@ -15,7 +15,7 @@ struct RobotPageView: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 10)) { context in
-            ScrollView {
+            DetailScroll {
                 VStack(alignment: .leading, spacing: 16) {
                     if let snapshot = store.snapshot {
                         notices(snapshot, now: context.date)
@@ -24,12 +24,16 @@ struct RobotPageView: View {
                             consumablesCard(snapshot)
                         } else {
                             HStack(alignment: .top, spacing: 16) {
-                                statusCard(snapshot)
+                                VStack(spacing: 16) {
+                                    statusCard(snapshot)
+                                    summaryRow(snapshot)
+                                }
                                 consumablesCard(snapshot)
                             }
+                            .fixedSize(horizontal: false, vertical: true)
                         }
                         planCard(snapshot)
-                        summaryRow(snapshot)
+                        if orientation == .portrait { summaryRow(snapshot) }
                         recordsCard(snapshot)
                     } else {
                         waiting
@@ -88,7 +92,7 @@ struct RobotPageView: View {
                     isLoading: store.pending == .start,
                     isDisabled: store.pending != nil || status == nil
                 ) {
-                    withAnimation(.easeOut(duration: 0.16)) { modals.robotStartConfirmation = true }
+                    withAnimation(DeckMotion.snappy) { modals.robotStartConfirmation = true }
                 }
                 CapsuleButton(
                     title: RobotCommand.pause.title,
@@ -114,11 +118,7 @@ struct RobotPageView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
-        )
+        .cardSurface(radius: 22)
     }
 
     // MARK: Reinigung zusammenstellen
@@ -132,7 +132,7 @@ struct RobotPageView: View {
                 HStack {
                     WidgetLabel(title: "Reinigung zusammenstellen", symbol: "slider.horizontal.3", color: WidgetPalette.cyan)
                     Spacer()
-                    Text(binding.wrappedValue.rooms.isEmpty ? "Ganze Wohnung" : "\(binding.wrappedValue.rooms.count) Räume")
+                    Text(binding.wrappedValue.rooms.isEmpty ? "Ganze Wohnung" : "\(binding.wrappedValue.rooms.count) \(binding.wrappedValue.rooms.count == 1 ? "Raum" : "Räume")")
                         .font(.callout)
                         .foregroundStyle(WidgetPalette.secondaryText)
                 }
@@ -174,11 +174,7 @@ struct RobotPageView: View {
             }
             .padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-            .overlay(
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
-            )
+            .cardSurface(radius: 22)
         }
     }
 
@@ -207,7 +203,7 @@ struct RobotPageView: View {
                     .foregroundStyle(WidgetPalette.secondaryText)
             }
             ForEach(parts) { part in
-                VStack(alignment: .leading, spacing: 5) {
+                VStack(alignment: .leading, spacing: 7) {
                     HStack {
                         Text(part.title).lineLimit(1)
                         Spacer(minLength: 6)
@@ -217,33 +213,21 @@ struct RobotPageView: View {
                             .lineLimit(1)
                     }
                     .font(.callout)
-                    GeometryReader { proxy in
-                        let clamped = min(max(part.wear, 0), 1)
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(Color.white.opacity(0.1))
-                            Capsule()
-                                .fill(part.isDue ? WidgetPalette.red : (part.wear > 0.8 ? WidgetPalette.orange : WidgetPalette.green))
-                                .frame(width: proxy.size.width * CGFloat(clamped))
-                        }
-                    }
-                    .frame(height: 6)
+                    MeterBar(fraction: part.wear,
+                             tint: part.isDue ? WidgetPalette.red : (part.wear > 0.8 ? WidgetPalette.orange : WidgetPalette.green))
                 }
             }
         }
         .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
-        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .cardSurface(radius: 22)
     }
 
     // MARK: Gesamt und Verlauf
 
     private func summaryRow(_ snapshot: RobotSnapshot) -> some View {
         let summary = snapshot.summary
-        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: orientation == .portrait ? 2 : 4)
+        let columns = Array(repeating: GridItem(.flexible(), spacing: 12), count: 2)
         return LazyVGrid(columns: columns, spacing: 12) {
             SummaryStatTile(title: "Reinigungen", value: summary?.count.map(String.init) ?? "–")
             SummaryStatTile(title: "Laufzeit", value: summary?.hours.map { "\(Int($0.rounded())) h" } ?? "–")
@@ -289,11 +273,7 @@ struct RobotPageView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
-        )
+        .cardSurface(radius: 22)
     }
 
     // MARK: Hinweise
@@ -383,11 +363,7 @@ private struct SummaryStatTile: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
-        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
-        )
+        .cardSurface(radius: 18)
     }
 }
 
@@ -403,15 +379,16 @@ private struct PlanChip: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 9)
+                .padding(.vertical, 11)
                 .padding(.horizontal, 10)
                 .background(
                     selected ? WidgetPalette.cyan.opacity(0.25) : Color.white.opacity(0.08),
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous)
                 )
                 .foregroundStyle(selected ? WidgetPalette.cyan : .white)
+                .animation(DeckMotion.snappy, value: selected)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 }
 

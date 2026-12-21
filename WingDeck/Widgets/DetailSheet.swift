@@ -83,37 +83,39 @@ struct DetailSheet<Content: View>: View {
         self.content = content()
     }
 
+    @State private var contentHeight: CGFloat?
+    private static var headerHeight: CGFloat { 78 }
+
     var body: some View {
         GeometryReader { proxy in
-            let maxPanelWidth = min(max(320, proxy.size.width - 48), 900)
+            let panelWidth = min(max(320, proxy.size.width - 48), 940)
             // Auf niedrigen Displays bleibt die Schließen-Taste unterhalb der Uhr.
-            let maxPanelHeight = min(820, max(0, proxy.size.height - 100))
-            let offset = max(0, 68 - (proxy.size.height - maxPanelHeight) / 2)
-            let panelShape = RoundedRectangle(cornerRadius: 28, style: .continuous)
+            let maxPanelHeight = min(900, max(0, proxy.size.height - 100))
+            // Kurze Inhalte bekommen ein passendes, kein halbleeres Blatt.
+            let panelHeight = min(maxPanelHeight, contentHeight.map { $0 + Self.headerHeight } ?? maxPanelHeight)
+            let offset = max(0, 68 - (proxy.size.height - panelHeight) / 2)
 
             ZStack {
-                Color.black.opacity(0.62)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        if !isBlockedByModal { onClose() }
-                    }
+                DialogScrim {
+                    if !isBlockedByModal { onClose() }
+                }
 
                 VStack(spacing: 0) {
                     header
-                    Rectangle()
-                        .fill(WidgetPalette.separator)
-                        .frame(height: 0.5)
+                        .frame(height: Self.headerHeight)
                     content
-                        .padding(22)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }
-                .frame(width: maxPanelWidth, height: maxPanelHeight, alignment: .topLeading)
-                .background(.ultraThinMaterial, in: panelShape)
-                .background(WidgetPalette.cardPlain.opacity(0.78), in: panelShape)
-                .clipShape(panelShape)
-                .overlay(panelShape.strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
-                .shadow(color: .black.opacity(0.55), radius: 36, y: 18)
+                .frame(width: panelWidth, height: panelHeight, alignment: .topLeading)
+                .onPreferenceChange(DetailHeightKey.self) { height in
+                    guard let height else { return }
+                    if contentHeight == nil {
+                        contentHeight = height
+                    } else {
+                        withAnimation(DeckMotion.present) { contentHeight = height }
+                    }
+                }
+                .dialogPanel(radius: 30, accent: accent)
                 .offset(y: offset)
             }
             .frame(width: proxy.size.width, height: proxy.size.height)
@@ -132,13 +134,13 @@ struct DetailSheet<Content: View>: View {
                     .resizable()
                     .interpolation(.high)
                     .aspectRatio(contentMode: .fit)
-                    .frame(width: 34, height: 34)
+                    .frame(width: 42, height: 42)
             } else if let symbol {
                 Image(systemName: symbol)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(accent)
-                    .frame(width: 34, height: 34)
-                    .background(accent.opacity(0.18), in: Circle())
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundStyle(accent.mix(with: .white, by: 0.25))
+                    .frame(width: 42, height: 42)
+                    .background(accent.opacity(0.20), in: .rect(cornerRadius: 13, style: .continuous))
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
@@ -153,19 +155,9 @@ struct DetailSheet<Content: View>: View {
                 }
             }
             Spacer(minLength: 8)
-            Button(action: onClose) {
-                Image(systemName: "xmark")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Color.white.opacity(0.85))
-                    .frame(width: 34, height: 34)
-                    .background(Color.white.opacity(0.12), in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Schließen")
+            RoundIconButton(symbol: "xmark", label: "Schließen", action: onClose)
         }
         .padding(.horizontal, 22)
-        .padding(.vertical, 16)
     }
 }
 
@@ -188,83 +180,45 @@ struct AlertConfirmOverlay: View {
     let onConfirm: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
-
         ZStack {
-            Color.black.opacity(0.58)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onCancel)
+            DialogScrim(onTap: onCancel)
 
-            VStack(spacing: 0) {
+            VStack(spacing: 22) {
                 VStack(spacing: 10) {
                     if let symbol {
                         Image(systemName: symbol)
-                            .font(.system(size: 30, weight: .semibold))
+                            .font(.system(size: 28, weight: .semibold))
                             .foregroundStyle(symbolColor)
-                            .padding(.bottom, 2)
+                            .frame(width: 66, height: 66)
+                            .background(symbolColor.opacity(0.16), in: Circle())
+                            .padding(.bottom, 6)
                     }
                     Text(title)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: 19, weight: .bold))
                         .foregroundStyle(.white)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
                     Text(message)
-                        .font(.system(size: 13.5))
+                        .font(.system(size: 14))
                         .foregroundStyle(isDestructive ? Color.white.opacity(0.9) : WidgetPalette.secondaryText)
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
                     if let detail, !detail.isEmpty {
                         Text(detail)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(.white)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
                             .padding(.top, 2)
                     }
                 }
-                .padding(.horizontal, 22)
-                .padding(.vertical, 22)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity)
 
-                Rectangle()
-                    .fill(WidgetPalette.separator)
-                    .frame(height: 0.5)
-
-                HStack(spacing: 0) {
-                    Button(action: onCancel) {
-                        Text(cancelTitle)
-                            .font(.system(size: 16, weight: .regular))
-                            .foregroundStyle(WidgetPalette.blue)
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-
-                    Rectangle()
-                        .fill(WidgetPalette.separator)
-                        .frame(width: 0.5, height: 48)
-
-                    Button(action: onConfirm) {
-                        Text(confirmTitle)
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(confirmForeground)
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
+                HStack(spacing: 10) {
+                    DialogButton(title: cancelTitle, action: onCancel)
+                    DialogButton(title: confirmTitle, fill: confirmFill,
+                                 foreground: isDestructive ? .white : .black, action: onConfirm)
                 }
             }
-            .frame(maxWidth: 340)
-            .background(.ultraThinMaterial, in: shape)
-            .background(Color(red: 36 / 255, green: 36 / 255, blue: 38 / 255).opacity(0.84), in: shape)
-            .clipShape(shape)
-            .overlay(
-                shape.strokeBorder(
-                    isDestructive ? WidgetPalette.red.opacity(0.45) : Color.white.opacity(0.16),
-                    lineWidth: 0.75
-                )
-            )
-            .shadow(color: .black.opacity(0.55), radius: 30, y: 14)
+            .padding(22)
+            .frame(width: 380)
+            .dialogPanel(accent: symbolColor)
             .padding(24)
         }
         .onKeyPress(.escape) {
@@ -278,7 +232,7 @@ struct AlertConfirmOverlay: View {
         return false
     }
 
-    private var confirmForeground: Color {
+    private var confirmFill: Color {
         switch confirmStyle {
         case .accent(let color): color
         case .destructive: WidgetPalette.red
@@ -294,61 +248,37 @@ struct SavePresetOverlay: View {
     let onSave: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         let isValid = !name.trimmingCharacters(in: .whitespaces).isEmpty
 
         ZStack {
-            Color.black.opacity(0.58)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onCancel)
+            DialogScrim(onTap: onCancel)
 
-            VStack(spacing: 0) {
-                VStack(spacing: 10) {
+            VStack(spacing: 20) {
+                VStack(spacing: 8) {
                     Text("Voreinstellung speichern")
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: 19, weight: .bold))
                         .foregroundStyle(.white)
                     Text(summary)
-                        .font(.system(size: 13))
+                        .font(.system(size: 14))
                         .foregroundStyle(WidgetPalette.secondaryText)
                         .multilineTextAlignment(.center)
-                    TextField("Name", text: $name)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit { if isValid { onSave() } }
                 }
-                .padding(20)
-
-                Rectangle().fill(WidgetPalette.separator).frame(height: 0.5)
-
-                HStack(spacing: 0) {
-                    Button(action: onCancel) {
-                        Text("Abbrechen")
-                            .font(.system(size: 16))
-                            .foregroundStyle(WidgetPalette.blue)
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-
-                    Rectangle().fill(WidgetPalette.separator).frame(width: 0.5, height: 48)
-
-                    Button(action: onSave) {
-                        Text("Speichern")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(isValid ? WidgetPalette.green : WidgetPalette.secondaryText)
-                            .frame(maxWidth: .infinity, minHeight: 48)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(!isValid)
+                TextField("Name", text: $name)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 16))
+                    .padding(.horizontal, 14)
+                    .frame(height: 46)
+                    .background(.white.opacity(0.08), in: .rect(cornerRadius: 14, style: .continuous))
+                    .onSubmit { if isValid { onSave() } }
+                HStack(spacing: 10) {
+                    DialogButton(title: "Abbrechen", action: onCancel)
+                    DialogButton(title: "Speichern", fill: WidgetPalette.green, foreground: .black, action: onSave)
+                        .disabled(!isValid)
                 }
             }
-            .frame(maxWidth: 340)
-            .background(.ultraThinMaterial, in: shape)
-            .background(Color(red: 36 / 255, green: 36 / 255, blue: 38 / 255).opacity(0.84), in: shape)
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(Color.white.opacity(0.16), lineWidth: 0.75))
-            .shadow(color: .black.opacity(0.55), radius: 30, y: 14)
+            .padding(22)
+            .frame(width: 380)
+            .dialogPanel(accent: WidgetPalette.orange)
             .padding(24)
         }
         .onKeyPress(.escape) {
@@ -368,13 +298,8 @@ struct PRMergeConfirmOverlay: View {
     let onConfirm: () -> Void
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
-
         ZStack {
-            Color.black.opacity(0.58)
-                .ignoresSafeArea()
-                .contentShape(Rectangle())
-                .onTapGesture(perform: onCancel)
+            DialogScrim(onTap: onCancel)
 
             VStack(alignment: .leading, spacing: 18) {
                 header
@@ -386,9 +311,7 @@ struct PRMergeConfirmOverlay: View {
             }
             .padding(22)
             .frame(width: 440)
-            .background(Color(red: 0.086, green: 0.106, blue: 0.133), in: shape)   // GitHub dunkel #161b22
-            .overlay(shape.strokeBorder(Color.white.opacity(0.12), lineWidth: 0.75))
-            .shadow(color: .black.opacity(0.55), radius: 30, y: 14)
+            .dialogPanel(accent: GitHubColors.open)
             .padding(24)
         }
         .onKeyPress(.escape) {
@@ -475,7 +398,7 @@ struct PRMergeConfirmOverlay: View {
                     .background(method == option ? GitHubColors.open.opacity(0.10) : Color.clear)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
             }
         }
         .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
@@ -499,34 +422,14 @@ struct PRMergeConfirmOverlay: View {
             .lineLimit(1)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 
     private var buttons: some View {
         HStack(spacing: 10) {
-            Button(action: onCancel) {
-                Text("Abbrechen")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(maxWidth: .infinity, minHeight: 46)
-                    .background(Color.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-
-            Button(action: onConfirm) {
-                HStack(spacing: 7) {
-                    Image(systemName: method.symbol)
-                        .font(.system(size: 14, weight: .bold))
-                    Text(method.actionTitle)
-                        .font(.system(size: 15, weight: .bold))
-                }
-                .foregroundStyle(.white)
-                .frame(maxWidth: .infinity, minHeight: 46)
-                .background(Color(red: 0.137, green: 0.525, blue: 0.212), in: RoundedRectangle(cornerRadius: 12, style: .continuous)) // #238636
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
+            DialogButton(title: "Abbrechen", action: onCancel)
+            DialogButton(title: method.actionTitle, symbol: method.symbol,
+                         fill: Color(red: 0.137, green: 0.525, blue: 0.212), action: onConfirm) // #238636
         }
     }
 }

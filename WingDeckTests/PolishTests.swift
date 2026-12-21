@@ -30,15 +30,18 @@ struct WidgetGridTests {
         #expect(grid.spacing == 16)
         // (540 - 48 - 16) / 2 = 238
         #expect(grid.columnWidth == 238)
-        #expect(grid.frame(for: .small) == CGSize(width: 238, height: 238))
-        #expect(grid.frame(for: .medium) == CGSize(width: grid.contentWidth, height: 238))
-        #expect(grid.frame(for: .large) == CGSize(width: grid.contentWidth, height: 492))
+        #expect(grid.frame(for: .small) == CGSize(width: 238, height: 215))
+        #expect(grid.frame(for: .medium) == CGSize(width: grid.contentWidth, height: 215))
+        #expect(grid.frame(for: .large) == CGSize(width: grid.contentWidth, height: 446))
     }
 
     @Test func eckenradiusProportionalZurSpaltenbreite() {
         let sidecar = WidgetGrid(containerWidth: 1324, orientation: .landscape)
         #expect(sidecar.columnWidth == 296)
-        #expect(sidecar.cornerRadius >= 30 && sidecar.cornerRadius <= 36)
+        #expect(sidecar.cornerRadius == 30)
+        // Breite Spalten ergeben flachere Karten statt großer Quadrate.
+        #expect(sidecar.rowHeight < sidecar.columnWidth)
+        #expect(WidgetGrid(containerWidth: 1080, orientation: .portrait).rowHeight == 232)
     }
 }
 

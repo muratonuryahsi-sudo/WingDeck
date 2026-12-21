@@ -142,7 +142,7 @@ struct DeckLibrary: View {
                             .overlay(alignment: .topTrailing) {
                                 if selected { Image(systemName: "checkmark.circle.fill").padding(5) }
                             }
-                        }.buttonStyle(.plain).help(url.path).accessibilityLabel(button.title)
+                        }.buttonStyle(.pressable).help(url.path).accessibilityLabel(button.title)
                         .accessibilityAddTraits(selected ? .isSelected : [])
                     }
                 }
@@ -186,7 +186,7 @@ struct DeckLibrary: View {
                                         Spacer()
                                         if !DeckDirectory.isApp(item) { Image(systemName: "chevron.right") }
                                     }.contentShape(Rectangle())
-                                }.buttonStyle(.plain)
+                                }.buttonStyle(.pressable)
                                 selection(button, label: "Auswählen")
                             }.padding(8).background(.white.opacity(0.045), in: .rect(cornerRadius: 9))
                         }
@@ -212,6 +212,25 @@ struct DeckLibrary: View {
         return Button { toggle(button) } label: {
             Label(selected && section != .actions ? "Ausgewählt" : label, systemImage: selected ? "checkmark.circle.fill" : "plus")
         }.foregroundStyle(selected ? Color.accentColor : .primary)
+    }
+
+    private func actionTile(_ item: DeckButton) -> some View {
+        let selected = chosen.contains(item)
+        return Button { toggle(item) } label: {
+            HStack(spacing: 9) {
+                Image(systemName: item.symbol ?? "square.grid.2x2")
+                    .foregroundStyle(Color.accentColor).frame(width: 24)
+                Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Spacer(minLength: 0)
+                Image(systemName: selected ? "checkmark.circle.fill" : "plus")
+                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+            }
+            .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 44)
+            .background(selected ? Color.accentColor.opacity(0.2) : .white.opacity(0.055), in: .rect(cornerRadius: 12))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable).accessibilityLabel(item.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     @ViewBuilder private var linkForm: some View {
@@ -247,7 +266,7 @@ struct DeckLibrary: View {
                     }
                 if !address.isEmpty {
                     Button { address = ""; title = "" } label: { Image(systemName: "xmark.circle.fill") }
-                        .buttonStyle(.plain).accessibilityLabel("Suche löschen")
+                        .buttonStyle(.pressable).accessibilityLabel("Suche löschen")
                 }
                 if let request = DeckSearch.query(address), !icons.isDemoMode, link == nil {
                     Button { searchFailed = false; webRequest = request } label: {
@@ -325,7 +344,7 @@ struct DeckLibrary: View {
             .background(selected ? WidgetPalette.cyan.opacity(0.13) : Color.white.opacity(0.055), in: .rect(cornerRadius: 11))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain).accessibilityLabel(site.name).accessibilityAddTraits(selected ? .isSelected : [])
+        .buttonStyle(.pressable).accessibilityLabel(site.name).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var actionList: some View {
@@ -334,7 +353,7 @@ struct DeckLibrary: View {
                 Text(group).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3)) {
                     ForEach(DeckConfig.default.buttons.filter { $0.resolvedGroup == group }, id: \.title) { item in
-                        selection(item, label: item.title)
+                        actionTile(item)
                     }
                 }.padding(.bottom, 10)
             }

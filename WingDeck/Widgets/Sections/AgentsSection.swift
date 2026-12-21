@@ -52,73 +52,81 @@ struct AgentsSection: View {
 
     // MARK: - Überblick (Medium)
 
+    /// Volle Breite statt halbleerer Karte: Kennzahlen links, Werkzeuge rechts.
     private func overviewCard(_ overview: AgentOverview) -> some View {
-        WidgetCard(size: .medium, style: .plain) {
-            VStack(alignment: .leading, spacing: 0) {
-                WidgetLabel(
-                    title: "Überblick",
-                    symbol: "person.3.sequence.fill",
-                    color: WidgetPalette.orange
+        let isWide = grid.orientation == .landscape
+        let layout = isWide ? AnyLayout(HStackLayout(spacing: 28)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
+        return layout {
+            HStack(alignment: .top, spacing: 16) {
+                overviewMetric(
+                    value: overview.workingCount,
+                    label: "aktiv",
+                    color: overview.workingCount > 0 ? WidgetPalette.green : .white,
+                    isLive: overview.workingCount > 0
                 )
+                overviewMetric(
+                    value: overview.waitingCount,
+                    label: "wartet",
+                    color: overview.waitingCount > 0 ? WidgetPalette.orange : WidgetPalette.secondaryText
+                )
+                overviewMetric(
+                    value: overview.finishedLastHourCount,
+                    label: "fertig (1 Std)",
+                    color: WidgetPalette.secondaryText
+                )
+            }
+            .frame(maxWidth: .infinity)
 
-                Spacer(minLength: 8)
-
-                HStack(alignment: .top, spacing: 16) {
-                    overviewMetric(
-                        value: overview.workingCount,
-                        label: "aktiv",
-                        color: overview.workingCount > 0 ? WidgetPalette.green : .white
-                    )
-                    overviewMetric(
-                        value: overview.waitingCount,
-                        label: "wartet",
-                        color: overview.waitingCount > 0 ? WidgetPalette.orange : WidgetPalette.secondaryText
-                    )
-                    overviewMetric(
-                        value: overview.finishedLastHourCount,
-                        label: "fertig (1 Std)",
-                        color: WidgetPalette.secondaryText
-                    )
-                }
-
-                Spacer(minLength: 8)
-
-                HStack(spacing: 12) {
-                    ForEach(AgentTool.allCases) { tool in
-                        let active = overview.activeCountByTool[tool] ?? 0
-                        HStack(spacing: 5) {
-                            Circle()
-                                .fill(tool.color)
-                                .frame(width: 8, height: 8)
-                            Text(active > 0 ? "\(tool.shortTitle) \(active)" : tool.shortTitle)
-                                .font(.system(size: 12, weight: active > 0 ? .semibold : .regular))
-                                .monospacedDigit()
-                                .foregroundStyle(active > 0 ? .white : WidgetPalette.secondaryText)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                        }
-                        .opacity(active > 0 ? 1 : 0.65)
-                    }
-                    Spacer(minLength: 0)
+            HStack(spacing: 10) {
+                ForEach(AgentTool.allCases) { tool in
+                    toolTile(tool, active: overview.activeCountByTool[tool] ?? 0)
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .frame(maxWidth: .infinity)
         }
+        .padding(18)
+        .frame(width: grid.contentWidth, alignment: .leading)
+        .cardSurface(radius: grid.cornerRadius)
+        .animation(DeckMotion.value, value: overview.workingCount)
     }
 
-    private func overviewMetric(value: Int, label: String, color: Color) -> some View {
+    private func toolTile(_ tool: AgentTool, active: Int) -> some View {
+        VStack(spacing: 7) {
+            AgentToolIcon(tool: tool, size: 28)
+            Text(active > 0 ? "\(tool.shortTitle) \(active)" : tool.shortTitle)
+                .font(.system(size: 12, weight: active > 0 ? .semibold : .medium))
+                .monospacedDigit()
+                .foregroundStyle(active > 0 ? .white : WidgetPalette.secondaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity, minHeight: 74)
+        .background(active > 0 ? tool.color.opacity(0.18) : .white.opacity(0.045),
+                    in: .rect(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous)
+            .strokeBorder(active > 0 ? tool.color.opacity(0.45) : .clear, lineWidth: 0.75))
+        .opacity(active > 0 ? 1 : 0.7)
+    }
+
+    private func overviewMetric(value: Int, label: String, color: Color, isLive: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("\(value)")
-                .font(.system(size: 36, weight: .semibold, design: .rounded))
+                .contentTransition(.numericText())
+                .animation(DeckMotion.value, value: value)
+                .font(.system(size: 44, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .foregroundStyle(color)
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
-            Text(label)
-                .font(.system(size: 12.5, weight: .medium))
-                .foregroundStyle(WidgetPalette.secondaryText)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+            HStack(spacing: 6) {
+                if isLive { PulsingDot(color: color) }
+                Text(label)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(WidgetPalette.secondaryText)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -126,9 +134,7 @@ struct AgentsSection: View {
     // MARK: - Leerzustand
 
     private var emptyCard: some View {
-        let width = grid.frame(for: .medium).width
-        let shape = RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous)
-
+        let width = grid.contentWidth
         return HStack(spacing: 12) {
             Image(systemName: "moon.zzz.fill")
                 .font(.system(size: 18, weight: .medium))
@@ -141,8 +147,7 @@ struct AgentsSection: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 18)
         .frame(width: width, alignment: .leading)
-        .background(WidgetPalette.cardPlain, in: shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5))
+        .cardSurface(radius: grid.cornerRadius)
     }
 
     // MARK: - Sitzungskarten
@@ -160,7 +165,7 @@ struct AgentsSection: View {
                             AgentSessionCard(
                                 node: node,
                                 now: now,
-                                width: cardWidth,
+                                width: pair.count == 1 ? grid.contentWidth : cardWidth,
                                 cornerRadius: grid.cornerRadius,
                                 onSelectSession: onSelectSession
                             )
@@ -204,7 +209,6 @@ private struct AgentSessionCard: View {
         let session = node.session
         let isWaiting = session.state == .waiting
         let isFinished = session.state == .finished
-        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         let descendants = Self.flattenChildren(of: node, depth: 1)
 
         VStack(alignment: .leading, spacing: 10) {
@@ -214,10 +218,10 @@ private struct AgentSessionCard: View {
                 VStack(alignment: .leading, spacing: 5) {
                     // Zeile 1: Tool-Symbol, Titel/Rolle, rechts Zustand-Kapsel & Laufzeit.
                     HStack(alignment: .center, spacing: 8) {
-                        AgentToolIcon(tool: session.tool, size: 22)
+                        AgentToolIcon(tool: session.tool, size: 24)
 
                         Text(primaryTitle(for: session))
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 16.5, weight: .semibold))
                             .foregroundStyle(.white)
                             .lineLimit(1)
                             .truncationMode(.tail)
@@ -241,7 +245,7 @@ private struct AgentSessionCard: View {
                             .foregroundStyle(WidgetPalette.secondaryText)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                            .padding(.leading, 28)
+                            .padding(.leading, 32)
                     }
 
                     // Zeile 3: Aktuelle Tätigkeit (einzeilig abgeschnitten).
@@ -252,11 +256,11 @@ private struct AgentSessionCard: View {
                         .foregroundStyle(activity != nil ? Color.white.opacity(0.84) : WidgetPalette.secondaryText)
                         .lineLimit(1)
                         .truncationMode(.tail)
-                        .padding(.leading, 28)
+                        .padding(.leading, 32)
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
 
             if !descendants.isEmpty {
                 Rectangle()
@@ -277,28 +281,9 @@ private struct AgentSessionCard: View {
         }
         .padding(16)
         .frame(width: width, alignment: .leading)
-        .background {
-            ZStack {
-                shape.fill(WidgetPalette.cardPlain)
-                if isWaiting {
-                    shape.fill(
-                        LinearGradient(
-                            colors: [WidgetPalette.orange.opacity(0.14), WidgetPalette.orange.opacity(0.03)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                }
-            }
-        }
-        .clipShape(shape)
-        .overlay {
-            shape.strokeBorder(
-                isWaiting ? WidgetPalette.orange.opacity(0.65) : Color.white.opacity(0.06),
-                lineWidth: isWaiting ? 1.2 : 0.5
-            )
-        }
-        .opacity(isFinished ? 0.55 : 1)
+        .cardSurface(radius: cornerRadius, tint: isWaiting ? WidgetPalette.orange : nil, isHighlighted: isWaiting)
+        .animation(DeckMotion.snappy, value: session.state)
+        .opacity(isFinished ? 0.62 : 1)
     }
 
     private func primaryTitle(for session: AgentSession) -> String {
@@ -374,7 +359,7 @@ private struct SubagentRow: View {
             .padding(.leading, CGFloat(max(0, depth - 1)) * 12)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .opacity(session.state == .finished ? 0.55 : 1)
     }
 
@@ -407,8 +392,11 @@ private struct StateCapsule: View {
     var compact: Bool = false
 
     var body: some View {
-        Text(state.label)
-            .font(.system(size: compact ? 10.5 : 11, weight: .semibold))
+        HStack(spacing: 5) {
+            if state == .working { PulsingDot(color: state.color, size: 6) }
+            Text(state.label)
+        }
+            .font(.system(size: compact ? 11 : 12, weight: .semibold))
             .foregroundStyle(state.color)
             .padding(.horizontal, compact ? 7 : 8)
             .padding(.vertical, compact ? 2 : 3)
@@ -426,7 +414,7 @@ struct AgentSessionDetailView: View {
     let now: Date
 
     var body: some View {
-        ScrollView {
+        DetailScroll {
             VStack(alignment: .leading, spacing: 18) {
                 summaryCard
                 activitiesCard
@@ -435,8 +423,6 @@ struct AgentSessionDetailView: View {
     }
 
     private var summaryCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Text(session.state.detailedLabel)
@@ -472,8 +458,7 @@ struct AgentSessionDetailView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WidgetPalette.cardPlain, in: shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5))
+        .cardSurface(radius: 20)
     }
 
     private func metaChip(title: String, value: String) -> some View {
@@ -489,7 +474,6 @@ struct AgentSessionDetailView: View {
     }
 
     private var activitiesCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         let items = Array(session.activities.prefix(ReaderLimits.maxActivities))
 
         return VStack(alignment: .leading, spacing: 10) {
@@ -550,8 +534,7 @@ struct AgentSessionDetailView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WidgetPalette.cardPlain, in: shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5))
+        .cardSurface(radius: 20)
     }
 
     private func formattedTime(_ date: Date?) -> String {

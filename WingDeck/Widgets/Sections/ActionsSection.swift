@@ -142,8 +142,8 @@ struct ActionsSection: View {
         // Pro Karte Platz für Beschriftung, Innenabstand und Zwischenräume lassen.
         let overhead = CGFloat(rows.count) * (62 + grid.spacing) + CGFloat(lines - rows.count) * DeckKeyLayout.spacing
         let perKey = (availableHeight - reserved + grid.spacing - overhead) / CGFloat(max(1, lines))
-        let keyHeight = min(max(80, perKey), min(160, grid.columnWidth * 0.48))
-        let extraInset = min(32, max(0, perKey - keyHeight) / 2)
+        let keyHeight = min(max(80, perKey), min(190, grid.columnWidth * 0.58))
+        let extraInset = min(12, max(0, perKey - keyHeight) / 2)
 
         VStack(alignment: .leading, spacing: grid.spacing) {
             if let error = store.error {
@@ -210,7 +210,7 @@ struct ActionsSection: View {
     }
 
     private func showActionError(_ message: String) {
-        withAnimation(.easeOut(duration: 0.2)) {
+        withAnimation(DeckMotion.snappy) {
             lastActionError = message
         }
         errorClearTask?.cancel()
@@ -223,7 +223,7 @@ struct ActionsSection: View {
 
     private func dismissActionError() {
         errorClearTask?.cancel()
-        withAnimation(.easeOut(duration: 0.2)) {
+        withAnimation(DeckMotion.snappy) {
             lastActionError = nil
         }
     }
@@ -252,13 +252,10 @@ private struct DeckErrorToast: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 9)
             .frame(maxWidth: 520)
-            .background(.ultraThinMaterial, in: Capsule())
-            .background(Color.black.opacity(0.55), in: Capsule())
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
+            .floatingGlass(in: Capsule())
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityLabel("Fehler: \(text)")
         .accessibilityHint("Tippen zum Ausblenden")
     }
@@ -531,7 +528,10 @@ struct DeckKey: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: size)
-            .brightness(hovered ? 0.06 : 0)
+            .background(.white.opacity(hovered ? 0.10 : 0.04), in: .rect(cornerRadius: 18, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(visual.mode == .active ? visual.fill.opacity(0.55) : .white.opacity(hovered ? 0.14 : 0.05), lineWidth: 0.75))
+            .animation(.easeOut(duration: 0.16), value: hovered)
             .contentShape(Rectangle())
         }
         .buttonStyle(DeckKeyButtonStyle())
@@ -926,13 +926,13 @@ struct DeckKey: View {
     }
 }
 
-/// Drück-Feedback im Stream-Deck-Stil: kurzes Eindrücken auf 0,94 beim Berühren.
+/// Drück-Feedback im Stream-Deck-Stil: federndes Eindrücken auf 0,92 beim Berühren.
 private struct DeckKeyButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .scaleEffect(configuration.isPressed ? 0.94 : 1.0)
+            .scaleEffect(configuration.isPressed ? 0.92 : 1.0)
             .brightness(configuration.isPressed ? 0.05 : 0)
-            .animation(.easeOut(duration: 0.10), value: configuration.isPressed)
+            .animation(DeckMotion.press, value: configuration.isPressed)
     }
 }
 
@@ -944,8 +944,6 @@ private struct AccessibilityHintCard: View {
     @Environment(\.widgetGrid) private var grid
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous)
-
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "hand.raised.fill")
@@ -991,21 +989,7 @@ private struct AccessibilityHintCard: View {
             maxWidth: grid.contentWidth > 0 ? grid.contentWidth : .infinity,
             alignment: .leading
         )
-        .background(
-            ZStack {
-                shape.fill(WidgetPalette.cardPlain)
-                shape.fill(
-                    LinearGradient(
-                        colors: [WidgetPalette.orange.opacity(0.22), WidgetPalette.orange.opacity(0.10)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            }
-        )
-        .overlay {
-            shape.strokeBorder(WidgetPalette.orange.opacity(0.32), lineWidth: 1)
-        }
+        .cardSurface(radius: grid.cornerRadius, tint: WidgetPalette.orange, isHighlighted: true)
     }
 
     @ViewBuilder

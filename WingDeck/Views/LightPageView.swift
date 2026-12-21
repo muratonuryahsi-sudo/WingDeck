@@ -21,22 +21,25 @@ struct LightPageView: View {
     @State private var showScenes = false
 
     var body: some View {
-        ScrollView {
+        DetailScroll {
             VStack(alignment: .leading, spacing: 18) {
                 if let error = light.error {
                     WidgetSectionNotice(symbol: "exclamationmark.triangle.fill", color: WidgetPalette.orange, text: error)
                 }
 
                 powerCard
-                presetCard
 
-                if orientation == .portrait {
+                if orientation == .portrait || light.segmentCount == 0 {
+                    presetCard(columns: orientation == .portrait ? 2 : 4)
                     colorCard
                     if light.segmentCount > 0 { segmentCard }
                 } else {
                     HStack(alignment: .top, spacing: 18) {
-                        colorCard
-                        if light.segmentCount > 0 { segmentCard }
+                        VStack(spacing: 18) {
+                            presetCard(columns: 2)
+                            colorCard
+                        }
+                        segmentCard
                     }
                 }
 
@@ -63,14 +66,19 @@ struct LightPageView: View {
                 } label: {
                     Image(systemName: light.isOn ? "lightbulb.max.fill" : "lightbulb.slash")
                         .font(.system(size: 32))
-                        .frame(width: 80, height: 80)
+                        .frame(width: 92, height: 92)
                         .background(
-                            light.isOn ? WidgetPalette.orange : Color.white.opacity(0.08),
-                            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
+                            light.isOn ? AnyShapeStyle(LinearGradient(colors: [Color(red: 1, green: 0.78, blue: 0.35), WidgetPalette.orange],
+                                                                      startPoint: .top, endPoint: .bottom))
+                                       : AnyShapeStyle(Color.white.opacity(0.08)),
+                            in: RoundedRectangle(cornerRadius: 24, style: .continuous)
                         )
+                        .shadow(color: light.isOn ? WidgetPalette.orange.opacity(0.45) : .clear, radius: 16)
+                        .contentTransition(.symbolEffect(.replace))
+                        .animation(DeckMotion.snappy, value: light.isOn)
                         .foregroundStyle(light.isOn ? .white : Color.white.opacity(0.8))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
 
                 VStack(alignment: .leading, spacing: 12) {
                     HStack {
@@ -84,17 +92,19 @@ struct LightPageView: View {
                                 .padding(8)
                                 .background(Color.white.opacity(0.1), in: Circle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable)
                         .accessibilityLabel("Aktualisieren")
                     }
                     LabeledSlider(
                         symbol: "sun.max.fill",
+                        name: "Helligkeit",
                         value: $light.brightness,
                         range: 1...100,
                         text: "\(Int(light.brightness.rounded())) %"
                     ) { light.commitBrightness() }
                     LabeledSlider(
                         symbol: "thermometer.medium",
+                        name: "Weißton",
                         value: $light.kelvin,
                         range: light.temperatureRange,
                         text: "\(Int(light.kelvin.rounded())) K",
@@ -141,9 +151,11 @@ struct LightPageView: View {
                         Circle()
                             .fill(swatch.swiftUI)
                             .frame(height: 44)
-                            .overlay(Circle().stroke(.white, lineWidth: swatch == light.color ? 3 : 0))
+                            .padding(swatch == light.color ? 5 : 0)
+                            .overlay(Circle().strokeBorder(.white, lineWidth: swatch == light.color ? 2.5 : 0))
+                            .animation(DeckMotion.snappy, value: light.color)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                 }
                 ColorPicker("", selection: colorBinding, supportsOpacity: false)
                     .labelsHidden()
@@ -203,11 +215,11 @@ struct LightPageView: View {
 
     // MARK: - Eigene Voreinstellungen
 
-    private var presetCard: some View {
+    private func presetCard(columns: Int) -> some View {
         DetailLightCard(title: "Voreinstellungen") {
             LazyVGrid(
                 columns: Array(repeating: GridItem(.flexible(), spacing: 12),
-                               count: orientation == .portrait ? 2 : 4),
+                               count: columns),
                 spacing: 12
             ) {
                 ForEach(light.presets) { preset in
@@ -220,7 +232,7 @@ struct LightPageView: View {
                     }
                 }
                 Button {
-                    withAnimation(.easeOut(duration: 0.16)) { modals.saveLightPreset = true }
+                    withAnimation(DeckMotion.snappy) { modals.saveLightPreset = true }
                 } label: {
                     Label("Aktuelles speichern", systemImage: "plus")
                         .font(.callout.weight(.semibold))
@@ -235,7 +247,7 @@ struct LightPageView: View {
                         )
                         .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
             }
         }
     }
@@ -247,8 +259,11 @@ struct LightPageView: View {
             DisclosureGroup(isExpanded: $showScenes) {
                 VStack(alignment: .leading, spacing: 12) {
                     TextField("Suchen", text: $search)
-                        .textFieldStyle(.roundedBorder)
-                        .controlSize(.large)
+                        .textFieldStyle(.plain)
+                        .font(.system(size: 15))
+                        .padding(.horizontal, 14)
+                        .frame(height: 42)
+                        .background(.white.opacity(0.07), in: .rect(cornerRadius: 13, style: .continuous))
                     LazyVGrid(
                         columns: Array(repeating: GridItem(.flexible(), spacing: 10),
                                        count: orientation == .portrait ? 2 : 4),
@@ -310,17 +325,14 @@ private struct DetailLightCard<Content: View>: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WidgetPalette.cardPlain, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
-        )
+        .cardSurface(radius: 22)
     }
 }
 
 /// Slider, der erst beim Loslassen sendet, damit die Lampe nicht mit Befehlen geflutet wird.
 private struct LabeledSlider: View {
     let symbol: String
+    let name: String
     @Binding var value: Double
     let range: ClosedRange<Double>
     let text: String
@@ -330,19 +342,13 @@ private struct LabeledSlider: View {
     var body: some View {
         HStack(spacing: 12) {
             Image(systemName: symbol).frame(width: 22)
-            Slider(value: $value, in: range) { editing in
-                if !editing { commit() }
-            }
-            .background {
-                if let track {
-                    Capsule().fill(track).frame(height: 4).opacity(0.8)
-                }
-            }
+            DeckSlider(value: $value, range: range, label: name, tint: WidgetPalette.orange,
+                       track: track, onCommit: commit)
             Text(text)
-                .font(.callout.monospacedDigit())
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .monospacedDigit()
                 .frame(width: 66, alignment: .trailing)
         }
-        .controlSize(.large)
     }
 }
 
@@ -436,7 +442,7 @@ private struct PresetTile: View {
             .foregroundStyle(isActive ? .black : .white)
             .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 
     private static func tint(_ kelvin: Int) -> Color {
@@ -463,7 +469,7 @@ private struct SceneTile: View {
                     .padding(.leading, 12)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
 
             Button(action: toggleFavorite) {
                 Image(systemName: isFavorite ? "star.fill" : "star")
@@ -471,7 +477,7 @@ private struct SceneTile: View {
                     .frame(width: 34, height: 46)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel(isFavorite ? "Aus Favoriten entfernen" : "Als Favorit markieren")
         }
         .background(

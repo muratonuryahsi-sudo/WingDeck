@@ -54,6 +54,10 @@ Alle Quellen nur lesen. SQLite-Dateien, die im WAL-Modus offen sind, nie direkt 
 - Modell: in `~/.gemini/antigravity/conversations/<id>.db`, Tabelle `gen_metadata`, Blob enthält Modellnamen wie
   `gemini-4-neon`, `gemini-4-hydrogen-tiered-xhigh` (Stufe steckt im Namen). Häufigsten Treffer per
   Regex `gemini-[a-z0-9.\-]+|claude-(opus|sonnet|haiku)-[0-9\-]+` nehmen; Anzeige: „Gemini 4 Neon“, Stufe „xhigh“.
+- App, Kommandozeile (`agy`) und IDE haben je einen eigenen Ordner: `~/.gemini/antigravity`, `…/antigravity-cli`,
+  `…/antigravity-ide`. Alle drei werden gelesen, doppelte Unterhaltungen zusammengeführt.
+- Schrittprotokoll `brain/<id>/.system_generated/logs/transcript.jsonl`: Auftrag, Zustand und Werkzeugaufrufe.
+  `thinking`, Antworten und Befehlsausgaben werden nie übernommen.
 - **Nicht** `daemon/*.json` lesen (enthält ein Token).
 
 ### Copilot
@@ -77,6 +81,8 @@ Alle Quellen nur lesen. SQLite-Dateien, die im WAL-Modus offen sind, nie direkt 
   Zeile 2: Modell · Stufe · Projekt (grau). Zeile 3: Tätigkeit (eine Zeile, abgeschnitten mit „…“).
   Unteragenten eingerückt mit „↳“, kompakter.
 - Beendete Sitzungen 10 min halbtransparent, danach ausgeblendet. Höchstens 8 Wurzeln; Rest „+ n weitere“.
+- Tätigkeiten erscheinen als verständlicher Satz („Führt Tests aus“, „Liest README.md“) statt als Werkzeugname;
+  die technische Kurzform steht klein darunter im Detailblatt (`AgentActivityPhrase`).
 - Tippen öffnet Detailblatt: die letzten 15 Tätigkeiten der Sitzung (Zeit, Werkzeug, kurzer Parameter).
 - Keine Daten: Platzhalter „Gerade arbeitet kein Agent“.
 

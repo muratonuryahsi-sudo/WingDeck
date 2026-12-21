@@ -332,19 +332,19 @@ nonisolated enum CopilotSessionReader {
             ?? (fallback["name"] as? String)
         guard let name, !name.isEmpty else { return nil }
 
-        var summary = ""
+        var input: [String: Any] = [:]
         for key in ["arguments", "input", "parameters"] {
             if let dict = data[key] as? [String: Any] {
-                summary = AgentText.shortParameter(from: dict, toolName: name) ?? ""
+                input = dict
                 break
             }
             if let raw = data[key] as? String {
-                summary = AgentText.shortParameter(fromJSONString: raw, toolName: name) ?? ""
+                input = AgentText.jsonObject(raw) ?? [:]
                 break
             }
         }
 
         let callID = (data["toolCallId"] as? String) ?? (data["id"] as? String)
-        return AgentActivity(id: callID, timestamp: timestamp, tool: name, summary: summary)
+        return AgentActivity(id: callID, timestamp: timestamp, tool: name, input: input)
     }
 }

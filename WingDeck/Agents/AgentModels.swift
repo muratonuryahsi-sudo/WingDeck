@@ -128,8 +128,22 @@ nonisolated struct AgentActivity: Identifiable, Equatable, Sendable, Hashable {
     let timestamp: Date?
     let tool: String
     let summary: String
+    /// Verständliche Beschreibung („Liest README.md“); nil bei reinen Statusangaben wie „9 Schritte“.
+    let phrase: AgentActivityPhrase?
 
-    init(id: String? = nil, timestamp: Date? = nil, tool: String, summary: String) {
+    /// Werkzeugaufruf: erzeugt neben dem technischen Kurztext auch einen verständlichen Satz.
+    init(id: String? = nil, timestamp: Date? = nil, tool: String, input: [String: Any], summary: String? = nil) {
+        self.init(
+            id: id,
+            timestamp: timestamp,
+            tool: tool,
+            summary: summary ?? AgentText.shortParameter(from: input, toolName: tool) ?? "",
+            phrase: .describe(tool: tool, input: input)
+        )
+    }
+
+    init(id: String? = nil, timestamp: Date? = nil, tool: String, summary: String, phrase: AgentActivityPhrase? = nil) {
+        self.phrase = phrase
         self.timestamp = timestamp
         self.tool = Self.displayTool(tool)
         self.summary = summary
@@ -141,8 +155,24 @@ nonisolated struct AgentActivity: Identifiable, Equatable, Sendable, Hashable {
         }
     }
 
-    /// Kompakte einzeilige Darstellung: „Werkzeug: Parameter“.
+    /// Einzeilige Darstellung: verständlicher Satz samt Erklärung, sonst „Werkzeug: Parameter“.
     var displayLine: String {
+        if let phrase {
+            return phrase.note.map { "\(phrase.headline) – \($0)" } ?? phrase.headline
+        }
+        return technicalLine
+    }
+
+    /// Zweite Zeile der Detailansicht: Erklärung des Agenten, sonst die technische Kurzform.
+    var detailLine: String? {
+        guard let phrase else { return nil }
+        if let note = phrase.note { return note }
+        // „Read: README.md“ unter „Liest README.md“ wäre nur eine Wiederholung.
+        return summary.isEmpty || phrase.headline.contains(summary) ? nil : technicalLine
+    }
+
+    /// Technische Kurzform für die Detailansicht: „Werkzeug: Parameter“.
+    var technicalLine: String {
         if tool.isEmpty { return summary }
         if summary.isEmpty { return tool }
         return "\(tool): \(summary)"
@@ -178,6 +208,13 @@ nonisolated struct AgentSession: Identifiable, Equatable, Sendable {
             return role
         }
         return tool.title
+    }
+
+    /// Tätigkeitszeile der Karte. Arbeitet der Agent nicht mehr, ist es seine letzte Tätigkeit.
+    var statusLine: String? {
+        guard let activity, !activity.isEmpty else { return nil }
+        guard state != .working, activities.first?.phrase != nil else { return activity }
+        return "Zuletzt: \(activity)"
     }
 
     /// Sekundärzeile: „Modell · Stufe · Projekt“.

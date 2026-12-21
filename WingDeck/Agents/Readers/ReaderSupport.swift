@@ -198,7 +198,8 @@ nonisolated enum AgentText {
 
     /// Liest den aussagekräftigsten kurzen Parameter aus einem Tool-Input-Dictionary.
     static func shortParameter(from input: [String: Any], toolName: String) -> String? {
-        let pathKeys = ["file_path", "filePath", "path", "target_file", "notebook_path"]
+        let pathKeys = ["file_path", "filePath", "path", "target_file", "notebook_path",
+                        "AbsolutePath", "TargetFile", "Path", "DirectoryPath"]
         for key in pathKeys {
             if let path = input[key] as? String, !path.isEmpty {
                 let fileName = URL(fileURLWithPath: path).lastPathComponent
@@ -206,7 +207,7 @@ nonisolated enum AgentText {
             }
         }
 
-        let commandKeys = ["command", "cmd"]
+        let commandKeys = ["command", "cmd", "CommandLine"]
         for key in commandKeys {
             if let command = input[key] as? String, !command.isEmpty {
                 // Datenschutz: nur Programm und erstes Argument, keine Parameter (können Geheimnisse enthalten).
@@ -223,17 +224,15 @@ nonisolated enum AgentText {
                 return truncate(value, maxLength: 52)
             }
         }
-        if let url = (input["url"] as? String).flatMap(URL.init(string:)), let host = url.host() {
+        if let url = ((input["url"] ?? input["Url"]) as? String).flatMap(URL.init(string:)), let host = url.host() {
             return host
         }
         return nil
     }
 
-    /// "xcodebuild -project X.xcodeproj -scheme …" → "xcodebuild -project"; Pfade auf den Dateinamen gekürzt.
+    /// "cd app && /usr/bin/git status --short" → "git status"; Pfade auf den Dateinamen gekürzt.
     static func commandHead(_ command: String) -> String {
-        let firstLine = command.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? command
-        let words = firstLine.split(separator: " ").prefix(2).map { word -> String in
-            let text = String(word)
+        let words = AgentShell.mainCommand(command).prefix(2).map { text -> String in
             return text.contains("/") ? (text.split(separator: "/").last.map(String.init) ?? text) : text
         }
         guard let program = words.first else { return "" }
@@ -248,14 +247,12 @@ nonisolated enum AgentText {
 
     /// Parst einen JSON-Argument-String (wie bei Codex/Copilot) und extrahiert einen kurzen Parameter.
     static func shortParameter(fromJSONString raw: String, toolName: String) -> String? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return nil }
-        if let data = trimmed.data(using: .utf8),
-           let dict = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
-            return shortParameter(from: dict, toolName: toolName)
-        }
         // Kein JSON (z. B. Code-Schnipsel): Datenschutz geht vor, nur der Werkzeugname wird gezeigt.
-        return nil
+        jsonObject(raw).flatMap { shortParameter(from: $0, toolName: toolName) }
+    }
+
+    static func jsonObject(_ raw: String) -> [String: Any]? {
+        (try? JSONSerialization.jsonObject(with: Data(raw.utf8))) as? [String: Any]
     }
 }
 

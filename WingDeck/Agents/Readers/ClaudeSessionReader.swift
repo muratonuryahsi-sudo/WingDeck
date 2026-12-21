@@ -420,9 +420,8 @@ nonisolated enum ClaudeSessionReader {
         for (index, block) in blocks.enumerated() where (block["type"] as? String) == "tool_use" {
             guard let name = block["name"] as? String, !name.isEmpty else { continue }
             let input = block["input"] as? [String: Any] ?? [:]
-            let param = AgentText.shortParameter(from: input, toolName: name) ?? ""
             let blockID = (block["id"] as? String) ?? "\(timestamp?.timeIntervalSince1970 ?? 0)-\(index)-\(name)"
-            activities.append(AgentActivity(id: blockID, timestamp: timestamp, tool: name, summary: param))
+            activities.append(AgentActivity(id: blockID, timestamp: timestamp, tool: name, input: input))
         }
         return activities
     }

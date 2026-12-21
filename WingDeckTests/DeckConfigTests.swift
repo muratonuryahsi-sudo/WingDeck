@@ -215,3 +215,22 @@ struct DeckEditorTests {
         #expect(try Data(contentsOf: url) == extended)
     }
 }
+
+struct DeckDirectoryTests {
+    @Test func appSucheUndOrdnerauswahl() throws {
+        let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let tools = root.appendingPathComponent("Tools", isDirectory: true)
+        let first = root.appendingPathComponent("Alpha.app", isDirectory: true)
+        let second = tools.appendingPathComponent("Zwei.app", isDirectory: true)
+        for dir in [first, second, first.appendingPathComponent("Helfer.app"), root.appendingPathComponent(".Privat.app")] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        try Data().write(to: root.appendingPathComponent("Datei.txt"))
+        #expect(try DeckDirectory.children(of: root).map(\.lastPathComponent) == ["Alpha.app", "Tools"])
+        #expect(DeckDirectory.applications(in: [root, tools]).map(\.lastPathComponent) == ["Alpha.app", "Zwei.app"])
+        #expect(DeckDirectory.button(second).action == .app(second.path))
+        #expect(DeckDirectory.button(second).title == "Zwei")
+        #expect(DeckDirectory.button(tools).action == .open(tools.path))
+    }
+}

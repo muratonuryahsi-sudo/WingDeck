@@ -59,11 +59,22 @@ struct SettingsView: View {
                 .background(Color(red: 0.075, green: 0.09, blue: 0.135), in: .rect(cornerRadius: 26))
                 .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(.white.opacity(0.13)))
                 .shadow(color: .black.opacity(0.45), radius: 32, y: 12)
-                .scaleEffect(min(1, (proxy.size.width - 24) / 736, (proxy.size.height - 24) / 560))
-                .alert("Änderungen am Deck verwerfen?", isPresented: $confirmClose) {
-                    Button("Weiter bearbeiten", role: .cancel) {}
-                    Button("Verwerfen", role: .destructive, action: dismiss)
+                .disabled(confirmClose)
+                .overlay {
+                    if confirmClose {
+                        ZStack {
+                            Color.black.opacity(0.72).clipShape(.rect(cornerRadius: 26))
+                            VStack(spacing: 18) {
+                                Text("Änderungen am Deck verwerfen?").font(.headline)
+                                HStack {
+                                    Button("Weiter bearbeiten") { confirmClose = false }.keyboardShortcut(.cancelAction)
+                                    Button("Verwerfen", role: .destructive, action: dismiss)
+                                }
+                            }.padding(24).background(.regularMaterial, in: .rect(cornerRadius: 18))
+                        }
+                    }
                 }
+                .scaleEffect(min(1, (proxy.size.width - 24) / 736, (proxy.size.height - 24) / 560))
             }.frame(width: proxy.size.width, height: proxy.size.height)
         }
         .preferredColorScheme(.dark)

@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 
 struct DeckEditor: View {
     @Binding var edited: Bool
@@ -9,9 +8,10 @@ struct DeckEditor: View {
     @State private var draft = DeckConfig(buttons: [])
     @State private var selected = 0
     @State private var message = ""
-    @State private var input = ""
-    @State private var addingLink = false
-    @State private var addingGroup = false
+    @State private var adding = false
+    @State private var pendingSelection = false
+    @State private var groupName = ""
+    @State private var moving = false
 
     private var groups: [String] {
         let all = draft.groupedButtons()
@@ -21,12 +21,35 @@ struct DeckEditor: View {
     }
 
     var body: some View {
+        Group {
+            if adding {
+                DeckLibrary(cancel: { pendingSelection = false; adding = false }, finish: { buttons in
+                    draft.buttons.append(contentsOf: buttons)
+                    selected = max(0, draft.buttons.count - 1)
+                    pendingSelection = false
+                    adding = false
+                }, pendingSelection: $pendingSelection)
+            } else if moving {
+                groupPicker
+            } else {
+                editor
+            }
+        }
+        .padding(14)
+        .onChange(of: draft != original || pendingSelection) { edited = draft != original || pendingSelection }
+        .onChange(of: draft) { if draft != original { message = "" } }
+        .onAppear { if draft == original { reset() } }
+        .onChange(of: store.config) { if draft == original && store.config != original && !moving && !adding { reset() } }
+    }
+
+    private var editor: some View {
         VStack(spacing: 14) {
             HStack {
                 Text("Deck bearbeiten").font(.title2.bold())
                 Text("\(draft.buttons.count) Tasten").foregroundStyle(.secondary)
                 Spacer()
-                addMenu
+                Button { adding = true } label: { Label("Taste hinzufügen", systemImage: "plus") }
+                    .buttonStyle(.borderedProminent)
             }
             HStack(spacing: 14) {
                 overview
@@ -52,26 +75,37 @@ struct DeckEditor: View {
                               draft.buttons.contains { $0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
             }
         }
-        .padding(14)
-        .onChange(of: draft != original) { edited = draft != original }
-        .onChange(of: draft) { if draft != original { message = "" } }
-        .onAppear { if draft == original { reset() } }
-        .onChange(of: store.config) { if draft == original && store.config != original { reset() } }
-        .alert("Link hinzufügen", isPresented: $addingLink) {
-            TextField("https://example.com", text: $input)
-            Button("Abbrechen", role: .cancel) {}
-            Button("Hinzufügen") {
-                if let button = DeckConfig.webLink(input) { add(button) }
-                else { message = "Bitte eine gültige Webadresse eingeben." }
+    }
+
+    private var groupPicker: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack {
+                Text("Taste verschieben").font(.title2.bold())
+                Spacer()
+                Button("Zurück") { moving = false }
+            }
+            HStack {
+                TextField("Neue Gruppe", text: $groupName).textFieldStyle(.roundedBorder)
+                    .onSubmit { move(to: groupName) }
+                Button("Verschieben") { move(to: groupName) }.buttonStyle(.borderedProminent)
+                    .disabled(groupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            ScrollView {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150))], spacing: 10) {
+                    ForEach(groups, id: \.self) { name in
+                        Button { move(to: name) } label: {
+                            Label(name, systemImage: "square.grid.2x2").frame(maxWidth: .infinity, minHeight: 40)
+                        }
+                    }
+                }
             }
         }
-        .alert("Neue Gruppe", isPresented: $addingGroup) {
-            TextField("Gruppenname", text: $input)
-            Button("Abbrechen", role: .cancel) {}
-            Button("Verschieben") {
-                if draft.buttons.indices.contains(selected) { selected = draft.assign(selected, to: input) }
-            }
-        }
+    }
+
+    private func move(to name: String) {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        selected = draft.assign(selected, to: name)
+        moving = false
     }
 
     private var overview: some View {
@@ -103,6 +137,7 @@ struct DeckEditor: View {
                 }.padding(6)
             }
             .frame(maxWidth: .infinity)
+            .onAppear { reader.scrollTo(selected) }
             .onChange(of: selected) { reader.scrollTo(selected) }
             .onChange(of: groups) { reader.scrollTo(selected) }
         }
@@ -134,12 +169,8 @@ struct DeckEditor: View {
         }
         VStack(alignment: .leading) {
             Text("Gruppe").font(.headline)
-            Menu(button.resolvedGroup) {
-                ForEach(groups, id: \.self) { group in
-                    Button(group) { selected = draft.assign(index, to: group) }
-                }
-                Divider()
-                Button("Neue Gruppe …") { input = ""; addingGroup = true }
+            Button { groupName = ""; moving = true } label: {
+                HStack { Text(button.resolvedGroup).lineLimit(1); Spacer(); Image(systemName: "chevron.right") }
             }
         }
         HStack {
@@ -156,46 +187,6 @@ struct DeckEditor: View {
             message = ""
         } label: { Label("Aus Deck entfernen", systemImage: "minus.circle") }
         .buttonStyle(.plain).foregroundStyle(.red)
-    }
-
-    private var addMenu: some View {
-        Menu {
-            Button("App …") { choose(app: true) }
-            Button("Ordner …") { choose(app: false) }
-            Button("Link …") { input = ""; addingLink = true }
-            Divider()
-            ForEach(["Medien", "System", "Licht", "Fokus"], id: \.self) { group in
-                Menu(group) {
-                    ForEach(DeckConfig.default.buttons.filter { $0.resolvedGroup == group }, id: \.title) { button in
-                        Button(button.title) { add(button) }
-                    }
-                }
-            }
-        } label: { Label("Taste hinzufügen", systemImage: "plus") }
-        .fixedSize()
-    }
-
-    private func choose(app: Bool) {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = !app
-        panel.canChooseFiles = app
-        panel.allowsMultipleSelection = true
-        if app {
-            panel.allowedContentTypes = [.applicationBundle]
-            panel.directoryURL = URL(fileURLWithPath: "/Applications")
-        }
-        guard panel.runModal() == .OK else { return }
-        for url in panel.urls {
-            let title = app ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
-            add(DeckButton(title: title, symbol: app ? "app" : "folder.fill",
-                           action: app ? .app(url.path) : .open(url.path)))
-        }
-    }
-
-    private func add(_ button: DeckButton) {
-        draft.buttons.append(button)
-        selected = draft.buttons.count - 1
-        message = ""
     }
 
     private func reset() {

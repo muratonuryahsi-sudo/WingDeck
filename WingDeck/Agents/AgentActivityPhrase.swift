@@ -83,13 +83,13 @@ nonisolated struct AgentActivityPhrase: Equatable, Hashable, Sendable {
         case "sendmessage", "sendinput":
             return .init(headline: "Schreibt einem anderen Agenten", symbol: "bubble.left.and.bubble.right")
         case "todowrite", "updateplan", "taskcreate", "taskupdate", "tasklist", "taskget", "managetask",
-             "updatetodo", "taskboundary":
+             "updatetodo", "updatesteps", "taskboundary":
             return .init(headline: "Aktualisiert die Aufgabenliste", symbol: "checklist")
         case "enterplanmode":
             return .init(headline: "Plant das Vorgehen", symbol: "list.clipboard")
         case "exitplanmode":
             return .init(headline: "Legt dir einen Plan vor", symbol: "list.clipboard")
-        case "reportintent":
+        case "reportintent", "updatefocus":
             return .init(headline: "Beginnt den nächsten Schritt", note: note, symbol: "arrow.right.circle")
         case "taskcomplete":
             return .init(headline: "Schließt die Aufgabe ab", symbol: "checkmark.circle")

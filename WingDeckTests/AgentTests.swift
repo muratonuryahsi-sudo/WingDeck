@@ -760,6 +760,39 @@ struct AntigravityTranscriptTests {
         #expect(rows.map(\.title) == ["Titel"])
         #expect(rows.first?.workspaceURIs == nil)
     }
+
+    /// `agy` räumt beim Beenden die `-wal`-Datei weg; die Datenbank bleibt aber im WAL-Modus.
+    @Test func liestZusammenfassungImWALModusOhneBegleitdateien() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).db")
+        defer {
+            for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: url.path + suffix) }
+        }
+        var db: OpaquePointer?
+        try #require(sqlite3_open(url.path, &db) == SQLITE_OK)
+        let sql = """
+            PRAGMA journal_mode=WAL;
+            CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, last_modified_time INTEGER);
+            INSERT INTO conversation_summaries VALUES ('a', 'Titel', 1797180000);
+            """
+        try #require(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+        try #require(sqlite3_close(db) == SQLITE_OK)
+        try? FileManager.default.removeItem(atPath: url.path + "-wal")
+        try? FileManager.default.removeItem(atPath: url.path + "-shm")
+
+        let rows = SQLiteCopy.withCopiedDatabase(at: url) { AntigravitySessionReader.readSummaryRows(fromDatabaseAt: $0) }
+        #expect(rows?.map(\.title) == ["Titel"])
+    }
+
+    @Test func abgebrochenerSchrittBeendetDieArbeit() throws {
+        let canceled = #"{"step_index":4,"source":"MODEL","type":"GENERIC","status":"CANCELED","content":"Abgebrochen"}"#
+        #expect(try transcript(prompt, command, canceled, age: 60).turnEnded)
+        #expect(try !transcript(prompt, command, canceled, command, age: 60).turnEnded)
+    }
+
+    @Test func titelOhnePlanBefehl() throws {
+        let plan = #"{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","content":"<USER_REQUEST>\n/plan Login reparieren\n</USER_REQUEST>"}"#
+        #expect(try transcript(plan, age: 5).title == "Login reparieren")
+    }
 }
 
 struct AgentActivityPhraseTests {
@@ -784,6 +817,9 @@ struct AgentActivityPhraseTests {
         #expect(line("replace_file_content", ["TargetFile": "/a/B.swift"]) == "Bearbeitet B.swift")
         #expect(line("Bash", ["command": "foo", "description": "Server prüfen"]) == "Führt einen Befehl aus – Server prüfen")
         #expect(line("mcp__claude_ai_Figma__get_screenshot") == "Nutzt Figma: get screenshot")
+        #expect(line("read_file", ["Path": "/a/README.md"]) == "Liest README.md")
+        #expect(line("update_steps") == "Aktualisiert die Aufgabenliste")
+        #expect(line("update_focus") == "Beginnt den nächsten Schritt")
         #expect(line("neues_werkzeug") == "Nutzt das Werkzeug „neues werkzeug“")
     }
 

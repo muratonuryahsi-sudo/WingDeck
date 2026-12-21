@@ -65,8 +65,10 @@ nonisolated struct AntigravityTranscript: Equatable, Sendable {
 
             let calls = step["tool_calls"] as? [[String: Any]] ?? []
             result.asksUser = false
-            result.turnEnded = type == "PLANNER_RESPONSE" && calls.isEmpty && !content.isEmpty
-                && (step["status"] as? String) != "RUNNING"
+            let status = step["status"] as? String
+            // Abgebrochen (z. B. verweigerte Erlaubnis bei `agy -p`): danach kommt keine Antwort mehr.
+            result.turnEnded = status == "CANCELED"
+                || (type == "PLANNER_RESPONSE" && calls.isEmpty && !content.isEmpty && status != "RUNNING")
 
             for (offset, call) in calls.enumerated() {
                 guard let name = call["name"] as? String, !name.isEmpty else { continue }
@@ -98,7 +100,9 @@ nonisolated struct AntigravityTranscript: Equatable, Sendable {
         for marker in ["</USER_REQUEST>", "<ADDITIONAL_METADATA>", "<USER_SETTINGS_CHANGE>"] {
             if let end = text.range(of: marker) { text = text[..<end.lowerBound] }
         }
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // `agy --mode plan` stellt dem Auftrag „/plan“ voran.
+        if trimmed.hasPrefix("/plan ") { trimmed = String(trimmed.dropFirst(6)) }
         return trimmed.isEmpty ? nil : trimmed
     }
 

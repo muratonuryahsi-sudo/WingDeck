@@ -392,10 +392,14 @@ nonisolated enum AntigravitySessionReader {
 
     // MARK: - SQLite-Lesezugriffe (ausschließlich auf Kopien)
 
+    /// Schreibbar, weil SQLite eine Datenbank im WAL-Modus ohne `-wal`/`-shm` sonst nicht öffnen kann.
+    /// `agy` räumt beide beim Beenden weg. Betrifft nur die temporäre Kopie, nie das Original.
+    private static let copyOpenFlags = SQLITE_OPEN_READWRITE
+
     /// Liest Zeilen aus einer bereits kopierten `conversation_summaries.db`; nil, wenn sie nicht lesbar ist.
     static func readSummaryRows(fromDatabaseAt dbURL: URL) -> [SummaryRow]? {
         var db: OpaquePointer?
-        guard sqlite3_open_v2(dbURL.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db else {
+        guard sqlite3_open_v2(dbURL.path, &db, copyOpenFlags, nil) == SQLITE_OK, let db else {
             if let db { sqlite3_close(db) }
             return nil
         }
@@ -461,7 +465,7 @@ nonisolated enum AntigravitySessionReader {
     /// Liest alle Blob-/Text-Spalten aus `gen_metadata` einer kopierten Konversations-Datenbank.
     static func readModel(fromConversationDB dbURL: URL) -> (name: String, effort: String?)? {
         var db: OpaquePointer?
-        guard sqlite3_open_v2(dbURL.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK, let db else {
+        guard sqlite3_open_v2(dbURL.path, &db, copyOpenFlags, nil) == SQLITE_OK, let db else {
             if let db { sqlite3_close(db) }
             return nil
         }

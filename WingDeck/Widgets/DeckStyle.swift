@@ -123,17 +123,61 @@ struct PulsingDot: View {
 
     var body: some View {
         if isActive && !reduceMotion {
-            dot.phaseAnimator([1.0, 0.35]) { view, opacity in
-                view.opacity(opacity)
-            } animation: { _ in .easeInOut(duration: 1.1) }
+            PulseLayer(color: NSColor(color)).frame(width: size, height: size)
         } else {
-            dot
+            Circle().fill(color).frame(width: size, height: size)
         }
     }
+}
 
-    private var dot: some View {
-        Circle().fill(color).frame(width: size, height: size)
-            .shadow(color: color.opacity(0.7), radius: isActive ? 4 : 0)
+/// Core Animation pulsiert im Render-Server. SwiftUI würde dafür in jedem Bild den View-Graphen neu berechnen.
+private struct PulseLayer: NSViewRepresentable {
+    let color: NSColor
+
+    func makeNSView(context: Context) -> DotView { DotView() }
+    func updateNSView(_ view: DotView, context: Context) { view.color = color.cgColor }
+
+    final class DotView: NSView {
+        private let dot = CALayer()
+        var color: CGColor? {
+            didSet { dot.backgroundColor = color; dot.shadowColor = color }
+        }
+
+        init() {
+            super.init(frame: .zero)
+            wantsLayer = true
+            layer?.masksToBounds = false
+            dot.shadowOpacity = 0.7
+            dot.shadowRadius = 4
+            dot.shadowOffset = .zero
+            layer?.addSublayer(dot)
+        }
+
+        @available(*, unavailable) required init?(coder: NSCoder) { fatalError("Nicht unterstützt") }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func layout() {
+            super.layout()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            dot.frame = bounds
+            dot.cornerRadius = bounds.height / 2
+            CATransaction.commit()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            let pulse = CABasicAnimation(keyPath: "opacity")
+            pulse.fromValue = 1
+            pulse.toValue = 0.35
+            pulse.duration = 1.1
+            pulse.autoreverses = true
+            pulse.repeatCount = .infinity
+            pulse.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            dot.add(pulse, forKey: "pulse")
+        }
     }
 }
 

@@ -121,7 +121,18 @@ extension DeckConfigStore {
 
     func save(_ draft: DeckConfig, replacing original: DeckConfig) throws {
         guard !isDemoMode, error == nil, config == original else { throw EditError.changed }
-        let current = try Data(contentsOf: fileURL)
+        var coordinationError: NSError?
+        var outcome: Result<Void, Error> = .failure(EditError.changed)
+        NSFileCoordinator().coordinate(writingItemAt: fileURL, options: .forReplacing, error: &coordinationError) { url in
+            outcome = Result { try write(draft, replacing: original, at: url) }
+        }
+        if let coordinationError { throw coordinationError }
+        try outcome.get()
+        config = draft
+    }
+
+    private func write(_ draft: DeckConfig, replacing original: DeckConfig, at url: URL) throws {
+        let current = try Data(contentsOf: url)
         guard try JSONDecoder().decode(DeckConfig.self, from: current) == original else { throw EditError.changed }
         // Unbekannte Erweiterungen beim erneuten Kodieren nicht unbemerkt löschen.
         let encoded = try DeckConfig.encoder.encode(original)
@@ -129,8 +140,8 @@ extension DeckConfigStore {
               let source = try JSONSerialization.jsonObject(with: current) as? NSDictionary,
               source.isEqual(try JSONSerialization.jsonObject(with: encoded)) else { throw EditError.unsupported }
         let data = try DeckConfig.encoder.encode(draft)
-        try current.write(to: fileURL.appendingPathExtension("bak"), options: .atomic)
-        try data.write(to: fileURL, options: .atomic)
-        config = draft
+        try current.write(to: url.appendingPathExtension("bak"), options: .atomic)
+        guard try Data(contentsOf: url) == current else { throw EditError.changed }
+        try data.write(to: url, options: .atomic)
     }
 }

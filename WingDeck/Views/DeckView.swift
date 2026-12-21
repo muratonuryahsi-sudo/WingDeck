@@ -27,7 +27,7 @@ struct DeckView: View {
     @Environment(RobotStore.self) private var robot
     @Environment(LightController.self) private var light
     @Environment(DeckLiveState.self) private var liveState
-    @Environment(\.openSettings) private var openSettings
+    @State private var showsSettings = false
     let runner: ActionRunner
 
     private let navigation = DeckNavigation.shared
@@ -89,6 +89,11 @@ struct DeckView: View {
                 modalOverlays
                     .zIndex(20)
 
+                if showsSettings {
+                    SettingsView(tab: navigation.activePage == .deck ? 1 : 0) { showsSettings = false }
+                        .zIndex(25)
+                }
+
                 DeckClock(layout: clock)
                     .padding(.top, 14)
                     .padding(.trailing, grid.margin)
@@ -101,6 +106,9 @@ struct DeckView: View {
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .foregroundStyle(.white)
+        .onReceive(NotificationCenter.default.publisher(for: .wingDeckSettings)) { _ in
+            showsSettings = true
+        }
         .onChange(of: navigation.scrollRequest) { _, request in
             guard request != nil else { return }
             dismissOverlays()
@@ -199,9 +207,7 @@ struct DeckView: View {
             }
 
             Button {
-                // Nicht aktivierendes Panel: App erst nach vorne holen, damit die Einstellungen sichtbar werden.
-                NSApp.activate()
-                openSettings()
+                showsSettings = true
             } label: {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 14, weight: .medium))

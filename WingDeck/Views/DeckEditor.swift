@@ -2,6 +2,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct DeckEditor: View {
+    @Binding var edited: Bool
     @Environment(DeckConfigStore.self) private var store
     @Environment(DeckIconProvider.self) private var icons
     @State private var original = DeckConfig(buttons: [])
@@ -29,7 +30,7 @@ struct DeckEditor: View {
             }
             HStack(spacing: 14) {
                 overview
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 10) {
                     if draft.buttons.indices.contains(selected) {
                         inspector(draft.buttons[selected], index: selected)
                     } else {
@@ -39,9 +40,9 @@ struct DeckEditor: View {
                 }
                 .padding(16).frame(width: 223)
                 .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 16))
-            }.frame(height: 384)
+            }.frame(height: 326)
             HStack {
-                Text(store.error ?? message).font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                Text(store.error ?? (message.isEmpty && draft != original ? "Ungespeicherte Änderungen" : message)).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                 Spacer()
                 Button(store.config == original ? "Verwerfen" : "Neu laden") { reset() }
                     .disabled(draft == original && store.config == original && message.isEmpty)
@@ -52,6 +53,8 @@ struct DeckEditor: View {
             }
         }
         .padding(14)
+        .onChange(of: draft != original) { edited = draft != original }
+        .onChange(of: draft) { if draft != original { message = "" } }
         .onAppear { if draft == original { reset() } }
         .onChange(of: store.config) { if draft == original && store.config != original { reset() } }
         .alert("Link hinzufügen", isPresented: $addingLink) {
@@ -122,7 +125,7 @@ struct DeckEditor: View {
 
     @ViewBuilder private func inspector(_ button: DeckButton, index: Int) -> some View {
         let indices = draft.positions(in: button.resolvedGroup)
-        icon(button, size: 50)
+        icon(button, size: 42)
         VStack(alignment: .leading) {
             Text("Beschriftung").font(.headline)
             TextField("Name", text: Binding(get: { button.title }, set: { value in

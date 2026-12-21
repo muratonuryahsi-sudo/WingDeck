@@ -277,3 +277,35 @@ nonisolated struct DeckConfig: Equatable, Sendable, Codable {
         DeckButton(title: "Licht aus", symbol: "lightbulb.slash", color: "gray", action: .govee("off", device: nil)),
     ])
 }
+
+extension DeckConfig {
+    func positions(in group: String) -> [Int] {
+        buttons.indices.filter { buttons[$0].resolvedGroup == group }
+    }
+
+    mutating func moveButton(_ index: Int, by offset: Int) -> Int {
+        let indices = positions(in: buttons[index].resolvedGroup)
+        guard let position = indices.firstIndex(of: index),
+              indices.indices.contains(position + offset) else { return index }
+        let next = indices[position + offset]
+        buttons.swapAt(index, next)
+        return next
+    }
+
+    mutating func assign(_ index: Int, to group: String) -> Int {
+        let name = group.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, name != buttons[index].resolvedGroup else { return index }
+        var item = buttons.remove(at: index)
+        item.group = name
+        buttons.append(item)
+        return buttons.count - 1
+    }
+
+    static func webLink(_ input: String) -> DeckButton? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let address = text.contains("://") ? text : "https://" + text
+        guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else { return nil }
+        return DeckButton(title: host, symbol: "globe", color: "blue", action: .url(url.absoluteString))
+    }
+}

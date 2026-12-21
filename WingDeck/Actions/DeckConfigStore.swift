@@ -107,3 +107,30 @@ final class DeckConfigStore {
         context.codingPath.map { $0.intValue.map { "[\($0)]" } ?? $0.stringValue }.joined(separator: ".")
     }
 }
+
+extension DeckConfigStore {
+    enum EditError: LocalizedError {
+        case changed, unsupported
+        var errorDescription: String? {
+            switch self {
+            case .changed: "Das Deck wurde extern geändert. Bitte neu laden."
+            case .unsupported: "Diese Konfiguration enthält unbekannte Felder und bleibt unverändert."
+            }
+        }
+    }
+
+    func save(_ draft: DeckConfig, replacing original: DeckConfig) throws {
+        guard !isDemoMode, error == nil, config == original else { throw EditError.changed }
+        let current = try Data(contentsOf: fileURL)
+        guard try JSONDecoder().decode(DeckConfig.self, from: current) == original else { throw EditError.changed }
+        // Unbekannte Erweiterungen beim erneuten Kodieren nicht unbemerkt löschen.
+        let encoded = try DeckConfig.encoder.encode(original)
+        guard original.version == 1, draft.version == original.version,
+              let source = try JSONSerialization.jsonObject(with: current) as? NSDictionary,
+              source.isEqual(try JSONSerialization.jsonObject(with: encoded)) else { throw EditError.unsupported }
+        let data = try DeckConfig.encoder.encode(draft)
+        try current.write(to: fileURL.appendingPathExtension("bak"), options: .atomic)
+        try data.write(to: fileURL, options: .atomic)
+        config = draft
+    }
+}

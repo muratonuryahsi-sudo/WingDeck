@@ -6,18 +6,21 @@
 import ServiceManagement
 import SwiftUI
 
-/// Einstellungen (⌘,): Allgemein, Display, Verbindungen.
+/// Einstellungen (⌘,): Allgemein, Deck, Display, Verbindungen.
 struct SettingsView: View {
+    @State private var tab = 0
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             GeneralSettings()
-                .tabItem { Label("Allgemein", systemImage: "gearshape") }
+                .tabItem { Label("Allgemein", systemImage: "gearshape") }.tag(0)
+            DeckEditor()
+                .tabItem { Label("Deck", systemImage: "square.grid.2x2") }.tag(1)
             DisplaySettings()
-                .tabItem { Label("Display", systemImage: "display") }
+                .tabItem { Label("Display", systemImage: "display") }.tag(2)
             ConnectionSettings()
-                .tabItem { Label("Verbindungen", systemImage: "link") }
+                .tabItem { Label("Verbindungen", systemImage: "link") }.tag(3)
         }
-        .frame(width: 480)
+        .frame(width: tab == 1 ? 680 : 480)
         .padding()
     }
 }

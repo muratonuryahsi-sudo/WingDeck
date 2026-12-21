@@ -163,3 +163,50 @@ struct DeckConfigStoreTests {
         #expect(await waitForConfig(store, second))
     }
 }
+
+@MainActor
+struct DeckEditorTests {
+    @Test func verschiebenMitGemischtenGruppen() {
+        var config = DeckConfig(buttons: [
+            DeckButton(title: "A", icon: "a.png", action: .app("A")),
+            DeckButton(title: "B", action: .open("/tmp")),
+            DeckButton(title: "C", action: .app("C"))
+        ])
+        #expect(config.moveButton(0, by: -1) == 0)
+        #expect(config.moveButton(0, by: 1) == 2)
+        #expect(config.buttons.map(\.title) == ["C", "B", "A"])
+        #expect(config.assign(0, to: " Ordner ") == 2)
+        #expect(config.positions(in: "Ordner") == [0, 2])
+        #expect(config.buttons[1].icon == "a.png")
+        #expect(config.buttons[2].action == .app("C"))
+    }
+
+    @Test func links() {
+        #expect(DeckConfig.webLink(" example.com ")?.action == .url("https://example.com"))
+        #expect(DeckConfig.webLink("file:///tmp") == nil)
+        #expect(DeckConfig.webLink("") == nil)
+    }
+
+    @Test func sichernUndKonflikteErkennen() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appendingPathComponent("deck.json")
+        let store = DeckConfigStore(fileURL: url)
+        store.load()
+        let old = try Data(contentsOf: url)
+        var new = store.config
+        new.buttons.removeFirst()
+        try store.save(new, replacing: .default)
+        #expect(try Data(contentsOf: url.appendingPathExtension("bak")) == old)
+        store.load()
+        #expect(store.config == new)
+        try old.write(to: url)
+        #expect(throws: DeckConfigStore.EditError.self) { try store.save(.default, replacing: new) }
+        #expect(try Data(contentsOf: url) == old)
+        let extended = Data(#"{"version":1,"buttons":[],"future":true}"#.utf8)
+        try extended.write(to: url)
+        store.load()
+        #expect(throws: DeckConfigStore.EditError.self) { try store.save(.default, replacing: store.config) }
+        #expect(try Data(contentsOf: url) == extended)
+    }
+}

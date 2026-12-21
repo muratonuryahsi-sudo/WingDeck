@@ -6,7 +6,7 @@ struct MonitorStrip: View {
     @Environment(\.widgetGrid) private var grid
     @State private var page = 0
 
-    static func height(_ width: CGFloat) -> CGFloat { width < 890 ? 184 : 124 }
+    static func height(_ width: CGFloat) -> CGFloat { width < 890 ? 192 : 124 }
 
     var body: some View {
         let compact = grid.contentWidth < 890
@@ -42,7 +42,7 @@ struct MonitorStrip: View {
             .font(.system(size: 14, weight: .semibold))
             if store.screens.isEmpty {
                 HStack {
-                    Text(store.loading ? store.notice : "Kein Monitor erkannt")
+                    Text(store.loading ? store.notice : (store.error ?? "Kein Monitor erkannt"))
                     if !store.loading { Button("Erneut suchen") { Task { await store.refresh() } }.foregroundStyle(WidgetPalette.cyan) }
                 }.frame(maxWidth: .infinity, minHeight: 46)
             } else {

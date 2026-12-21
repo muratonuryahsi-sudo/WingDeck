@@ -175,26 +175,38 @@ final class DeckIconProvider {
 
     private func resolveFavicon(for urlString: String) async -> NSImage? {
         guard let fileName = DeckIconLookup.cacheFileName(for: urlString) else { return nil }
-        let cachedFile = cacheDirectory.appendingPathComponent(fileName)
-
-        // 1. Lokaler Festplatten-Cache
-        if let cachedData = await Self.readFileData(at: cachedFile),
-           let image = Self.validImage(from: cachedData) {
-            return image
-        }
-
-        // Im Demomodus keine Netzwerkanfragen auslösen.
+        let cachedFile = cacheDirectory.appendingPathComponent("web-v2").appendingPathComponent(fileName)
+        if let data = await Self.readFileData(at: cachedFile), let image = Self.validImage(from: data) { return image }
         guard !isDemoMode else { return nil }
 
-        // 2. Website-Kandidaten (apple-touch-icon.png → favicon.ico)
-        for candidate in DeckIconLookup.faviconCandidates(for: urlString) {
-            guard let data = await Self.fetchBytes(from: candidate),
-                  let image = Self.validImage(from: data)
-            else {
-                continue
+        let defaults = DeckIconLookup.faviconCandidates(for: urlString)
+        guard let first = defaults.first else { return nil }
+        let origin = first.deletingLastPathComponent()
+        guard WebsiteArtwork.supportsDiscovery(origin) else { return nil }
+        let found = await Task.detached(priority: .utility) { () -> CGImage? in
+            var best: CGImage?
+            var urls = defaults
+            if let data = await WebsiteArtwork.fetch(origin, limit: 196608, html: true) {
+                let links = WebsiteArtwork.candidates(String(decoding: data, as: UTF8.self), origin: origin)
+                urls = Array(links.prefix(4)) + defaults
             }
-            await Self.writeFileData(data, to: cachedFile)
-            return image
+            var seen = Set<URL>()
+            for url in urls where seen.insert(url).inserted {
+                guard let data = await WebsiteArtwork.fetch(url, limit: 1_048_576),
+                      let image = WebsiteArtwork.thumbnail(data) else { continue }
+                if min(image.width, image.height) > (best.map { min($0.width, $0.height) } ?? 0) { best = image }
+                if min(image.width, image.height) >= 128 { break }
+            }
+            return best
+        }.value
+        if let found {
+            if let png = NSBitmapImageRep(cgImage: found).representation(using: .png, properties: [:]) {
+                await Self.writeFileData(png, to: cachedFile)
+            }
+            return NSImage(cgImage: found, size: .zero)
+        }
+        if let old = await Self.readFileData(at: cacheDirectory.appendingPathComponent(fileName)) {
+            return Self.validImage(from: old)
         }
         return nil
     }
@@ -220,21 +232,5 @@ final class DeckIconProvider {
             try? fm.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? data.write(to: url, options: .atomic)
         }.value
-    }
-
-    nonisolated private static func fetchBytes(from url: URL) async -> Data? {
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 6
-        request.cachePolicy = .reloadIgnoringLocalCacheData
-        request.setValue("WingDeck/1.0", forHTTPHeaderField: "User-Agent")
-        do {
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                return nil
-            }
-            return data
-        } catch {
-            return nil
-        }
     }
 }

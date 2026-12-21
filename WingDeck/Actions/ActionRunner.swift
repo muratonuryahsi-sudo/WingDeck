@@ -199,8 +199,12 @@ final class ActionRunner {
         case .micmute:
             guard !switchingInput else { throw ActionError(message: "Eingangswechsel läuft.") }
             switchingInput = true
+            liveState?.microphoneMonitor.reconnect.cancel()
+            liveState?.microphoneMonitor.switching = true
             defer {
                 switchingInput = false
+                liveState?.microphoneMonitor.switching = false
+                liveState?.microphoneMonitor.refresh()
                 liveState?.refreshAudio()
             }
             // Ein Seitenwechsel darf den bereits gestarteten Gerätewechsel nicht abbrechen.

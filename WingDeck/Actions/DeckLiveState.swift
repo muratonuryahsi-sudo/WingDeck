@@ -102,6 +102,7 @@ private nonisolated struct LivePollSnapshot: Equatable, Sendable {
 /// Beobachtbarer Live-Zustand für das Deck. Pollt alle 2 s nur solange die Deck-Seite aktiv ist.
 @Observable
 final class DeckLiveState {
+    let microphoneMonitor = MicrophoneMonitor()
     private(set) var isDarkMode: Bool = DeckLiveState.readSystemDarkMode()
     private(set) var isOutputMuted: Bool?
     private var lightStates: [String: Bool] = [:]

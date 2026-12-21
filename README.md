@@ -84,3 +84,12 @@ Tests:
 ```bash
 xcodebuild -project WingDeck.xcodeproj -scheme WingDeck -destination 'platform=macOS' -only-testing:WingDeckTests test
 ```
+
+## Monitore im Deck
+
+„System → Monitore“ öffnet die Regler. Fehlt die Gruppe System, erscheint die Taste in der ersten Gruppe. Für die Hardwarewerte benötigt WingDeck m1ddc 1.3.3 oder neuer in /opt/homebrew/bin oder /usr/local/bin sowie DDC/CI am Bildschirm. Nicht verfügbare Regler bleiben gesperrt. Der Bildmodus des Monitors kann die Wirkung einzelner Regler einschränken.
+
+- „Testbild“ zeigt identische sRGB-Flächen auf den erkannten Bildschirmen. Gleiche Reglerwerte ergeben auf unterschiedlichen Panels nicht zwingend gleiche Farben.
+- „Gekoppelt“ verschiebt die Werte relativ zueinander bis zur jeweiligen Grenze. Die Tasten + und − erlauben Einzelschritte.
+- „Mitteltöne“ passt die aktuelle SDR-Kurve in macOS an. Bei 0 bleibt sie unverändert. Beim regulären Beenden wird die eigene Korrektur zurückgenommen, sofern keine andere Software die Kurve ersetzt hat. Nach einem Profilwechsel oder Neustart das gewünschte Profil erneut wählen.
+- Das Speichermenü sichert „Tag“ und „Abend“ nach Bildschirm-UUID. „Original“ verwendet die zuerst gelesenen Werte. Die Dateien monitor-originals.json und monitor-presets.json liegen im WingDeck-Ordner unter Application Support.

@@ -33,6 +33,7 @@ struct DeckView: View {
     private let navigation = DeckNavigation.shared
 
     @State private var modals = ModalPresenter()
+    @State private var monitorStore = MonitorStore()
     @State private var newPresetName = ""
     /// Geöffnetes Detailblatt.
     @State private var activeDetail: ActiveDetail?
@@ -278,6 +279,9 @@ struct DeckView: View {
 
     @ViewBuilder
     private var modalOverlays: some View {
+        if modals.showMonitors {
+            MonitorPanel(store: monitorStore) { modals.showMonitors = false }
+        }
         if let confirmation = modals.plugConfirmation {
             let kind = confirmation.plug.kind
             let isSevere = !confirmation.on && kind != .normal

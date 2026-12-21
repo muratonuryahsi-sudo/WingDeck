@@ -218,7 +218,7 @@ struct DeckLibrary: View {
                 TextField("Website suchen oder Link einfügen", text: $address)
                     .textFieldStyle(.plain)
                     .onSubmit {
-                        if link == nil, let first = matches.first, !address.isEmpty { address = first.name }
+                        if link == nil, matches.count == 1, let first = matches.first, !address.isEmpty { address = first.name }
                     }
                 if !address.isEmpty {
                     Button { address = ""; title = "" } label: { Image(systemName: "xmark.circle.fill") }
@@ -262,7 +262,7 @@ struct DeckLibrary: View {
     }
 
     private func siteTile(_ site: DeckWebsite) -> some View {
-        let selected = DeckWebsite.named(address)?.id == site.id
+        let selected = (DeckWebsite.named(address) ?? DeckWebsite.homepage(address))?.id == site.id
         return Button {
             address = site.name
             title = ""

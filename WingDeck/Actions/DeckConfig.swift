@@ -318,6 +318,6 @@ extension DeckConfig {
               let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else { return nil }
         guard explicit || host == "localhost" || host.contains(":") ||
                 (host.contains(".") && !host.hasPrefix(".") && !host.hasSuffix(".") && !host.contains("..")) else { return nil }
-        return DeckButton(title: site?.name ?? host, symbol: "globe", color: "blue", action: .url(url.absoluteString))
+        return DeckButton(title: site?.name ?? DeckWebsite.homepage(text)?.name ?? host, symbol: "globe", color: "blue", action: .url(url.absoluteString))
     }
 }

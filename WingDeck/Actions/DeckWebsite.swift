@@ -66,7 +66,19 @@ nonisolated struct DeckWebsite: Identifiable {
         }
     }
 
+    static func homepage(_ input: String) -> DeckWebsite? {
+        let text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        let address = text.contains("://") ? text : "https://" + text
+        guard let url = URLComponents(string: address),
+              ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              url.user == nil, url.password == nil, url.port == nil,
+              url.query == nil, url.fragment == nil, url.path.isEmpty || url.path == "/",
+              let host = url.host?.lowercased() else { return nil }
+        return all.first { $0.host == host || $0.host == "www." + host }
+    }
+
     static func suggestions(_ input: String) -> [DeckWebsite] {
+        if let site = homepage(input) { return [site] }
         let term = key(input)
         guard !term.isEmpty else { return all }
         return all.filter { site in

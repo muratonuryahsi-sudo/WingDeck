@@ -14,7 +14,7 @@ struct MonitorPanel: View {
                 VStack(spacing: 16) {
                     HStack(spacing: 12) {
                         Image(systemName: "display.2").font(.title2).foregroundStyle(WidgetPalette.cyan)
-                        Text("Monitore").font(.system(size: 23, weight: .bold, design: .rounded))
+                        Text("Feineinstellungen").font(.system(size: 23, weight: .bold, design: .rounded))
                         Spacer()
                         Button { Task { await store.refresh() } } label: {
                             Image(systemName: "arrow.clockwise").frame(width: 36, height: 36)
@@ -40,7 +40,7 @@ struct MonitorPanel: View {
                         if store.screens.count > count {
                             Button("Weitere →") { page = (page + 1) % ((store.screens.count + count - 1) / count) }
                         }
-                        Toggle("Gekoppelt", isOn: $store.linked)
+                        Toggle("Regler gemeinsam bewegen", isOn: $store.linked)
                             .toggleStyle(.switch).fixedSize().disabled(store.screens.count < 2)
                             .help("Regler verschieben sich gemeinsam. Unterschiede bleiben bis zur Grenze erhalten.")
                     }
@@ -53,14 +53,14 @@ struct MonitorPanel: View {
                     HStack(spacing: 10) {
                         ForEach(["Original", "Tag", "Abend"], id: \.self) { name in
                             Button { store.apply(name) } label: {
-                                Label(name, systemImage: name == "Original" ? "arrow.uturn.backward" : (name == "Tag" ? "sun.max" : "moon"))
+                                Label(name == "Tag" ? "Arbeit" : name, systemImage: name == "Original" ? "arrow.uturn.backward" : (name == "Tag" ? "sun.max" : "moon"))
                                     .padding(.vertical, 10).frame(maxWidth: .infinity)
                                     .background(.white.opacity(0.08), in: .rect(cornerRadius: 12))
                             }
                             .disabled(store.profiles[name] == nil)
                         }
                         Menu {
-                            Button("Tag speichern") { store.save("Tag") }
+                            Button("Aktuelle Werte als Arbeitsprofil für den Farbabgleich speichern") { store.save("Tag") }
                             Button("Abend speichern") { store.save("Abend") }
                         } label: { Image(systemName: "square.and.arrow.down").frame(width: 36, height: 34) }
                             .menuStyle(.borderlessButton).frame(width: 54)
@@ -86,10 +86,8 @@ struct MonitorPanel: View {
             .onChange(of: count) { page = 0 }
         }
         .onChange(of: store.screens.map(\.id)) { page = 0 }
-        .task { await store.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
             store.charts.close()
-            Task { await store.refresh() }
         }
         .onDisappear { store.charts.close() }
         .preferredColorScheme(.dark)

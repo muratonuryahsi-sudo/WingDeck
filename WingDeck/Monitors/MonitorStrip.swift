@@ -1,0 +1,103 @@
+import SwiftUI
+
+struct MonitorStrip: View {
+    @Environment(MonitorStore.self) private var store
+    @Environment(ModalPresenter.self) private var modals
+    @Environment(\.widgetGrid) private var grid
+    @State private var page = 0
+
+    static func height(_ width: CGFloat) -> CGFloat { width < 890 ? 192 : 124 }
+
+    var body: some View {
+        let compact = grid.contentWidth < 890
+        VStack(spacing: 12) {
+            HStack(spacing: 14) {
+                WidgetLabel(title: "Monitore", symbol: "display.2")
+                if store.loading || store.saving {
+                    ProgressView().controlSize(.small)
+                } else if let error = store.error {
+                    Image(systemName: "exclamationmark.triangle").foregroundStyle(WidgetPalette.orange).help(error)
+                }
+                Spacer(minLength: 0)
+                if store.screens.count > 2 {
+                    Button("Weitere →") { page = (page + 1) % ((store.screens.count + 1) / 2) }
+                }
+                if store.screens.count > 1 {
+                    Button { store.matchColors() } label: {
+                        Label("Farben angleichen", systemImage: "circle.lefthalf.filled")
+                            .foregroundStyle(WidgetPalette.cyan)
+                            .padding(.horizontal, 14).frame(height: 34)
+                            .background(WidgetPalette.cyan.opacity(0.11), in: Capsule())
+                    }
+                    .disabled(store.loading || !store.canMatch)
+                    .help(store.canMatch ? "Alle Monitore auf ihre abgestimmten Arbeitswerte zurücksetzen." : "Unter Feineinstellungen ein Arbeitsprofil für alle Monitore speichern.")
+                }
+                Button { modals.showMonitors = true } label: {
+                    ViewThatFits(in: .horizontal) {
+                        Label("Feineinstellungen", systemImage: "slider.horizontal.3")
+                        Image(systemName: "slider.horizontal.3")
+                    }.frame(height: 34)
+                }.accessibilityLabel("Feineinstellungen")
+            }
+            .font(.system(size: 14, weight: .semibold))
+            if store.screens.isEmpty {
+                HStack {
+                    Text(store.loading ? store.notice : (store.error ?? "Kein Monitor erkannt"))
+                    if !store.loading { Button("Erneut suchen") { Task { await store.refresh() } }.foregroundStyle(WidgetPalette.cyan) }
+                }.frame(maxWidth: .infinity, minHeight: 46)
+            } else {
+                let layout = compact ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 18))
+                layout {
+                    ForEach(store.screens.dropFirst(page * 2).prefix(2)) { screen in
+                        controls(screen)
+                    }
+                }
+                .disabled(store.loading)
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 18)
+        .frame(height: Self.height(grid.contentWidth))
+        .deckSurface(grid)
+        .onChange(of: store.screens.map(\.id)) { page = 0 }
+        .task { await store.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+            Task { await store.refresh() }
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+            Task { await store.refresh() }
+        }
+    }
+
+    private func controls(_ screen: DisplayLevels) -> some View {
+        let active = store.activeScene(for: screen)
+        return HStack(spacing: 8) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(screen.name).font(.system(size: 14, weight: .bold)).minimumScaleFactor(0.75)
+                HStack(spacing: 5) {
+                    Image(systemName: "sun.max")
+                    Text(screen.values["luminance"].map { String($0) } ?? "–").monospacedDigit()
+                    if active == nil && !store.saving { Text("· Manuell") }
+                }.font(.caption).foregroundStyle(WidgetPalette.secondaryText)
+            }.frame(maxWidth: 154, alignment: .leading)
+            ForEach(MonitorScene.allCases, id: \.self) { scene in
+                let selected = active == scene
+                let tint: Color = scene == .work ? WidgetPalette.cyan : (scene == .gaming ? .purple : WidgetPalette.orange)
+                Button { store.select(scene, on: screen.id) } label: {
+                    VStack(spacing: 3) {
+                        Image(systemName: scene == .work ? "briefcase.fill" : (scene == .gaming ? "gamecontroller.fill" : "film"))
+                            .font(.system(size: 17))
+                        Text(scene.rawValue).font(.system(size: 12, weight: .semibold))
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .foregroundStyle(selected ? tint : Color.white.opacity(0.78))
+                    .background(selected ? tint.opacity(0.16) : .white.opacity(0.045), in: .rect(cornerRadius: 13))
+                    .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(selected ? tint.opacity(0.48) : .clear))
+                }
+                .accessibilityLabel(screen.name + " " + scene.rawValue)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .disabled(screen.values["luminance"] == nil)
+            }
+        }.lineLimit(1).frame(maxWidth: .infinity)
+    }
+}

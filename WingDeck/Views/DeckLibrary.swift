@@ -1,0 +1,216 @@
+import SwiftUI
+
+nonisolated enum DeckDirectory {
+    static func children(of root: URL) throws -> [URL] {
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey]
+        return try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(keys),
+                                                          options: [.skipsHiddenFiles]).filter { url in
+            guard let info = try? url.resourceValues(forKeys: keys), info.isDirectory == true else { return false }
+            return info.isPackage != true || isApp(url)
+        }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    static func isApp(_ url: URL) -> Bool { url.pathExtension.lowercased() == "app" }
+
+    static func applications(in roots: [URL]) -> [URL] {
+        var result = Set<URL>()
+        for root in roots {
+            for item in (try? children(of: root)) ?? [] {
+                if isApp(item) { result.insert(item) }
+                else if (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == false {
+                    result.formUnion(((try? children(of: item)) ?? []).filter(isApp))
+                }
+            }
+        }
+        return result.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    static func button(_ url: URL) -> DeckButton {
+        let app = isApp(url)
+        let title = app ? url.deletingPathExtension().lastPathComponent : url.lastPathComponent
+        return DeckButton(title: title, symbol: app ? "app" : "folder.fill",
+                          action: app ? .app(url.path) : .open(url.path))
+    }
+}
+
+struct DeckLibrary: View {
+    private enum Section: String, CaseIterable {
+        case apps = "Apps", folders = "Ordner", links = "Links", actions = "Aktionen"
+    }
+    let cancel: () -> Void
+    let finish: ([DeckButton]) -> Void
+    @State private var section = Section.apps
+    @State private var query = ""
+    @State private var address = ""
+    @State private var title = ""
+    @State private var folder = FileManager.default.homeDirectoryForCurrentUser
+    @State private var entries: [URL] = []
+    @State private var apps: [URL] = []
+    @State private var loading = false
+    @State private var error: String?
+    @Binding var pendingSelection: Bool
+    @State private var chosen: [DeckButton] = []
+
+    private var link: DeckButton? {
+        guard var button = DeckConfig.webLink(address) else { return nil }
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty { button.title = name }
+        return button
+    }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            HStack {
+                Button(action: cancel) { Label("Zurück", systemImage: "chevron.left") }
+                Spacer()
+                Text("Taste hinzufügen").font(.title3.bold())
+                Spacer()
+                Button("Hinzufügen (\(chosen.count + (link == nil ? 0 : 1)))") {
+                    finish(chosen + [link].compactMap { $0 })
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled((chosen.isEmpty && link == nil) || (!address.isEmpty && link == nil))
+            }
+            Picker("Typ", selection: $section) {
+                ForEach(Section.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).labelsHidden()
+            switch section {
+            case .apps: appGrid
+            case .folders: folderList
+            case .links: linkForm
+            case .actions: actionList
+            }
+            if !address.isEmpty && link == nil {
+                Text("Bitte unter Links eine gültige Webadresse eingeben.").foregroundStyle(.orange)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .onChange(of: !chosen.isEmpty || !address.isEmpty || !title.isEmpty) { _, value in pendingSelection = value }
+        .onChange(of: section) { query = "" }
+    }
+
+    private func toggle(_ button: DeckButton) {
+        if let index = chosen.firstIndex(of: button) { chosen.remove(at: index) }
+        else { chosen.append(button) }
+    }
+
+    private var appGrid: some View {
+        VStack {
+            TextField("App suchen", text: $query).textFieldStyle(.roundedBorder)
+            let matches = apps.filter { query.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(query) }
+            if apps.isEmpty && loading { ProgressView() }
+            else if matches.isEmpty { Text("Keine Treffer. Unter Ordner kannst du weitere Apps auswählen.").foregroundStyle(.secondary) }
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 6), spacing: 8) {
+                    ForEach(matches, id: \.self) { url in
+                        let button = DeckDirectory.button(url)
+                        let selected = chosen.contains(button)
+                        Button { toggle(button) } label: {
+                            VStack(spacing: 5) {
+                                Image(nsImage: NSWorkspace.shared.icon(forFile: url.path))
+                                    .resizable().scaledToFit().frame(width: 40, height: 40)
+                                Text(button.title).font(.caption).lineLimit(1).truncationMode(.middle)
+                            }
+                            .frame(maxWidth: .infinity, minHeight: 76)
+                            .background(selected ? Color.accentColor.opacity(0.25) : .white.opacity(0.045), in: .rect(cornerRadius: 12))
+                            .overlay(alignment: .topTrailing) {
+                                if selected { Image(systemName: "checkmark.circle.fill").padding(5) }
+                            }
+                        }.buttonStyle(.plain).help(url.path).accessibilityLabel(button.title)
+                        .accessibilityAddTraits(selected ? .isSelected : [])
+                    }
+                }
+            }
+        }.task {
+            guard apps.isEmpty else { return }
+            loading = true
+            let roots = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"),
+                         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
+            let found = await Task.detached(priority: .userInitiated) { DeckDirectory.applications(in: roots) }.value
+            guard !Task.isCancelled else { return }
+            apps = found
+            loading = false
+        }
+    }
+
+    private var folderList: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Button { folder = FileManager.default.homeDirectoryForCurrentUser } label: { Image(systemName: "house") }
+                    .accessibilityLabel("Benutzerordner")
+                Button { folder = folder.deletingLastPathComponent() } label: { Image(systemName: "arrow.up") }
+                    .disabled(folder.path == "/").accessibilityLabel("Übergeordneter Ordner")
+                Text(folder.path).lineLimit(1).truncationMode(.head).help(folder.path)
+                Spacer()
+                selection(DeckDirectory.button(folder), label: "Diesen Ordner")
+            }
+            TextField("In diesem Ordner suchen", text: $query).textFieldStyle(.roundedBorder)
+            if loading { ProgressView() }
+            else if let error { Text(error).foregroundStyle(.orange) }
+            else {
+                ScrollView {
+                    LazyVStack(spacing: 6) {
+                        ForEach(entries.filter { query.isEmpty || $0.lastPathComponent.localizedCaseInsensitiveContains(query) }, id: \.self) { item in
+                            let button = DeckDirectory.button(item)
+                            HStack {
+                                Button {
+                                    if DeckDirectory.isApp(item) { toggle(button) }
+                                    else { folder = item }
+                                } label: {
+                                    HStack {
+                                        Label(button.title, systemImage: button.symbol ?? "folder").lineLimit(1)
+                                        Spacer()
+                                        if !DeckDirectory.isApp(item) { Image(systemName: "chevron.right") }
+                                    }.contentShape(Rectangle())
+                                }.buttonStyle(.plain)
+                                selection(button, label: "Auswählen")
+                            }.padding(8).background(.white.opacity(0.045), in: .rect(cornerRadius: 9))
+                        }
+                    }
+                }.id(folder)
+            }
+            Spacer(minLength: 0)
+        }.task(id: folder) {
+            let url = folder
+            loading = true
+            query = ""
+            error = nil
+            let items = await Task.detached(priority: .userInitiated) { try? DeckDirectory.children(of: url) }.value
+            guard !Task.isCancelled else { return }
+            entries = items ?? []
+            if items == nil { error = "Ordner konnte nicht gelesen werden." }
+            loading = false
+        }
+    }
+
+    private func selection(_ button: DeckButton, label: String) -> some View {
+        let selected = chosen.contains(button)
+        return Button { toggle(button) } label: {
+            Label(selected && section != .actions ? "Ausgewählt" : label, systemImage: selected ? "checkmark.circle.fill" : "plus")
+        }.foregroundStyle(selected ? Color.accentColor : .primary)
+    }
+
+    private var linkForm: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Webadresse").font(.headline)
+            TextField("https://example.com", text: $address)
+            Text("Beschriftung").font(.headline)
+            TextField("Optional", text: $title)
+            if let link { Label(link.title, systemImage: "globe").lineLimit(1) }
+            Spacer()
+        }.textFieldStyle(.roundedBorder).padding(14)
+    }
+
+    private var actionList: some View {
+        ScrollView {
+            ForEach(["Medien", "System", "Licht", "Fokus"], id: \.self) { group in
+                Text(group).font(.headline).frame(maxWidth: .infinity, alignment: .leading)
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3)) {
+                    ForEach(DeckConfig.default.buttons.filter { $0.resolvedGroup == group }, id: \.title) { item in
+                        selection(item, label: item.title)
+                    }
+                }.padding(.bottom, 10)
+            }
+        }
+    }
+}

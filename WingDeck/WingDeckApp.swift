@@ -14,16 +14,13 @@ struct WingDeckApp: App {
     var body: some Scene {
         let displays = appDelegate.displayManager
 
-        Settings {
-            SettingsView()
-                .environment(displays)
-                .environment(appDelegate.agents)
-                .environment(appDelegate.light)
-                .environment(appDelegate.accessibility)
-                .environment(appDelegate.plugs)
-                .environment(appDelegate.robot)
-        }
+        Settings { EmptyView() }
         .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Einstellungen …") {
+                    NotificationCenter.default.post(name: .wingDeckSettings, object: nil)
+                }.keyboardShortcut(",", modifiers: .command)
+            }
             CommandMenu("Bildschirm") {
                 Button("Nächster Bildschirm") { displays.moveToNextDisplay() }
                     .keyboardShortcut(.rightArrow, modifiers: [.command, .option])

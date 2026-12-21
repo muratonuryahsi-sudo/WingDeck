@@ -107,3 +107,55 @@ final class DeckConfigStore {
         context.codingPath.map { $0.intValue.map { "[\($0)]" } ?? $0.stringValue }.joined(separator: ".")
     }
 }
+
+extension DeckConfigStore {
+    enum EditError: LocalizedError {
+        case changed, unsupported
+        var errorDescription: String? {
+            switch self {
+            case .changed: "Das Deck wurde extern geändert. Bitte neu laden."
+            case .unsupported: "Diese Konfiguration enthält unbekannte Felder und bleibt unverändert."
+            }
+        }
+    }
+
+    func save(_ draft: DeckConfig, replacing original: DeckConfig) throws {
+        guard !isDemoMode, error == nil, config == original else { throw EditError.changed }
+        var coordinationError: NSError?
+        var outcome: Result<Void, Error> = .failure(EditError.changed)
+        NSFileCoordinator().coordinate(writingItemAt: fileURL, options: .forReplacing, error: &coordinationError) { url in
+            outcome = Result { try write(draft, replacing: original, at: url) }
+        }
+        if let coordinationError { throw coordinationError }
+        try outcome.get()
+        config = draft
+    }
+
+    private func write(_ draft: DeckConfig, replacing original: DeckConfig, at url: URL) throws {
+        let current = try Data(contentsOf: url)
+        guard try JSONDecoder().decode(DeckConfig.self, from: current) == original else { throw EditError.changed }
+        // Unbekannte Erweiterungen beim erneuten Kodieren nicht unbemerkt löschen.
+        let encoded = try DeckConfig.encoder.encode(original)
+        guard original.version == 1, draft.version == original.version,
+              var source = try JSONSerialization.jsonObject(with: current) as? [String: Any],
+              var buttons = source["buttons"] as? [[String: Any]] else { throw EditError.unsupported }
+        // Codable lässt optionale Felder mit null beim Schreiben aus.
+        for i in buttons.indices {
+            for key in ["symbol", "color", "group", "icon"] where buttons[i][key] is NSNull {
+                buttons[i][key] = nil
+            }
+            if var action = buttons[i]["action"] as? [String: Any], action["device"] is NSNull {
+                action["device"] = nil
+                buttons[i]["action"] = action
+            }
+        }
+        source["buttons"] = buttons
+        guard (source as NSDictionary).isEqual(try JSONSerialization.jsonObject(with: encoded)) else {
+            throw EditError.unsupported
+        }
+        let data = try DeckConfig.encoder.encode(draft)
+        try current.write(to: url.appendingPathExtension("bak"), options: .atomic)
+        guard try Data(contentsOf: url) == current else { throw EditError.changed }
+        try data.write(to: url, options: .atomic)
+    }
+}

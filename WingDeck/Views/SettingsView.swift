@@ -6,19 +6,78 @@
 import ServiceManagement
 import SwiftUI
 
-/// Einstellungen (⌘,): Allgemein, Display, Verbindungen.
+extension Notification.Name {
+    static let wingDeckSettings = Notification.Name("WingDeck.showSettings")
+}
+
 struct SettingsView: View {
+    @State var tab: Int
+    let dismiss: () -> Void
+    @State private var edited = false
+    @State private var confirmClose = false
+
+    private func close() {
+        if edited { confirmClose = true } else { dismiss() }
+    }
+
     var body: some View {
-        TabView {
-            GeneralSettings()
-                .tabItem { Label("Allgemein", systemImage: "gearshape") }
-            DisplaySettings()
-                .tabItem { Label("Display", systemImage: "display") }
-            ConnectionSettings()
-                .tabItem { Label("Verbindungen", systemImage: "link") }
+        GeometryReader { proxy in
+            ZStack {
+                Color.black.opacity(0.64).ignoresSafeArea().onTapGesture { close() }
+                VStack(spacing: 12) {
+                    HStack {
+                        Label("Einstellungen", systemImage: "gearshape.fill")
+                            .font(.system(size: 21, weight: .bold, design: .rounded))
+                        Spacer()
+                        Button(action: close) {
+                            Image(systemName: "xmark").frame(width: 34, height: 34)
+                                .background(.white.opacity(0.1), in: Circle())
+                        }
+                        .buttonStyle(.plain).keyboardShortcut(.cancelAction).accessibilityLabel("Schließen")
+                    }
+                    Picker("Bereich", selection: $tab) {
+                        Text("Allgemein").tag(0)
+                        Text("Deck").tag(1)
+                        Text("Display").tag(2)
+                        Text("Verbindungen").tag(3)
+                    }.labelsHidden().pickerStyle(.segmented)
+                    ZStack {
+                        // Entwurf auch beim Wechsel des Bereichs erhalten.
+                        DeckEditor(edited: $edited)
+                            .opacity(tab == 1 ? 1 : 0).allowsHitTesting(tab == 1)
+                            .disabled(tab != 1).accessibilityHidden(tab != 1)
+                        switch tab {
+                        case 0: GeneralSettings()
+                        case 2: DisplaySettings()
+                        case 3: ConnectionSettings()
+                        default: EmptyView()
+                        }
+                    }.frame(height: 432)
+                }
+                .padding(20)
+                .frame(width: 736)
+                .background(Color(red: 0.075, green: 0.09, blue: 0.135), in: .rect(cornerRadius: 26))
+                .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(.white.opacity(0.13)))
+                .shadow(color: .black.opacity(0.45), radius: 32, y: 12)
+                .disabled(confirmClose)
+                .overlay {
+                    if confirmClose {
+                        ZStack {
+                            Color.black.opacity(0.72).clipShape(.rect(cornerRadius: 26))
+                            VStack(spacing: 18) {
+                                Text("Änderungen am Deck verwerfen?").font(.headline)
+                                HStack {
+                                    Button("Weiter bearbeiten") { confirmClose = false }.keyboardShortcut(.cancelAction)
+                                    Button("Verwerfen", role: .destructive, action: dismiss)
+                                }
+                            }.padding(24).background(.regularMaterial, in: .rect(cornerRadius: 18))
+                        }
+                    }
+                }
+                .scaleEffect(min(1, (proxy.size.width - 24) / 736, (proxy.size.height - 24) / 560))
+            }.frame(width: proxy.size.width, height: proxy.size.height)
         }
-        .frame(width: 480)
-        .padding()
+        .preferredColorScheme(.dark)
     }
 }
 

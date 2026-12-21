@@ -2,10 +2,10 @@ import SwiftUI
 
 nonisolated enum DeckDirectory {
     static func children(of root: URL) throws -> [URL] {
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey]
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .isHiddenKey]
         return try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(keys),
-                                                          options: [.skipsHiddenFiles]).filter { url in
-            guard let info = try? url.resourceValues(forKeys: keys) else { return false }
+                                                          options: []).filter { url in
+            guard !url.lastPathComponent.hasPrefix("."), let info = try? url.resourceValues(forKeys: keys) else { return false }
             // Safari ist unter /Applications als Link auf das Systemvolume installiert.
             // Zum Starten den stabilen Link behalten, nur das Ziel prüfen.
             if info.isSymbolicLink == true {
@@ -13,7 +13,7 @@ nonisolated enum DeckDirectory {
                 let target = url.resolvingSymlinksInPath()
                 return isApp(target) && (try? target.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
             }
-            guard info.isDirectory == true else { return false }
+            guard info.isHidden != true, info.isDirectory == true else { return false }
             return info.isPackage != true || isApp(url)
         }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
@@ -30,13 +30,12 @@ nonisolated enum DeckDirectory {
 
     static func applications(in roots: [URL], extras: [URL] = []) -> [URL] {
         var result: [String: URL] = [:]
-        var pending = roots
+        var pending = Array(roots.reversed())
         var visited = Set<String>()
         func collect(_ url: URL) {
             let path = url.resolvingSymlinksInPath().path
             if result[path] == nil { result[path] = url }
         }
-        extras.forEach { collect($0) }
         while let root = pending.popLast() {
             guard visited.insert(root.resolvingSymlinksInPath().path).inserted else { continue }
             for item in (try? children(of: root)) ?? [] {
@@ -44,6 +43,7 @@ nonisolated enum DeckDirectory {
                 else { pending.append(item) }
             }
         }
+        extras.forEach { collect($0) }
         return result.values.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 

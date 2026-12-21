@@ -104,6 +104,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         deckStore.startWatching()
         // Unter Tests keine Abfragen (Schlüsselbund-Dialoge, gh/agy-Prozesse, Agent-Verzeichnisse, osascript).
         if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil {
+            liveState.microphoneMonitor.start()
             agents.start()
             pullRequests.start()
             usage.start()
@@ -121,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pullRequests.stop()
         plugs.stop()
         robot.stop()
+        liveState.microphoneMonitor.stop()
         liveState.stop()
     }
 

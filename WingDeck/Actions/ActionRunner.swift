@@ -22,8 +22,8 @@ final class ActionRunner {
     var isDemoMode: Bool
     /// Live-Zustand für Timer sowie sofortige Rückmeldung nach System-/Medienaktionen.
     weak var liveState: DeckLiveState?
-    /// Merkt sich die letzte Mikrofon-Lautstärke vor dem Stummschalten.
-    private var micToggle = MicMuteToggle()
+    private let microphone = MicrophoneSwitch()
+    private var switchingInput = false
 
     init(liveState: DeckLiveState? = nil, isDemoMode: Bool = false) {
         self.liveState = liveState
@@ -72,6 +72,7 @@ final class ActionRunner {
                 throw ActionError(message: "Ungültiger Govee-Befehl: \(text) (on, off, toggle, brightness:40)")
             }
             try await GoveeLAN.shared.run(command, device: device)
+            await liveState?.refreshLight(device)
         case .media(let text):
             try runMedia(text)
         case .system(let text):
@@ -95,10 +96,16 @@ final class ActionRunner {
             }
             try? await Task.sleep(for: .milliseconds(120))
         case .media(let text):
-            if let command = MediaCommand(parsing: text), command == .playpause {
-                liveState?.toggleDemoSpotifyPlaying()
+            switch MediaCommand(parsing: text) {
+            case .playpause: liveState?.toggleDemoSpotifyPlaying()
+            case .mute: liveState?.toggleDemoOutput()
+            default: break
             }
             try? await Task.sleep(for: .milliseconds(120))
+        case .govee(let text, let device):
+            if case .turn(let on) = GoveeCommand(parsing: text) {
+                liveState?.setDemoLight(on, device: device)
+            }
         default:
             try? await Task.sleep(for: .milliseconds(160))
         }
@@ -167,7 +174,7 @@ final class ActionRunner {
             }
             cgEvent.post(tap: .cghidEventTap)
         }
-        if command == .playpause || command == .next || command == .previous {
+        if command == .playpause || command == .next || command == .previous || command == .mute {
             liveState?.scheduleQuickRefresh()
         }
     }
@@ -190,16 +197,18 @@ final class ActionRunner {
             )
             liveState?.scheduleQuickRefresh(delay: .milliseconds(250))
         case .micmute:
-            let output = try await Self.runProcessOutput(
-                "/usr/bin/osascript",
-                ["-e", "input volume of (get volume settings)"]
-            )
-            guard let current = Int(output.trimmingCharacters(in: .whitespacesAndNewlines)) else {
-                throw ActionError(message: "Kein Mikrofon-Eingang verfügbar")
+            guard !switchingInput else { throw ActionError(message: "Eingangswechsel läuft.") }
+            switchingInput = true
+            liveState?.microphoneMonitor.reconnect.cancel()
+            liveState?.microphoneMonitor.switching = true
+            defer {
+                switchingInput = false
+                liveState?.microphoneMonitor.switching = false
+                liveState?.microphoneMonitor.refresh()
+                liveState?.refreshAudio()
             }
-            let next = micToggle.nextVolume(currentVolume: current)
-            try await Self.runProcess("/usr/bin/osascript", ["-e", "set volume input volume \(next)"])
-            liveState?.updateMicVolume(next)
+            // Ein Seitenwechsel darf den bereits gestarteten Gerätewechsel nicht abbrechen.
+            try await Task { try await microphone.toggle() }.value
         case .screenshot:
             try sendKeys("cmd+shift+5")
         }

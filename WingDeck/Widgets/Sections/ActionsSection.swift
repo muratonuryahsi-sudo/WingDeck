@@ -3,7 +3,7 @@
 //  WingDeck
 //
 //  Abschnitt „Deck“: Now-Playing-Karte für Spotify und Gruppenkarten mit
-//  quadratischen Stream-Deck-Tasten, echten App-/Favicon-Logos und Live-Zuständen.
+//  echten App-/Favicon-Logos sowie runden Symbolflächen mit Live-Zuständen.
 //
 
 import AppKit
@@ -153,14 +153,6 @@ struct ActionsSection: View {
                 )
             }
 
-            if let actionError = lastActionError {
-                WidgetSectionNotice(
-                    symbol: "exclamationmark.triangle.fill",
-                    color: WidgetPalette.red,
-                    text: actionError
-                )
-            }
-
             if !store.isDemoMode && store.config.needsAccessibility && !accessibility.isTrusted {
                 AccessibilityHintCard()
             }
@@ -180,6 +172,17 @@ struct ActionsSection: View {
                 WidgetSectionNotice(symbol: "square.grid.2x2", color: WidgetPalette.secondaryText,
                                     text: "Keine Tasten in deck.json definiert.")
             }
+        }
+        // Fehler schweben als kompakter Hinweis über dem Deck und verschieben kein Layout.
+        .overlay(alignment: .bottom) {
+            if let actionError = lastActionError {
+                DeckErrorToast(text: actionError) { dismissActionError() }
+                    .padding(.bottom, 10)
+                    .transition(.opacity.combined(with: .offset(y: 8)))
+            }
+        }
+        .task(id: store.config.buttons) {
+            await liveState.observeLights(store.config.buttons)
         }
         .onDisappear {
             errorClearTask?.cancel()
@@ -205,15 +208,58 @@ struct ActionsSection: View {
     }
 
     private func showActionError(_ message: String) {
-        lastActionError = message
+        withAnimation(.easeOut(duration: 0.2)) {
+            lastActionError = message
+        }
         errorClearTask?.cancel()
         errorClearTask = Task {
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled else { return }
+            dismissActionError()
+        }
+    }
+
+    private func dismissActionError() {
+        errorClearTask?.cancel()
+        withAnimation(.easeOut(duration: 0.2)) {
             lastActionError = nil
         }
     }
 
+}
+
+// MARK: - Fehlerhinweis
+
+/// Kompakte, schwebende Fehlerkapsel. Antippen blendet sie sofort aus.
+private struct DeckErrorToast: View {
+    let text: String
+    let onDismiss: () -> Void
+
+    var body: some View {
+        Button(action: onDismiss) {
+            HStack(spacing: 8) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(WidgetPalette.orange)
+                Text(text)
+                    .font(.system(size: 13, weight: .medium))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 9)
+            .frame(maxWidth: 520)
+            .background(.ultraThinMaterial, in: Capsule())
+            .background(Color.black.opacity(0.55), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+            .shadow(color: .black.opacity(0.4), radius: 14, y: 6)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Fehler: \(text)")
+        .accessibilityHint("Tippen zum Ausblenden")
+    }
 }
 
 // MARK: - Now-Playing-Karte (Spotify)
@@ -372,12 +418,14 @@ private struct DeckGroupCard: View {
     var body: some View {
         let columnCount = layout.columnCount(for: group)
         let columns = Array(repeating: GridItem(.flexible(minimum: 0), spacing: DeckKeyLayout.spacing), count: columnCount)
+        // Statuszeile für die ganze Gruppe reservieren, damit Symbole einer Reihe auf gleicher Höhe stehen.
+        let reservesStatus = group.buttons.contains(where: DeckKey.hasLiveState)
         VStack(alignment: .leading, spacing: 10) {
             WidgetLabel(title: group.name, symbol: Self.symbol(for: group.name))
 
             LazyVGrid(columns: columns, spacing: DeckKeyLayout.spacing) {
                 ForEach(Array(group.buttons.enumerated()), id: \.offset) { _, button in
-                    DeckKey(button: button, size: keyHeight,
+                    DeckKey(button: button, size: keyHeight, reservesStatus: reservesStatus,
                             runner: runner, onError: onError)
                 }
             }
@@ -403,14 +451,17 @@ private struct DeckGroupCard: View {
 
 // MARK: - Stream-Deck-Taste
 
-/// Einzelne Taste im Stream-Deck-Stil mit echtem Icon oder System-Symbol,
-/// Live-Zustand (Dunkelmodus, Mikro stumm, Timer, Spotify Play/Pause) und Ausführungs-Feedback.
+/// Einzelne Taste: echtes App-/Ordner-/Favicon-Icon oder runde Symbolfläche im Stil des
+/// Kontrollzentrums. Live-Zustände (Mikro, Dunkelmodus, Spotify, Ausgabe stumm, Licht, Timer)
+/// erscheinen als gefüllte Fläche plus Statuszeile, damit sie auch ohne Farbe eindeutig sind.
 struct DeckKey: View {
     @Environment(DeckIconProvider.self) private var icons
     @Environment(DeckLiveState.self) private var liveState
 
     let button: DeckButton
     let size: CGFloat
+    /// Platz für die Statuszeile auch dann reservieren, wenn diese Taste selbst keinen Status hat.
+    var reservesStatus = false
     let runner: ActionRunner
     let onError: (String) -> Void
 
@@ -423,98 +474,77 @@ struct DeckKey: View {
 
     @State private var hovered = false
     @State private var feedback: Feedback = .none
-    @State private var errorPulse = false
-    @State private var pressFlash = false
+    @State private var showsProgress = false
     @State private var feedbackTask: Task<Void, Never>?
 
     var body: some View {
-        let radius = min(22, (size * 0.18).rounded())
-        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let activeTimer = liveState.timer(for: button)
         let loadedIcon = icons.image(for: button)
         let cacheKey = DeckIconLookup.cacheKey(for: button)
+        let visual = currentVisual(activeTimer: activeTimer)
 
         Button {
             startTrigger()
         } label: {
-            ZStack {
-                shape.fill(Color.white.opacity(hovered ? 0.12 : (loadedIcon == nil ? 0.055 : 0)))
-                if loadedIcon == nil {
-                    shape.fill(LinearGradient(colors: [symbolAppearance.tint.opacity(0.055), .clear],
-                                              startPoint: .topLeading, endPoint: .bottomTrailing))
-                }
-
-                // Dezente Hervorhebung bei aktivem Live-Zustand (z. B. Mikro stumm oder laufender Timer).
-                if let activeTint = liveHighlightColor(activeTimer: activeTimer) {
-                    shape.fill(activeTint.opacity(0.16))
-                }
-
-                // Kurzer weißer Blitz beim Antippen.
-                if pressFlash {
-                    shape.fill(Color.white.opacity(0.14))
-                }
-
-                // Rotes Pulsieren bei Fehler.
-                if feedback == .failure {
-                    shape.fill(WidgetPalette.red.opacity(errorPulse ? 0.34 : 0.14))
-                }
-
-                // Tasteninhalt: Icon/Ring in der Mitte + kleine Beschriftung darunter.
-                VStack(spacing: max(3, size * 0.04)) {
-                    Spacer(minLength: 0)
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                Group {
                     if let activeTimer {
-                        timerContent(activeTimer)
+                        timerContent(activeTimer, visual: visual)
                     } else if let loadedIcon {
                         realIconContent(loadedIcon)
                     } else {
-                        symbolBadgeContent
+                        symbolCircle(visual)
                     }
+                }
+                .overlay(alignment: .topTrailing) {
+                    feedbackBadge
+                        .offset(x: 4, y: -4)
+                }
+                .padding(.bottom, max(4, size * 0.05))
 
-                    Text(button.title)
-                        .font(.system(size: labelFontSize, weight: .medium))
-                        .foregroundStyle(Color.white.opacity(0.88))
+                Text(displayTitle)
+                    .font(.system(size: labelFontSize, weight: .medium))
+                    .foregroundStyle(Color.white.opacity(0.9))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+                    .truncationMode(.tail)
+                    .padding(.horizontal, 4)
+
+                if visual.status != nil || reservesStatus {
+                    // Ohne Status bleibt die Zeile leer, damit die Reihe ruhig steht.
+                    Text(visual.status ?? " ")
+                        .font(.system(size: statusFontSize, weight: visual.mode == .active ? .semibold : .regular))
+                        .foregroundStyle(Color.white.opacity(visual.mode == .active ? 0.85 : 0.55))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.75)
-                        .truncationMode(.tail)
-                        .padding(.horizontal, 6)
-                    Spacer(minLength: 0)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 4)
+                        .padding(.top, 1)
+                        .accessibilityHidden(true)
                 }
-                .frame(maxWidth: .infinity)
-                .frame(height: size)
-
-                // Status-Indikator oben rechts (Spinner, grünes Häkchen, Fehler-Dreieck).
-                VStack {
-                    HStack {
-                        Spacer()
-                        statusBadge
-                    }
-                    Spacer()
-                }
-                .padding(max(6, size * 0.08))
+                Spacer(minLength: 0)
             }
             .frame(maxWidth: .infinity)
             .frame(height: size)
-            .clipShape(shape)
-            .overlay {
-                if loadedIcon == nil || feedback != .none || activeTimer != nil {
-                    shape.strokeBorder(borderStyle(activeTimer: activeTimer), lineWidth: borderWidth(activeTimer: activeTimer))
-                }
-            }
-            .brightness(hovered ? 0.055 : 0)
-            .contentShape(shape)
+            .brightness(hovered ? 0.06 : 0)
+            .contentShape(Rectangle())
         }
         .buttonStyle(DeckKeyButtonStyle())
         .onHover { hovered = $0 }
-        .help(button.title)
-        .disabled(feedback == .running)
+        .help(helpText)
+        .accessibilityLabel(displayTitle)
+        .accessibilityValue(visual.status ?? "")
+        .accessibilityAddTraits(visual.mode == .active ? .isSelected : [])
         .animation(.easeOut(duration: 0.18), value: feedback)
-        .animation(.easeInOut(duration: 0.22), value: errorPulse)
-        .animation(.easeOut(duration: 0.14), value: pressFlash)
+        .animation(.easeOut(duration: 0.18), value: showsProgress)
+        .animation(.easeInOut(duration: 0.2), value: visual.mode)
         .task(id: cacheKey) {
             icons.loadIfNeeded(for: button)
         }
         .onDisappear {
             feedbackTask?.cancel()
+            feedback = .none
+            showsProgress = false
         }
     }
 
@@ -524,13 +554,23 @@ struct DeckKey: View {
         13
     }
 
+    private var statusFontSize: CGFloat {
+        11
+    }
+
+    /// Durchmesser der runden Symbolfläche: 40 pt bei 80 pt Tastenhöhe, höchstens 64 pt.
+    private var circleDiameter: CGFloat {
+        let reserved: CGFloat = reservesStatus ? 34 : 20
+        return min(64, max(34, min(size * 0.5, size - reserved - 8)))
+    }
+
     private var isFavicon: Bool {
         if case .url = button.action, button.icon == nil { return true }
         return false
     }
 
     private func realIconContent(_ image: NSImage) -> some View {
-        // Randlos auf die Taste gesetzt (~60 % der Kantenlänge, abzüglich Platz für die Beschriftung).
+        // Echte Icons randlos, etwas größer als die Symbolflächen, da App-Icons eigenen Innenrand haben.
         let iconDimension = min(82, size * 0.60)
 
         return Image(nsImage: image)
@@ -544,19 +584,48 @@ struct DeckKey: View {
                     style: .continuous
                 )
             )
+            .opacity(showsProgress ? 0.55 : 1)
     }
 
-    private var symbolBadgeContent: some View {
-        let visual = symbolAppearance
-        return Image(systemName: visual.symbol)
-            .font(.system(size: min(40, size * 0.31), weight: .medium))
-            .foregroundStyle(visual.tint.mix(with: .white, by: 0.28))
-            .frame(height: size * 0.45)
+    /// Runde Symbolfläche: aktiv kräftig gefüllt, inaktiv neutral, Einmalaktion dezent getönt.
+    private func symbolCircle(_ visual: KeyVisual) -> some View {
+        let diameter = circleDiameter
+        let fill: Color
+        let glyph: Color
+        switch visual.mode {
+        case .active:
+            fill = visual.fill
+            glyph = visual.prefersDarkGlyph ? Color.black.opacity(0.78) : .white
+        case .inactive:
+            fill = Color.white.opacity(0.13)
+            glyph = Color.white.opacity(0.86)
+        case .action:
+            fill = visual.tint.opacity(0.22)
+            glyph = visual.tint.mix(with: .white, by: 0.3)
+        }
+
+        return ZStack {
+            Circle().fill(fill)
+            Circle().strokeBorder(Color.white.opacity(visual.mode == .active ? 0.22 : 0.08), lineWidth: 0.5)
+            if showsProgress {
+                ProgressView()
+                    .controlSize(.small)
+                    .tint(glyph)
+                    .environment(\.colorScheme, .dark)
+            } else {
+                Image(systemName: visual.symbol)
+                    .font(.system(size: diameter * 0.42, weight: .semibold))
+                    .foregroundStyle(glyph)
+                    .contentTransition(.symbolEffect(.replace))
+            }
+        }
+        .frame(width: diameter, height: diameter)
+        .shadow(color: visual.mode == .active ? visual.fill.opacity(0.35) : .clear, radius: 8, y: 2)
     }
 
-    private func timerContent(_ timer: ActiveDeckTimer) -> some View {
-        let ringSize = size * 0.54
-        let accent = Self.accentColor(for: button.color)
+    private func timerContent(_ timer: ActiveDeckTimer, visual: KeyVisual) -> some View {
+        let ringSize = circleDiameter
+        let accent = visual.fill
 
         return TimelineView(.periodic(from: .now, by: 1)) { context in
             let remaining = timer.remainingSeconds(at: context.date)
@@ -583,166 +652,223 @@ struct DeckKey: View {
 
     // MARK: - Live-Zustand & Farben
 
-    private var symbolAppearance: (symbol: String, tint: Color) {
+    /// Darstellung einer Taste: Symbol, Farbe, Modus und Statustext.
+    private struct KeyVisual {
+        enum Mode: Equatable {
+            /// Einmalaktion ohne Zustand (z. B. Weiter, Bildschirmfoto).
+            case action
+            /// Zustand ist eingeschaltet bzw. trifft zu: kräftig gefüllt.
+            case active
+            /// Zustand ist ausgeschaltet: neutral und dezent.
+            case inactive
+        }
+
+        var symbol: String
+        /// Heller Ton für Symbol und dezente Flächen.
+        var tint: Color
+        /// Kräftige Füllung im aktiven Zustand.
+        var fill: Color
+        var mode: Mode = .action
+        var status: String? = nil
+        var prefersDarkGlyph = false
+    }
+
+    /// Ob die Taste einen dauerhaft angezeigten Live-Zustand hat (bestimmt nur das Layout, nicht den Wert).
+    nonisolated static func hasLiveState(_ button: DeckButton) -> Bool {
+        switch button.action {
+        case .system(let value):
+            let command = SystemCommand(parsing: value)
+            return command == .micmute || command == .darkmode
+        case .media(let value):
+            let command = MediaCommand(parsing: value)
+            return command == .playpause || command == .mute
+        case .timer:
+            return true
+        case .govee(let value, _):
+            switch GoveeCommand(parsing: value) {
+            case .turn, .toggle: return true
+            default: return false
+            }
+        case .app, .open, .url, .shortcut, .script, .keys:
+            return false
+        }
+    }
+
+    private func currentVisual(activeTimer: ActiveDeckTimer?) -> KeyVisual {
         switch button.action {
         case .system(let value):
             switch SystemCommand(parsing: value) {
             case .micmute:
-                if liveState.isMicMuted {
-                    let tint = Self.symbolColor(for: "red")
-                    return ("mic.slash.fill", tint)
-                } else {
-                    let tint = Self.symbolColor(for: "green")
-                    return ("mic.fill", tint)
-                }
+                // Bezieht sich nur auf das macOS-Standardmikrofon.
+                return liveState.isMicMuted
+                    ? Self.makeVisual("mic.slash.fill", color: "red", mode: .active, status: "Stumm")
+                    : Self.makeVisual("mic.fill", color: button.color ?? "green", mode: .inactive, status: liveState.inputMute == nil ? "Stummschalten" : "Offen")
             case .darkmode:
-                if liveState.isDarkMode {
-                    let tint = Self.symbolColor(for: "purple")
-                    return ("moon.fill", tint)
-                } else {
-                    let tint = Self.symbolColor(for: "orange")
-                    return ("sun.max.fill", tint)
-                }
+                return liveState.isDarkMode
+                    ? Self.makeVisual("moon.fill", color: button.color ?? "indigo", mode: .active, status: "Dunkel")
+                    : Self.makeVisual("sun.max.fill", color: button.color ?? "indigo", mode: .inactive, status: "Hell")
             case .lock:
-                let tint = Self.symbolColor(for: button.color ?? "blue")
-                return (button.symbol ?? "lock.fill", tint)
+                return Self.makeVisual(button.symbol ?? "lock.fill", color: button.color ?? "blue")
             case .displaysleep:
-                let tint = Self.symbolColor(for: button.color ?? "gray")
-                return (button.symbol ?? "display", tint)
+                return Self.makeVisual(button.symbol ?? "display", color: button.color ?? "gray")
             case .screenshot:
-                let tint = Self.symbolColor(for: button.color ?? "pink")
-                return (button.symbol ?? "camera.viewfinder", tint)
+                return Self.makeVisual(button.symbol ?? "camera.viewfinder", color: button.color ?? "pink")
             case nil:
-                let tint = Self.symbolColor(for: button.color)
-                return (button.symbol ?? "gearshape.fill", tint)
+                return Self.makeVisual(button.symbol ?? "gearshape.fill", color: button.color)
             }
 
         case .media(let value):
-            let tint = Self.symbolColor(for: button.color ?? "purple")
-            if MediaCommand(parsing: value) == .playpause, let spotify = liveState.spotify, spotify.isRunning {
-                return (spotify.isPlaying ? "pause.fill" : "play.fill", tint)
+            let color = button.color ?? "purple"
+            switch MediaCommand(parsing: value) {
+            case .playpause:
+                if let spotify = liveState.spotify, spotify.isRunning {
+                    return spotify.isPlaying
+                        ? Self.makeVisual("pause.fill", color: button.color ?? "green", mode: .active, status: "Läuft")
+                        : Self.makeVisual("play.fill", color: button.color ?? "green", mode: .inactive, status: "Pausiert")
+                }
+            case .mute:
+                if let muted = liveState.isOutputMuted {
+                    return muted
+                        ? Self.makeVisual("speaker.slash.fill", color: "red", mode: .active, status: "Ton aus")
+                        : Self.makeVisual("speaker.wave.2.fill", color: color, mode: .inactive, status: "Ton an")
+                }
+            default:
+                break
             }
-            return (button.symbol ?? Self.defaultMediaSymbol(value), tint)
+            return Self.makeVisual(button.symbol ?? Self.defaultMediaSymbol(value), color: color)
 
         case .url:
-            let tint = Self.symbolColor(for: button.color ?? "blue")
-            return (button.symbol ?? "globe", tint)
+            return Self.makeVisual(button.symbol ?? "globe", color: button.color ?? "blue")
 
         case .open:
-            let tint = Self.symbolColor(for: button.color ?? "teal")
-            return (button.symbol ?? "folder.fill", tint)
+            return Self.makeVisual(button.symbol ?? "folder.fill", color: button.color ?? "teal")
 
         case .app:
-            let tint = Self.symbolColor(for: button.color ?? "blue")
-            return (button.symbol ?? "app.fill", tint)
+            return Self.makeVisual(button.symbol ?? "app.fill", color: button.color ?? "blue")
 
         case .timer:
-            let tint = Self.symbolColor(for: button.color ?? "orange")
-            return (button.symbol ?? "timer", tint)
+            let color = button.color ?? "orange"
+            if activeTimer != nil {
+                return Self.makeVisual(button.symbol ?? "timer", color: color, mode: .active, status: "Läuft")
+            }
+            return Self.makeVisual(button.symbol ?? "timer", color: color, mode: .inactive, status: "Bereit")
 
-        case .govee:
-            let tint = Self.symbolColor(for: button.color ?? "yellow")
-            return (button.symbol ?? "lightbulb.fill", tint)
+        case .govee(let value, _):
+            let color = button.color ?? "yellow"
+            let symbol = button.symbol ?? "lightbulb.fill"
+            let power = liveState.lightPower(for: button)
+            switch GoveeCommand(parsing: value) {
+            case .turn(let on):
+                // Die Taste, die dem aktuellen Lampenzustand entspricht, ist hervorgehoben.
+                guard let power else {
+                    return Self.makeVisual(on ? symbol : (button.symbol ?? "lightbulb.slash"), color: color,
+                                           mode: .inactive, status: "Unbekannt")
+                }
+                let matches = power == on
+                return Self.makeVisual(on ? symbol : (button.symbol ?? "lightbulb.slash"), color: color,
+                                       mode: matches ? .active : .inactive,
+                                       status: matches ? "Aktuell" : nil)
+            case .toggle:
+                guard let power else {
+                    return Self.makeVisual(symbol, color: color, mode: .inactive, status: "Unbekannt")
+                }
+                return Self.makeVisual(symbol, color: color, mode: power ? .active : .inactive,
+                                       status: power ? "An" : "Aus")
+            default:
+                return Self.makeVisual(symbol, color: color)
+            }
 
         case .shortcut, .script, .keys:
-            let tint = Self.symbolColor(for: button.color)
-            return (button.symbol ?? "square.grid.2x2.fill", tint)
+            return Self.makeVisual(button.symbol ?? "square.grid.2x2.fill", color: button.color)
         }
     }
 
-    private func liveHighlightColor(activeTimer: ActiveDeckTimer?) -> Color? {
-        if activeTimer != nil {
-            return Self.accentColor(for: button.color)
-        }
-        if case .system(let value) = button.action, SystemCommand(parsing: value) == .micmute, liveState.isMicMuted {
-            return WidgetPalette.red
-        }
-        return nil
+    private static func makeVisual(_ symbol: String, color: String?, mode: KeyVisual.Mode = .action,
+                                   status: String? = nil) -> KeyVisual {
+        let name = color?.lowercased()
+        return KeyVisual(symbol: symbol, tint: symbolColor(for: name), fill: fillColor(for: name), mode: mode,
+                         status: status, prefersDarkGlyph: name == "yellow" || name == "orange")
     }
 
-    private func borderStyle(activeTimer: ActiveDeckTimer?) -> AnyShapeStyle {
-        switch feedback {
-        case .failure:
-            return AnyShapeStyle(WidgetPalette.red.opacity(errorPulse ? 0.95 : 0.45))
-        case .success:
-            return AnyShapeStyle(WidgetPalette.green.opacity(0.85))
-        case .running:
-            return AnyShapeStyle(Color.white.opacity(0.55))
-        case .none:
-            if let highlight = liveHighlightColor(activeTimer: activeTimer) {
-                return AnyShapeStyle(highlight.opacity(0.65))
-            }
-            return AnyShapeStyle(
-                LinearGradient(
-                    colors: [Color.white.opacity(0.055), Color.white.opacity(0.02)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
+    /// Die Standardbeschriftungen benennen das Gerät, der Zustand steht darunter.
+    private var displayTitle: String {
+        switch button.action {
+        case .system(let value) where SystemCommand(parsing: value) == .micmute && button.title == "Mikro stumm":
+            return "Mikrofon"
+        case .media(let value) where MediaCommand(parsing: value) == .mute && button.title == "Stumm":
+            return "Ausgabe"
+        default: return button.title
         }
     }
 
-    private func borderWidth(activeTimer: ActiveDeckTimer?) -> CGFloat {
-        if feedback == .failure || feedback == .success { return 2 }
-        if liveHighlightColor(activeTimer: activeTimer) != nil { return 1.5 }
-        return 1
+    private var helpText: String {
+        if case .system(let value) = button.action, SystemCommand(parsing: value) == .micmute {
+            return "\(button.title): schaltet das macOS-Standardmikrofon stumm. Fehlt die Gerätesteuerung, "
+                + "wechselt WingDeck auf das stumme interne Mikrofon und beim zweiten Tippen zurück. "
+                + "Apps mit fest gewähltem Mikrofon sind davon nicht betroffen."
+        }
+        return button.title
     }
 
+    /// Kleines Zeichen oben rechts am Symbol: kurzes Häkchen nach Einmalaktionen, Dreieck nach Fehlern.
     @ViewBuilder
-    private var statusBadge: some View {
+    private var feedbackBadge: some View {
         switch feedback {
-        case .none:
-            EmptyView()
-        case .running:
-            ProgressView()
-                .controlSize(.mini)
-                .tint(.white)
-                .environment(\.colorScheme, .dark)
-        case .success:
+        case .success where !Self.hasLiveState(button):
             Image(systemName: "checkmark.circle.fill")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(WidgetPalette.green)
-                .background(Color.black.opacity(0.65), in: Circle())
+                .font(.system(size: 15, weight: .semibold))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, WidgetPalette.green)
+                .background(Circle().fill(Color.black.opacity(0.55)).padding(1))
+                .transition(.scale(scale: 0.6).combined(with: .opacity))
         case .failure:
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(WidgetPalette.red)
-                .background(Color.black.opacity(0.65), in: Circle())
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .symbolRenderingMode(.palette)
+                .foregroundStyle(.white, WidgetPalette.orange)
+                .background(Circle().fill(Color.black.opacity(0.55)).padding(1))
+                .transition(.opacity)
+        default:
+            EmptyView()
         }
     }
 
     // MARK: - Auslösen & Feedback
 
+    /// Führt die Aktion sofort aus, ohne künstliche Verzögerung (wichtig für das Mikrofon).
     private func startTrigger() {
-        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
-        pressFlash = true
+        guard feedback != .running else { return }
         feedbackTask?.cancel()
-        feedbackTask = Task {
-            try? await Task.sleep(for: .milliseconds(110))
-            guard !Task.isCancelled else { return }
-            pressFlash = false
-            await trigger()
-        }
+        feedback = .running
+        feedbackTask = Task { await trigger() }
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .now)
     }
 
     private func trigger() async {
-        feedback = .running
+        // Ladeanzeige erst, wenn die Aktion spürbar dauert, damit schnelle Tasten nicht flackern.
+        let progressTask = Task {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            showsProgress = true
+        }
+        defer {
+            progressTask.cancel()
+            showsProgress = false
+        }
         do {
             try await runner.run(button)
             guard !Task.isCancelled else { return }
+            progressTask.cancel()
+            showsProgress = false
             feedback = .success
-            try? await Task.sleep(for: .milliseconds(850))
+            try? await Task.sleep(for: .milliseconds(700))
         } catch {
             guard !Task.isCancelled else { return }
+            progressTask.cancel()
+            showsProgress = false
             onError("\(button.title): \(error.localizedDescription)")
             feedback = .failure
-            for pulse in 0..<4 {
-                errorPulse = (pulse % 2 == 0)
-                try? await Task.sleep(for: .milliseconds(260))
-                guard !Task.isCancelled else { return }
-            }
-            errorPulse = false
-            try? await Task.sleep(for: .seconds(1.5))
+            try? await Task.sleep(for: .seconds(2))
         }
         guard !Task.isCancelled else { return }
         feedback = .none
@@ -762,20 +888,26 @@ struct DeckKey: View {
         }
     }
 
-    private static func accentColor(for name: String?) -> Color {
+    /// Kräftige Füllfarben für aktive Symbolflächen, angelehnt an das Kontrollzentrum.
+    private static func fillColor(for name: String?) -> Color {
         switch name?.lowercased() {
         case "blue": WidgetPalette.blue
         case "green": WidgetPalette.green
-        case "orange", "yellow": WidgetPalette.orange
-        case "red", "pink": WidgetPalette.red
+        case "orange": WidgetPalette.orange
+        case "yellow": .init(red: 1, green: 0.80, blue: 0.0)
+        case "red": WidgetPalette.red
+        case "pink": .init(red: 1, green: 0.22, blue: 0.37)
         case "purple": WidgetPalette.purple
-        case "teal": WidgetPalette.cyan
-        default: WidgetPalette.orange
+        case "indigo": WidgetPalette.indigo
+        case "teal": .init(red: 0.19, green: 0.69, blue: 0.78)
+        default: .init(white: 0.45)
         }
     }
 
+    /// Hellere Töne für Symbole und dezente Flächen von Einmalaktionen.
     private static func symbolColor(for name: String?) -> Color {
         switch name?.lowercased() {
+        case "indigo": .init(red: 0.55, green: 0.54, blue: 1)
         case "blue": .init(red: 0.25, green: 0.61, blue: 1)
         case "green": .init(red: 0.30, green: 0.88, blue: 0.48)
         case "orange": .init(red: 1, green: 0.70, blue: 0.25)

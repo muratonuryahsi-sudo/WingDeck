@@ -19,6 +19,7 @@ nonisolated enum AudioRoute: CaseIterable, Sendable {
 nonisolated struct AudioDevice: Identifiable, Equatable, Sendable {
     let id: AudioDeviceID
     let name: String
+    var isUSBPad: Bool { name.localizedCaseInsensitiveContains("iPad") && AudioDevices.isUSB(id) }
 }
 
 nonisolated struct AudioSelection: Equatable, Sendable {
@@ -30,7 +31,7 @@ nonisolated struct AudioSelection: Equatable, Sendable {
     }
 }
 
-/// Ändert nur das Standardgerät. WingDeck öffnet keinen Audiostream.
+/// Geräteauswahl ohne eigenen Audiostream.
 nonisolated enum AudioDevices {
     private static let system = AudioObjectID(kAudioObjectSystemObject)
 
@@ -41,7 +42,7 @@ nonisolated enum AudioDevices {
         .init(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     }
 
-    private static func value(
+    static func value(
         _ selector: AudioObjectPropertySelector,
         device: AudioObjectID = system,
         scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal
@@ -53,13 +54,68 @@ nonisolated enum AudioDevices {
         return result
     }
 
-    private static func name(_ id: AudioDeviceID) -> String? {
-        var property = address(kAudioObjectPropertyName)
+    private static func string(_ id: AudioDeviceID, _ selector: AudioObjectPropertySelector) -> String? {
+        var property = address(selector)
         var result: Unmanaged<CFString>?
         var size = UInt32(MemoryLayout.size(ofValue: result))
         guard AudioObjectGetPropertyData(id, &property, 0, nil, &size, &result) == noErr,
               let result else { return nil }
         return result.takeRetainedValue() as String
+    }
+
+    static func uid(_ id: AudioDeviceID) -> String? {
+        string(id, kAudioDevicePropertyDeviceUID)
+    }
+
+    static func isUSB(_ id: AudioDeviceID) -> Bool {
+        value(kAudioDevicePropertyTransportType, device: id) == kAudioDeviceTransportTypeUSB
+    }
+
+    static func isBuiltIn(_ id: AudioDeviceID) -> Bool {
+        value(kAudioDevicePropertyTransportType, device: id) == kAudioDeviceTransportTypeBuiltIn
+    }
+
+    static func current(_ route: AudioRoute) -> AudioDeviceID? {
+        value(route.selector)
+    }
+
+    static func muted(_ route: AudioRoute, device: AudioDeviceID? = nil) -> Bool? {
+        guard let id = device ?? current(route),
+              let flag = value(kAudioDevicePropertyMute, device: id, scope: route.scope) else { return nil }
+        return flag != 0
+    }
+
+    static func hasInputMute(_ id: AudioDeviceID) -> Bool {
+        var property = address(kAudioDevicePropertyMute, scope: AudioRoute.input.scope)
+        return AudioObjectHasProperty(id, &property)
+    }
+
+    static func inputMuteChanges(_ id: AudioDeviceID) -> AsyncStream<Void> {
+        AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
+            var property = address(kAudioDevicePropertyMute, scope: AudioRoute.input.scope)
+            let listener: AudioObjectPropertyListenerBlock = { _, _ in continuation.yield(()) }
+            guard AudioObjectAddPropertyListenerBlock(id, &property, .main, listener) == noErr else {
+                continuation.finish()
+                return
+            }
+            continuation.onTermination = { _ in
+                var property = address(kAudioDevicePropertyMute, scope: AudioRoute.input.scope)
+                AudioObjectRemovePropertyListenerBlock(id, &property, .main, listener)
+            }
+            continuation.yield(())
+        }
+    }
+
+    static func canMute(_ id: AudioDeviceID) -> Bool {
+        var property = address(kAudioDevicePropertyMute, scope: AudioRoute.input.scope)
+        var writable: DarwinBoolean = false
+        return AudioObjectIsPropertySettable(id, &property, &writable) == noErr && writable.boolValue
+    }
+
+    static func setInputMute(_ muted: Bool, device: AudioDeviceID) -> Bool {
+        var property = address(kAudioDevicePropertyMute, scope: AudioRoute.input.scope)
+        var flag: UInt32 = muted ? 1 : 0
+        return AudioObjectSetPropertyData(device, &property, 0, nil, 4, &flag) == noErr
     }
 
     static func snapshot() -> [AudioRoute: AudioSelection] {
@@ -73,7 +129,7 @@ nonisolated enum AudioDevices {
         return Dictionary(uniqueKeysWithValues: AudioRoute.allCases.map { route in
             let devices = ids.prefix(Int(size) / stride).compactMap { id -> AudioDevice? in
                 guard value(kAudioDevicePropertyDeviceCanBeDefaultDevice, device: id, scope: route.scope) == 1,
-                      let name = name(id) else { return nil }
+                      let name = string(id, kAudioObjectPropertyName) else { return nil }
                 return AudioDevice(id: id, name: name)
             }
             return (route, AudioSelection(devices: devices, current: value(route.selector)))

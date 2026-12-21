@@ -26,7 +26,6 @@ struct DeckView: View {
     @Environment(PlugStore.self) private var plugs
     @Environment(RobotStore.self) private var robot
     @Environment(LightController.self) private var light
-    @Environment(DeckConfigStore.self) private var deckStore
     @Environment(DeckLiveState.self) private var liveState
     @Environment(\.openSettings) private var openSettings
     let runner: ActionRunner
@@ -44,6 +43,8 @@ struct DeckView: View {
         GeometryReader { proxy in
             let orientation = Orientation(size: proxy.size)
             let grid = WidgetGrid(containerWidth: proxy.size.width, orientation: orientation)
+
+            let clock = ClockLayout(contentWidth: grid.contentWidth)
 
             ZStack(alignment: .top) {
                 DeckBackground(page: navigation.activePage)
@@ -74,6 +75,7 @@ struct DeckView: View {
                 .simultaneousGesture(pageSwipeGesture)
 
                 floatingBar
+                    .padding(.trailing, clock.barInset(onDeck: navigation.activePage == .deck))
                     .padding(.top, 14)
                     .padding(.horizontal, grid.margin)
 
@@ -85,6 +87,12 @@ struct DeckView: View {
 
                 modalOverlays
                     .zIndex(20)
+
+                DeckClock(layout: clock)
+                    .padding(.top, 14)
+                    .padding(.trailing, grid.margin)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .zIndex(30)
             }
             .environment(\.widgetGrid, grid)
             .environment(modals)
@@ -157,44 +165,36 @@ struct DeckView: View {
         HStack(spacing: 8) {
             Spacer(minLength: 0)
 
-            pageSwitcherPill(fontSize: fontSize, horizontalPadding: horizontalPadding, compact: compactSwitcher)
+            pageSwitcherPill(fontSize: fontSize, horizontalPadding: horizontalPadding, compact: compactSwitcher, naturalWidth: scrollableChips)
 
-            let sectionChips = HStack(spacing: 2) {
-                if navigation.activePage == .deck {
-                    barChip("Deck bearbeiten", selected: false, fontSize: fontSize, padding: horizontalPadding) {
-                        NSWorkspace.shared.open(deckStore.fileURL)
-                    }
-                    .disabled(deckStore.isDemoMode)
-                    barChip("Neu laden", selected: false, fontSize: fontSize, padding: horizontalPadding) {
-                        deckStore.load()
-                    }
-                    .disabled(deckStore.isDemoMode)
-                } else {
+            // Das Deck ist eine feste Seite ohne Abschnitte: dort keine Chip-Leiste.
+            if navigation.activePage != .deck {
+                let sectionChips = HStack(spacing: 2) {
                     ForEach(navigation.activePage.sections) { section in
                         barChip(section.title, selected: navigation.activeSection == section, fontSize: fontSize, padding: horizontalPadding) {
                             navigation.select(section)
                         }
                     }
                 }
-            }
-            .padding(5)
-            .frame(width: scrollableChips ? nil : (compactSwitcher ? 310 : 360))
+                .padding(5)
+                .frame(width: scrollableChips ? nil : (compactSwitcher ? 310 : 360))
 
-            Group {
-                if scrollableChips && navigation.activePage != .deck {
-                    ScrollView(.horizontal, showsIndicators: false) {
+                Group {
+                    if scrollableChips {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            sectionChips
+                        }
+                    } else {
                         sectionChips
                     }
-                } else {
-                    sectionChips
                 }
+                .background(.ultraThinMaterial, in: Capsule())
+                .background(Color(red: 40 / 255, green: 40 / 255, blue: 48 / 255).opacity(0.35), in: Capsule())
+                .clipShape(Capsule())
+                .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
+                .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+                .animation(.easeOut(duration: 0.2), value: navigation.activeSection)
             }
-            .background(.ultraThinMaterial, in: Capsule())
-            .background(Color(red: 40 / 255, green: 40 / 255, blue: 48 / 255).opacity(0.35), in: Capsule())
-            .clipShape(Capsule())
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
-            .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
-            .animation(.easeOut(duration: 0.2), value: navigation.activeSection)
 
             Button {
                 // Nicht aktivierendes Panel: App erst nach vorne holen, damit die Einstellungen sichtbar werden.
@@ -235,7 +235,7 @@ struct DeckView: View {
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
-    private func pageSwitcherPill(fontSize: CGFloat, horizontalPadding: CGFloat, compact: Bool) -> some View {
+    private func pageSwitcherPill(fontSize: CGFloat, horizontalPadding: CGFloat, compact: Bool, naturalWidth: Bool) -> some View {
         HStack(spacing: 2) {
             ForEach(DeckPage.allCases) { page in
                 let isSelected = navigation.activePage == page
@@ -253,6 +253,7 @@ struct DeckView: View {
                     .fixedSize()
                     .padding(.horizontal, compact ? max(8, horizontalPadding - 1) : horizontalPadding)
                     .padding(.vertical, 7)
+                    .frame(width: navigation.activePage == .deck && !naturalWidth ? (compact ? 110 : ClockLayout.deckTabWidth) : nil)
                     .background {
                         if isSelected {
                             Capsule()

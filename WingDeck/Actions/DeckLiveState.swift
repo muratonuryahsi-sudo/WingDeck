@@ -3,7 +3,7 @@
 //  WingDeck
 //
 //  Live-Zustände für den Deck-Abschnitt: Dunkelmodus, Mikrofon-Stummschaltung,
-//  Spotify Now Playing (alle 2 s solange die Mac-Seite aktiv ist) sowie Countdown-Timer.
+//  Spotify Now Playing (alle 2 s solange die Deck-Seite aktiv ist) sowie Countdown-Timer.
 //
 
 import AppKit
@@ -96,16 +96,19 @@ nonisolated enum DeckTimerFormat {
 /// Momentaufnahme eines Hintergrund-Abrufs (rein `Sendable`).
 private nonisolated struct LivePollSnapshot: Equatable, Sendable {
     let isDarkMode: Bool
-    let micInputVolume: Int?
     let spotify: SpotifyState?
 }
 
-/// Beobachtbarer Live-Zustand für das Deck. Pollt alle 2 s nur solange die Mac-Seite aktiv ist.
+/// Beobachtbarer Live-Zustand für das Deck. Pollt alle 2 s nur solange die Deck-Seite aktiv ist.
 @Observable
 final class DeckLiveState {
+    let microphoneMonitor = MicrophoneMonitor()
     private(set) var isDarkMode: Bool = DeckLiveState.readSystemDarkMode()
-    private(set) var micInputVolume: Int?
-    private(set) var isMicMuted: Bool = false
+    private(set) var isOutputMuted: Bool?
+    private var lightStates: [String: Bool] = [:]
+    @ObservationIgnored private var lightRequests: [String: UUID] = [:]
+    private(set) var inputMute: Bool?
+    var isMicMuted: Bool { inputMute == true }
     private(set) var spotify: SpotifyState?
     private(set) var spotifyArtwork: NSImage?
     private(set) var activeTimers: [String: ActiveDeckTimer] = [:]
@@ -145,7 +148,7 @@ final class DeckLiveState {
 
     // MARK: - Aktivierung & Lebenszyklus
 
-    /// Schaltet das 2-Sekunden-Polling ein oder aus (nur aktiv, solange die Mac-Seite sichtbar ist).
+    /// Schaltet das 2-Sekunden-Polling ein oder aus (nur aktiv, solange die Deck-Seite sichtbar ist).
     func setActive(_ active: Bool) {
         isActive = active
         guard !isDemoMode, !isSuspended else {
@@ -154,6 +157,7 @@ final class DeckLiveState {
             return
         }
         if active {
+            refreshAudio()
             startPollingIfNeeded()
         } else {
             pollTask?.cancel()
@@ -187,10 +191,42 @@ final class DeckLiveState {
         }
     }
 
-    /// Übernimmt einen gerade gesetzten Mikrofon-Pegel sofort ohne auf den nächsten Poll zu warten.
-    func updateMicVolume(_ volume: Int) {
-        micInputVolume = volume
-        isMicMuted = MicMuteToggle.isMuted(volume: volume)
+    /// Den tatsächlichen Gerätewert lesen, nie den angeforderten Zustand vorwegnehmen.
+    func refreshAudio() {
+        guard !isDemoMode, !isSuspended else { return }
+        inputMute = AudioDevices.muted(.input)
+        isOutputMuted = AudioDevices.muted(.output)
+    }
+
+    func lightPower(for button: DeckButton) -> Bool? {
+        guard case .govee(_, let device) = button.action else { return nil }
+        return lightStates[device ?? ""]
+    }
+
+    func observeLights(_ buttons: [DeckButton]) async {
+        guard !isDemoMode, !isSuspended else { return }
+        var selectors = Set<String?>()
+        for button in buttons {
+            if case .govee(_, let device) = button.action { selectors.insert(device) }
+        }
+        guard !selectors.isEmpty else { return }
+        while !Task.isCancelled {
+            for device in selectors {
+                guard !Task.isCancelled else { return }
+                await refreshLight(device)
+            }
+            try? await Task.sleep(for: .seconds(15))
+        }
+    }
+
+    func refreshLight(_ device: String?) async {
+        guard !isDemoMode, !isSuspended else { return }
+        let key = device ?? ""
+        let request = UUID()
+        lightRequests[key] = request
+        let status = try? await GoveeLAN.shared.status(device: device)
+        guard !Task.isCancelled, lightRequests[key] == request else { return }
+        lightStates[key] = status?.isOn
     }
 
     // MARK: - Demomodus
@@ -210,8 +246,9 @@ final class DeckLiveState {
         pollTask = nil
         isDemoMode = true
         self.isDarkMode = isDarkMode
-        self.isMicMuted = isMicMuted
-        self.micInputVolume = isMicMuted ? 0 : 75
+        inputMute = isMicMuted
+        isOutputMuted = false
+        lightStates = ["": true]
         self.spotify = spotify
         self.spotifyArtwork = nil
         self.loadedArtworkURL = nil
@@ -224,8 +261,17 @@ final class DeckLiveState {
 
     func toggleDemoMicMute() {
         guard isDemoMode else { return }
-        isMicMuted.toggle()
-        micInputVolume = isMicMuted ? 0 : 75
+        inputMute = !isMicMuted
+    }
+
+    func toggleDemoOutput() {
+        guard isDemoMode else { return }
+        isOutputMuted = !(isOutputMuted ?? false)
+    }
+
+    func setDemoLight(_ on: Bool, device: String?) {
+        guard isDemoMode else { return }
+        lightStates[device ?? ""] = on
     }
 
     func toggleDemoSpotifyPlaying() {
@@ -343,13 +389,7 @@ final class DeckLiveState {
         if isDarkMode != snapshot.isDarkMode {
             isDarkMode = snapshot.isDarkMode
         }
-        if micInputVolume != snapshot.micInputVolume {
-            micInputVolume = snapshot.micInputVolume
-        }
-        let muted = MicMuteToggle.isMuted(volume: snapshot.micInputVolume)
-        if isMicMuted != muted {
-            isMicMuted = muted
-        }
+        refreshAudio()
         if spotify != snapshot.spotify {
             spotify = snapshot.spotify
         }
@@ -386,16 +426,6 @@ final class DeckLiveState {
     nonisolated private static func fetchLiveSnapshot(spotifyRunning: Bool) async -> LivePollSnapshot {
         let darkMode = readSystemDarkMode()
 
-        async let micVolumeTask: Int? = {
-            guard let output = try? await ActionRunner.runProcessOutput(
-                "/usr/bin/osascript",
-                ["-e", "input volume of (get volume settings)"]
-            ) else {
-                return nil
-            }
-            return Int(output.trimmingCharacters(in: .whitespacesAndNewlines))
-        }()
-
         async let spotifyTask: SpotifyState? = {
             guard spotifyRunning else { return nil }
             guard let output = try? await ActionRunner.runProcessOutput(
@@ -409,7 +439,6 @@ final class DeckLiveState {
 
         return await LivePollSnapshot(
             isDarkMode: darkMode,
-            micInputVolume: micVolumeTask,
             spotify: spotifyTask
         )
     }

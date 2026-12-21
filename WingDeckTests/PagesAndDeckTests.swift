@@ -276,28 +276,33 @@ struct DeckUtilityTests {
         #expect(DeckIconLookup.cacheFileName(for: "mailto:demo@example.com") == nil)
     }
 
-    @Test func mikroUmschaltlogikMerktVorherigeLautstaerke() {
-        var toggle = MicMuteToggle()
-        #expect(MicMuteToggle.isMuted(volume: 0))
-        #expect(!MicMuteToggle.isMuted(volume: 42))
-        #expect(!MicMuteToggle.isMuted(volume: nil))
+    @MainActor
+    @Test func eingangswechselVerwendetNurPassendenRückweg() {
+        let saved = MicrophoneSwitch.ReturnRoute(original: "USB", temporary: "intern", wasMuted: false)
+        #expect(MicrophoneSwitch.next(uid: "USB", muted: nil, writable: false, saved: nil) == .useSilentInput)
+        #expect(MicrophoneSwitch.next(uid: "intern", muted: true, writable: true, saved: saved) == .restore(saved))
+        #expect(MicrophoneSwitch.next(uid: "extern", muted: true, writable: true, saved: saved) == .setMute(false))
+        #expect(MicrophoneSwitch.next(uid: "intern", muted: false, writable: true, saved: saved) == .setMute(true))
+    }
 
-        // Von 75 auf 0 (stumm), merkt 75.
-        #expect(toggle.nextVolume(currentVolume: 75) == 0)
-        #expect(toggle.savedVolume == 75)
-
-        // Von 0 zurück auf gemerkte 75.
-        #expect(toggle.nextVolume(currentVolume: 0) == 75)
-
-        // Ohne vorherigen Wert auf Standard-Lautstärke wiederherstellen.
-        var fresh = MicMuteToggle()
-        #expect(fresh.nextVolume(currentVolume: 0) == MicMuteToggle.defaultRestoreVolume)
-
-        // Werte außerhalb 0…100 werden begrenzt.
-        var clamped = MicMuteToggle()
-        #expect(clamped.nextVolume(currentVolume: 140) == 0)
-        #expect(clamped.savedVolume == 100)
-        #expect(clamped.nextVolume(currentVolume: -10) == 100)
+    @MainActor
+    @Test func deckZuständeBleibenNachDemTippenErhalten() async throws {
+        let state = DeckLiveState()
+        state.applyDemo()
+        let runner = ActionRunner(liveState: state, isDemoMode: true)
+        let light = DeckButton(title: "Licht aus", action: .govee("off", device: nil))
+        try await runner.run(.system("micmute"))
+        try await runner.run(.media("mute"))
+        try await runner.run(.system("darkmode"))
+        try await runner.run(light)
+        state.refreshAudio()
+        #expect(state.isMicMuted)
+        #expect(state.isOutputMuted == true)
+        #expect(!state.isDarkMode)
+        #expect(state.lightPower(for: light) == false)
+        try await runner.run(.system("micmute"))
+        #expect(!state.isMicMuted)
+        #expect(state.isOutputMuted == true)
     }
 
     @Test func parstSpotifyAppleScriptAusgabe() {

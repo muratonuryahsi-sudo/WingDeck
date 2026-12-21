@@ -285,3 +285,25 @@ extension DeckDirectoryTests {
         #expect(unique == found)
     }
 }
+
+@Test func bekannteWebsitesUndDirekteLinks() {
+    #expect(DeckConfig.webLink("  YouTube ")?.action == .url("https://www.youtube.com"))
+    #expect(DeckConfig.webLink("git lab")?.title == "GitLab")
+    #expect(DeckConfig.webLink("GITLAB")?.action == .url("https://gitlab.com"))
+    #expect(DeckWebsite.homepage("github.com")?.name == "GitHub")
+    #expect(DeckConfig.webLink("https://youtube.com/")?.title == "YouTube")
+    #expect(DeckConfig.webLink("https://youtube.com/")?.action == .url("https://youtube.com/"))
+    #expect(DeckWebsite.homepage("https://gitlab.com/project") == nil)
+    #expect(DeckConfig.webLink("yt")?.title == "YouTube")
+    #expect(DeckWebsite.suggestions("git").map(\.name) == ["GitLab", "GitHub"])
+    #expect(DeckConfig.webLink("unbekannt") == nil)
+    #expect(DeckConfig.webLink("you") == nil)
+    #expect(DeckConfig.webLink("gitlab.example.org/team")?.action == .url("https://gitlab.example.org/team"))
+    let video = "https://www.youtube.com/watch?v=Example&t=90#detail"
+    #expect(DeckConfig.webLink(video)?.action == .url(video))
+    #expect(DeckConfig.webLink("javascript:alert(1)") == nil)
+    #expect(DeckConfig.webLink("https://user:pass@example.com") == nil)
+    for site in DeckWebsite.all {
+        #expect(DeckConfig.webLink(site.name)?.action == .url("https://" + site.host))
+    }
+}

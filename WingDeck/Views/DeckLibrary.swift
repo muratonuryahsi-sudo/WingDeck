@@ -102,7 +102,7 @@ struct DeckLibrary: View {
             case .links: linkForm
             case .actions: actionList
             }
-            if !address.isEmpty && link == nil {
+            if section != .links && !address.isEmpty && link == nil {
                 Text("Bitte unter Links eine gültige Webadresse eingeben.").foregroundStyle(.orange)
             }
         }
@@ -211,14 +211,76 @@ struct DeckLibrary: View {
     }
 
     private var linkForm: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Webadresse").font(.headline)
-            TextField("https://example.com", text: $address)
-            Text("Beschriftung").font(.headline)
-            TextField("Optional", text: $title)
-            if let link { Label(link.title, systemImage: "globe").lineLimit(1) }
-            Spacer()
-        }.textFieldStyle(.roundedBorder).padding(14)
+        let matches = DeckWebsite.suggestions(address)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                TextField("Website suchen oder Link einfügen", text: $address)
+                    .textFieldStyle(.plain)
+                    .onSubmit {
+                        if link == nil, matches.count == 1, let first = matches.first, !address.isEmpty { address = first.name }
+                    }
+                if !address.isEmpty {
+                    Button { address = ""; title = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain).accessibilityLabel("Suche löschen")
+                }
+                Button {
+                    if let value = NSPasteboard.general.string(forType: .string) {
+                        address = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    }
+                } label: { Label("Einfügen", systemImage: "doc.on.clipboard") }
+            }
+            .padding(10).background(.white.opacity(0.07), in: .rect(cornerRadius: 12))
+
+            if let resolved = DeckConfig.webLink(address), case .url(let url) = resolved.action {
+                HStack(spacing: 12) {
+                    Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(WidgetPalette.cyan)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(resolved.title).font(.headline)
+                        Text(url).font(.callout).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(url)
+                    }
+                    Spacer()
+                    TextField("Eigener Name (optional)", text: $title).textFieldStyle(.roundedBorder).frame(width: 188)
+                }
+                .padding(12).background(WidgetPalette.cyan.opacity(0.09), in: .rect(cornerRadius: 12))
+            }
+            if matches.isEmpty && link == nil {
+                Label("Kein Treffer. Gib die Domain ein, z. B. example.com, oder füge einen Link ein.", systemImage: "globe")
+                    .foregroundStyle(.secondary)
+            } else if !matches.isEmpty {
+                Text(address.isEmpty ? "Beliebte Websites" : "Vorschläge").font(.headline)
+                ScrollView {
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 3), spacing: 8) {
+                        ForEach(matches) { site in
+                            siteTile(site)
+                        }
+                    }
+                }.id(address)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func siteTile(_ site: DeckWebsite) -> some View {
+        let selected = (DeckWebsite.named(address) ?? DeckWebsite.homepage(address))?.id == site.id
+        return Button {
+            address = site.name
+            title = ""
+        } label: {
+            HStack(spacing: 9) {
+                Image(systemName: selected ? "checkmark.circle.fill" : "globe")
+                    .foregroundStyle(selected ? WidgetPalette.cyan : WidgetPalette.secondaryText)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(site.name).font(.system(size: 13, weight: .semibold))
+                    Text(site.host).font(.caption).foregroundStyle(.secondary)
+                }.lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            .background(selected ? WidgetPalette.cyan.opacity(0.13) : Color.white.opacity(0.055), in: .rect(cornerRadius: 11))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityLabel(site.name).accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private var actionList: some View {

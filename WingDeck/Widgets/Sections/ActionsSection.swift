@@ -625,7 +625,7 @@ struct DeckKey: View {
             }
         }
         .frame(width: diameter, height: diameter)
-        .shadow(color: visual.mode == .active ? visual.fill.opacity(0.35) : .clear, radius: 8, y: 2)
+        .shadow(color: visual.mode == .active && visual.glows ? visual.fill.opacity(0.35) : .clear, radius: 8, y: 2)
     }
 
     private func timerContent(_ timer: ActiveDeckTimer, visual: KeyVisual) -> some View {
@@ -676,6 +676,8 @@ struct DeckKey: View {
         var mode: Mode = .action
         var status: String? = nil
         var prefersDarkGlyph = false
+        /// Farbiger Schein unter der aktiven Taste.
+        var glows = true
     }
 
     /// Ob die Taste einen dauerhaft angezeigten Live-Zustand hat (bestimmt nur das Layout, nicht den Wert).
@@ -723,24 +725,23 @@ struct DeckKey: View {
             }
 
         case .media(let value):
-            let color = button.color ?? "purple"
             switch MediaCommand(parsing: value) {
             case .playpause:
                 if let spotify = liveState.spotify, spotify.isRunning {
                     return spotify.isPlaying
-                        ? Self.makeVisual("pause.fill", color: button.color ?? "green", mode: .active, status: "Läuft")
-                        : Self.makeVisual("play.fill", color: button.color ?? "green", mode: .inactive, status: "Pausiert")
+                        ? Self.mediaVisual("pause.fill", isActive: true, status: "Läuft")
+                        : Self.mediaVisual("play.fill", status: "Pausiert")
                 }
             case .mute:
                 if let muted = liveState.isOutputMuted {
                     return muted
                         ? Self.makeVisual("speaker.slash.fill", color: "red", mode: .active, status: "Ton aus")
-                        : Self.makeVisual("speaker.wave.2.fill", color: color, mode: .inactive, status: "Ton an")
+                        : Self.mediaVisual("speaker.wave.2.fill", status: "Ton an")
                 }
             default:
                 break
             }
-            return Self.makeVisual(button.symbol ?? Self.defaultMediaSymbol(value), color: color)
+            return Self.mediaVisual(button.symbol ?? Self.defaultMediaSymbol(value))
 
         case .url:
             return Self.makeVisual(button.symbol ?? "globe", color: button.color ?? "blue")
@@ -786,6 +787,12 @@ struct DeckKey: View {
         case .shortcut, .script, .keys:
             return Self.makeVisual(button.symbol ?? "square.grid.2x2.fill", color: button.color)
         }
+    }
+
+    /// Medientasten sehen aus wie die Tasten der Spotify-Karte: weißes Symbol auf neutralem Grund, bei Wiedergabe umgekehrt.
+    private static func mediaVisual(_ symbol: String, isActive: Bool = false, status: String? = nil) -> KeyVisual {
+        KeyVisual(symbol: symbol, tint: .white, fill: .white, mode: isActive ? .active : .inactive,
+                  status: status, prefersDarkGlyph: true, glows: false)
     }
 
     private static func makeVisual(_ symbol: String, color: String?, mode: KeyVisual.Mode = .action,

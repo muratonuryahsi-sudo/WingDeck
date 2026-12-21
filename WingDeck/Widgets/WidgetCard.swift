@@ -193,8 +193,6 @@ struct BigValue: View {
                 .font(.system(size: size, weight: .semibold, design: .rounded))
                 .monospacedDigit()
                 .tracking(-0.8)
-                .contentTransition(.numericText())
-                .animation(DeckMotion.value, value: value)
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
             if let unit {
@@ -238,7 +236,7 @@ struct RingGauge: View {
                     )
                     .rotationEffect(.degrees(-90))
                     .shadow(color: color.opacity(0.35), radius: 5)
-                    .animation(DeckMotion.value, value: clamped)
+                    .animation(DeckMotion.value, value: DeckMotion.step(clamped))
                 if let centerSymbol {
                     Image(systemName: centerSymbol)
                         .font(.system(size: diameter * 0.30, weight: .semibold))
@@ -247,8 +245,6 @@ struct RingGauge: View {
                     Text(centerText)
                         .font(.system(size: diameter * 0.27, weight: .semibold, design: .rounded))
                         .monospacedDigit()
-                        .contentTransition(.numericText())
-                        .animation(DeckMotion.value, value: centerText)
                         .foregroundStyle(.white)
                         .lineLimit(1)
                         .minimumScaleFactor(0.65)
@@ -427,8 +423,6 @@ struct WidgetListRow: View {
                     .font(.system(size: 13.5, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(valueColor)
-                    .contentTransition(.numericText())
-                    .animation(DeckMotion.value, value: value)
                     .lineLimit(1)
                     .layoutPriority(1)
             }

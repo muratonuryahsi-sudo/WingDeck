@@ -17,6 +17,9 @@ enum DeckMotion {
     static let press = Animation.spring(response: 0.22, dampingFraction: 0.68)
     /// Ringe, Balken und Zahlen bei neuen Messwerten.
     static let value = Animation.smooth(duration: 0.7)
+
+    /// Animiert Messwerte erst ab 5-%-Schritten. Sonst liefe alle zwei Sekunden für jedes Zittern eine volle Animation.
+    static func step(_ fraction: Double) -> Int { Int((fraction * 20).rounded()) }
 }
 
 /// Halbtransparente Kartenfläche: Der Seitenverlauf scheint durch, eine Lichtkante oben gibt Tiefe.
@@ -326,7 +329,7 @@ struct MeterBar: View {
             }
         }
         .frame(height: height)
-        .animation(DeckMotion.value, value: clamped)
+        .animation(DeckMotion.value, value: DeckMotion.step(clamped))
     }
 }
 

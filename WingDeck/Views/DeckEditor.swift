@@ -108,39 +108,145 @@ struct DeckEditor: View {
         moving = false
     }
 
+    private struct Slot: Hashable {
+        let group: String
+        let position: Int
+        let index: Int?
+    }
+
+    private struct Frames: PreferenceKey {
+        static let defaultValue: [Slot: CGRect] = [:]
+        static func reduce(value: inout [Slot: CGRect], nextValue: () -> [Slot: CGRect]) {
+            value.merge(nextValue()) { _, new in new }
+        }
+    }
+
+    private struct Drag {
+        let source: Int
+        let point: CGPoint
+    }
+
+    @State private var frames: [Slot: CGRect] = [:]
+    @GestureState private var drag: Drag?
+    @State private var scroll = ScrollPosition(edge: .top)
+    @State private var offset: CGFloat = 0
+
+    private func destination(_ point: CGPoint, size: CGSize) -> Slot? {
+        guard CGRect(origin: .zero, size: size).contains(point) else { return nil }
+        return frames.first { $0.value.insetBy(dx: -4, dy: -4).contains(point) }?.key
+    }
+
+    private func measure(_ slot: Slot) -> some View {
+        GeometryReader { proxy in
+            Color.clear.preference(key: Frames.self, value: [slot: proxy.frame(in: .named("deckGrid"))])
+        }
+    }
+
+    private func drop(_ source: Int, on slot: Slot) {
+        guard draft.buttons.indices.contains(source) else { return }
+        let sameGroup = draft.buttons[source].resolvedGroup == slot.group
+        let position = slot.index == nil && sameGroup ? slot.position - 1 : slot.position
+        withAnimation(.easeOut(duration: 0.16)) {
+            selected = draft.place(source, in: slot.group, at: position)
+        }
+    }
+
     private var overview: some View {
-        ScrollViewReader { reader in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    ForEach(groups, id: \.self) { group in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(group).font(.headline).padding(.leading, 6)
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4)) {
-                                ForEach(draft.positions(in: group), id: \.self) { i in
-                                    let button = draft.buttons[i]
-                                    Button { selected = i } label: {
-                                        VStack(spacing: 5) {
-                                            icon(button, size: 31)
-                                            Text(button.title).font(.caption).lineLimit(1)
+        GeometryReader { proxy in
+            let target = drag.flatMap { destination($0.point, size: proxy.size) }
+            ScrollViewReader { reader in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ForEach(groups, id: \.self) { group in
+                            let indices = draft.positions(in: group)
+                            let end = Slot(group: group, position: indices.count, index: nil)
+                            VStack(alignment: .leading, spacing: 8) {
+                                HStack {
+                                    Text(group).font(.headline)
+                                    Spacer()
+                                    if target == end { Text("Am Ende einfügen").font(.caption) }
+                                }
+                                .padding(.horizontal, 6).frame(height: 22)
+                                .background(target == end ? Color.accentColor.opacity(0.35) : .clear, in: .rect(cornerRadius: 6))
+                                .background(measure(end))
+                                ForEach(0..<((indices.count + 3) / 4), id: \.self) { row in
+                                    HStack(spacing: 8) {
+                                        ForEach(0..<4, id: \.self) { column in
+                                            let position = row * 4 + column
+                                            if position < indices.count {
+                                                let index = indices[position]
+                                                let slot = Slot(group: group, position: position, index: index)
+                                                tile(index, slot: slot, targeted: target == slot, gridSize: proxy.size)
+                                            } else {
+                                                Color.clear.frame(maxWidth: .infinity)
+                                            }
                                         }
-                                        .frame(maxWidth: .infinity, minHeight: 65)
-                                        .background(selected == i ? Color.accentColor.opacity(0.16) : .clear, in: .rect(cornerRadius: 12))
-                                        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(selected == i ? Color.accentColor : .clear))
-                                        .contentShape(Rectangle())
-                                    }
-                                    .buttonStyle(.plain).id(i)
-                                    .accessibilityLabel(button.title)
+                                    }.frame(height: 65)
                                 }
                             }
                         }
+                    }.padding(6)
+                }
+                .scrollPosition($scroll)
+                .onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in offset = y }
+                .onPreferenceChange(Frames.self) { frames = $0 }
+                .onAppear { reader.scrollTo(selected) }
+                .onChange(of: selected) { reader.scrollTo(selected) }
+                .onChange(of: groups) { reader.scrollTo(selected) }
+                .overlay {
+                    if let drag, draft.buttons.indices.contains(drag.source) {
+                        icon(draft.buttons[drag.source], size: 42)
+                            .padding(9).background(.regularMaterial, in: .rect(cornerRadius: 15))
+                            .shadow(radius: 8, y: 4).position(drag.point).allowsHitTesting(false)
                     }
-                }.padding(6)
+                }
+                .coordinateSpace(name: "deckGrid")
+                .task(id: edge(height: proxy.size.height)) {
+                    let step = edge(height: proxy.size.height)
+                    guard step != 0 else { return }
+                    while !Task.isCancelled {
+                        do { try await Task.sleep(for: .milliseconds(45)) } catch { return }
+                        scroll.scrollTo(y: max(0, offset + step))
+                    }
+                }
             }
-            .frame(maxWidth: .infinity)
-            .onAppear { reader.scrollTo(selected) }
-            .onChange(of: selected) { reader.scrollTo(selected) }
-            .onChange(of: groups) { reader.scrollTo(selected) }
         }
+    }
+
+    private func edge(height: CGFloat) -> CGFloat {
+        guard let y = drag?.point.y, (0...height).contains(y) else { return 0 }
+        return y < 24 ? -9 : (y > height - 24 ? 9 : 0)
+    }
+
+    private func tile(_ index: Int, slot: Slot, targeted: Bool, gridSize: CGSize) -> some View {
+        let button = draft.buttons[index]
+        let active = drag?.source == index
+        let highlight = targeted && !active
+        return VStack(spacing: 5) {
+            icon(button, size: 31)
+            Text(button.title).font(.caption).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, minHeight: 65)
+        .background(highlight || selected == index ? Color.accentColor.opacity(0.16) : .clear, in: .rect(cornerRadius: 12))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(highlight || selected == index ? Color.accentColor : .clear, lineWidth: highlight ? 2 : 1))
+        .opacity(active ? 0.35 : 1)
+        .background(measure(slot))
+        .contentShape(Rectangle())
+        .gesture(DragGesture(minimumDistance: 5, coordinateSpace: .named("deckGrid"))
+            .updating($drag) { value, state, _ in state = Drag(source: index, point: value.location) }
+            .onEnded { value in
+                if let target = destination(value.location, size: gridSize) { drop(index, on: target) }
+            })
+        .onTapGesture { selected = index }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(button.title)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { selected = index }
+        .accessibilityAdjustableAction { direction in
+            let position = slot.position + (direction == .increment ? 1 : -1)
+            selected = draft.place(index, in: slot.group, at: position)
+        }
+        .id(index)
     }
 
     private func icon(_ button: DeckButton, size: CGFloat) -> some View {
@@ -159,7 +265,6 @@ struct DeckEditor: View {
     }
 
     @ViewBuilder private func inspector(_ button: DeckButton, index: Int) -> some View {
-        let indices = draft.positions(in: button.resolvedGroup)
         icon(button, size: 42)
         VStack(alignment: .leading) {
             Text("Beschriftung").font(.headline)
@@ -173,13 +278,8 @@ struct DeckEditor: View {
                 HStack { Text(button.resolvedGroup).lineLimit(1); Spacer(); Image(systemName: "chevron.right") }
             }
         }
-        HStack {
-            Button { selected = draft.moveButton(index, by: -1) } label: { Image(systemName: "arrow.left") }
-                .disabled(indices.first == index).accessibilityLabel("Nach links")
-            Text("\((indices.firstIndex(of: index) ?? 0) + 1) von \(indices.count)").monospacedDigit().frame(maxWidth: .infinity)
-            Button { selected = draft.moveButton(index, by: 1) } label: { Image(systemName: "arrow.right") }
-                .disabled(indices.last == index).accessibilityLabel("Nach rechts")
-        }
+        Label("Zum Sortieren eine Taste an die gewünschte Stelle ziehen.", systemImage: "hand.draw")
+            .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         Divider()
         Button(role: .destructive) {
             draft.buttons.remove(at: index)

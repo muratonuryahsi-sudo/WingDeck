@@ -172,13 +172,37 @@ struct DeckEditorTests {
             DeckButton(title: "B", action: .open("/tmp")),
             DeckButton(title: "C", action: .app("C"))
         ])
-        #expect(config.moveButton(0, by: -1) == 0)
-        #expect(config.moveButton(0, by: 1) == 2)
+        #expect(config.place(0, in: "Apps", at: -1) == 0)
+        #expect(config.place(0, in: "Apps", at: 1) == 2)
         #expect(config.buttons.map(\.title) == ["C", "B", "A"])
         #expect(config.assign(0, to: " Ordner ") == 2)
         #expect(config.positions(in: "Ordner") == [0, 2])
         #expect(config.buttons[1].icon == "a.png")
         #expect(config.buttons[2].action == .app("C"))
+    }
+
+    @Test func freiesVerschiebenOhneVertauschen() throws {
+        var config = DeckConfig(buttons: [
+            DeckButton(title: "A", icon: "a.png", action: .app("A")),
+            DeckButton(title: "X", action: .open("/tmp")),
+            DeckButton(title: "B", action: .app("B")),
+            DeckButton(title: "C", action: .app("C")),
+            DeckButton(title: "Y", action: .open("/Users"))
+        ])
+        let original = config
+        #expect(config.place(0, in: "Apps", at: 2) == 3)
+        #expect(config.buttons.map(\.title) == ["B", "X", "C", "A", "Y"])
+        #expect(config.place(3, in: "Apps", at: 0) == 0)
+        #expect(config == original)
+        let selected = config.place(0, in: "Ordner", at: 1)
+        #expect(config.buttons[selected].icon == "a.png")
+        #expect(config.buttons[selected].action == .app("A"))
+        #expect(config.positions(in: "Ordner").map { config.buttons[$0].title } == ["X", "A", "Y"])
+        let saved = try DeckConfig.encoder.encode(config)
+        #expect(try JSONDecoder().decode(DeckConfig.self, from: saved) == config)
+        let last = config.place(selected, in: "Apps", at: 2)
+        #expect(config.buttons[last].title == "A")
+        #expect(config.positions(in: "Apps").map { config.buttons[$0].title } == ["B", "C", "A"])
     }
 
     @Test func links() {

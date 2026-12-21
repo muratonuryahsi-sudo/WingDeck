@@ -2,27 +2,49 @@ import SwiftUI
 
 nonisolated enum DeckDirectory {
     static func children(of root: URL) throws -> [URL] {
-        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey]
+        let keys: Set<URLResourceKey> = [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey, .isHiddenKey]
         return try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: Array(keys),
-                                                          options: [.skipsHiddenFiles]).filter { url in
-            guard let info = try? url.resourceValues(forKeys: keys), info.isDirectory == true else { return false }
+                                                          options: []).filter { url in
+            guard !url.lastPathComponent.hasPrefix("."), let info = try? url.resourceValues(forKeys: keys) else { return false }
+            // Safari ist unter /Applications als Link auf das Systemvolume installiert.
+            // Zum Starten den stabilen Link behalten, nur das Ziel prüfen.
+            if info.isSymbolicLink == true {
+                guard isApp(url) else { return false }
+                let target = url.resolvingSymlinksInPath()
+                return isApp(target) && (try? target.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+            }
+            guard info.isHidden != true, info.isDirectory == true else { return false }
             return info.isPackage != true || isApp(url)
         }.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
     static func isApp(_ url: URL) -> Bool { url.pathExtension.lowercased() == "app" }
 
-    static func applications(in roots: [URL]) -> [URL] {
-        var result = Set<URL>()
-        for root in roots {
+    static func installedApplications() -> [URL] {
+        let roots = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"),
+                     FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications"),
+                     URL(fileURLWithPath: "/System/Library/CoreServices/Applications")]
+        let finder = URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")
+        return applications(in: roots, extras: FileManager.default.fileExists(atPath: finder.path) ? [finder] : [])
+    }
+
+    static func applications(in roots: [URL], extras: [URL] = []) -> [URL] {
+        var result: [String: URL] = [:]
+        var pending = Array(roots.reversed())
+        var visited = Set<String>()
+        func collect(_ url: URL) {
+            let path = url.resolvingSymlinksInPath().path
+            if result[path] == nil { result[path] = url }
+        }
+        while let root = pending.popLast() {
+            guard visited.insert(root.resolvingSymlinksInPath().path).inserted else { continue }
             for item in (try? children(of: root)) ?? [] {
-                if isApp(item) { result.insert(item) }
-                else if (try? item.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == false {
-                    result.formUnion(((try? children(of: item)) ?? []).filter(isApp))
-                }
+                if isApp(item) { collect(item) }
+                else { pending.append(item) }
             }
         }
-        return result.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        extras.forEach { collect($0) }
+        return result.values.sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
     }
 
     static func button(_ url: URL) -> DeckButton {
@@ -124,9 +146,7 @@ struct DeckLibrary: View {
         }.task {
             guard apps.isEmpty else { return }
             loading = true
-            let roots = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/System/Applications"),
-                         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
-            let found = await Task.detached(priority: .userInitiated) { DeckDirectory.applications(in: roots) }.value
+            let found = await Task.detached(priority: .userInitiated) { DeckDirectory.installedApplications() }.value
             guard !Task.isCancelled else { return }
             apps = found
             loading = false

@@ -234,3 +234,30 @@ struct DeckDirectoryTests {
         #expect(DeckDirectory.button(tools).action == .open(tools.path))
     }
 }
+
+extension DeckDirectoryTests {
+    @Test func safariLinkBleibtErhalten() throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? manager.removeItem(at: root) }
+        let apps = root.appendingPathComponent("Applications")
+        let safari = root.appendingPathComponent("System/Safari.app")
+        let link = apps.appendingPathComponent("Safari.app")
+        let nested = apps.appendingPathComponent("Tools/More/Editor.app")
+        for dir in [safari, nested] {
+            try manager.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        try manager.createSymbolicLink(at: link, withDestinationURL: safari)
+        // Wie bei /Applications/Safari.app trägt der Link selbst das Finder-Attribut „versteckt“.
+        try #require(lchflags(link.path, UInt32(UF_HIDDEN)) == 0)
+        try manager.createSymbolicLink(at: apps.appendingPathComponent("Loop"), withDestinationURL: apps)
+        try manager.createSymbolicLink(at: apps.appendingPathComponent("Missing.app"),
+                                       withDestinationURL: root.appendingPathComponent("Gone.app"))
+        try Data().write(to: apps.appendingPathComponent("Fake.app"))
+        let found = DeckDirectory.applications(in: [apps])
+        #expect(found.map(\.lastPathComponent) == ["Editor.app", "Safari.app"])
+        #expect(found.last?.deletingLastPathComponent().lastPathComponent == "Applications")
+        let unique = DeckDirectory.applications(in: [apps, safari.deletingLastPathComponent()], extras: [safari])
+        #expect(unique == found)
+    }
+}

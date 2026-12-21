@@ -37,6 +37,7 @@ struct InputBackup {
 
 nonisolated enum InputSignal: String {
     case ready = "Verbunden"
+    case standby = "Bereit"
     case waiting = "Prüfe …"
     case live = "Signal"
     case quiet = "Kein Signal"
@@ -47,6 +48,7 @@ nonisolated enum InputSignal: String {
 }
 
 nonisolated struct SignalWindow {
+    var started: TimeInterval = -.infinity
     private var lastSignal = -Double.infinity
     private var lastSample = -Double.infinity
 
@@ -56,6 +58,7 @@ nonisolated struct SignalWindow {
     }
 
     func status(at now: TimeInterval) -> InputSignal {
+        if !lastSample.isFinite && now - started < 2 { return .waiting }
         guard now - lastSample <= 2 else { return .failed }
         return now - lastSignal < 2 ? .live : .quiet
     }
@@ -82,7 +85,9 @@ private nonisolated final class InputMeter: NSObject, AVCaptureAudioDataOutputSa
                 guard session.canAddOutput(output) else { result.resume(returning: false); return }
                 session.addOutput(output)
                 output.setSampleBufferDelegate(self, queue: queue)
+                guard InputActivity.isExternal(uid: uid) else { result.resume(returning: false); return }
                 self.session = session
+                self.window.started = ProcessInfo.processInfo.systemUptime
                 session.startRunning()
                 result.resume(returning: session.isRunning)
             }
@@ -114,6 +119,7 @@ private nonisolated final class InputMeter: NSObject, AVCaptureAudioDataOutputSa
 
 @Observable
 final class MicrophoneMonitor {
+    let reconnect = PadReconnect()
     private(set) var backup = InputBackup()
     var enabled = UserDefaults.standard.object(forKey: "ipadBackup") as? Bool ?? true {
         didSet { UserDefaults.standard.set(enabled, forKey: "ipadBackup") }
@@ -128,6 +134,7 @@ final class MicrophoneMonitor {
     @ObservationIgnored var switching = false
 
     func start() {
+        reconnect.start(self)
         watcher?.cancel()
         watcher = Task { [weak self] in
             for await _ in AudioDevices.changes() {
@@ -138,6 +145,7 @@ final class MicrophoneMonitor {
     }
 
     func stop() {
+        reconnect.stop()
         watcher?.cancel()
         watcher = nil
         observeMute(nil)
@@ -158,10 +166,21 @@ final class MicrophoneMonitor {
     }
     func acknowledge() { backup.acknowledge() }
 
+    private func mutedTemporaryInput(_ inputs: AudioSelection) -> Bool {
+        guard let id = inputs.current else { return false }
+        return AudioDevices.isBuiltIn(id) && AudioDevices.muted(.input, device: id) != false
+    }
+
     func refresh() {
         guard !switching, let inputs = AudioDevices.snapshot()[.input] else { return }
         let internalID = inputs.devices.first { AudioDevices.isBuiltIn($0.id) }?.id
         let ipad = inputs.selected?.isUSBPad == true
+        if let prior = backup.watched, !ipad, inputs.selected != nil,
+           inputs.devices.contains(where: { $0.id == prior }), !mutedTemporaryInput(inputs) {
+            reconnect.enabled = false
+        }
+        reconnect.audioChanged(available: inputs.devices.contains(where: \.isUSBPad))
+        if ipad { reconnect.cancel() }
         // Nur beim manuellen Stummschalten wählt MicrophoneSwitch einen stummen Eingang.
         // Bei Kabelverlust soll das bereits offene interne Mikrofon übernehmen.
         // Bei vorhandener Eigenschaft ist ein Lesefehler dagegen ein Sperrgrund.
@@ -179,23 +198,58 @@ final class MicrophoneMonitor {
     func monitor(uid: String?) async {
         signal = .ready
         guard let uid else { return }
-        signal = .waiting
-        let allowed = await AVCaptureDevice.requestAccess(for: .audio)
-        guard !Task.isCancelled else { return }
-        guard allowed else { signal = .denied; return }
-        guard let current = AudioDevices.current(.input), AudioDevices.uid(current) == uid,
-              AudioDevices.muted(.input) != true else { return }
-        let meter = InputMeter()
-        defer { meter.stop() }
-        let started = await meter.start(uid: uid)
-        guard !Task.isCancelled else { return }
-        guard started else { signal = .failed; return }
-        while !Task.isCancelled {
-            try? await Task.sleep(for: .milliseconds(350))
+        let events = InputEvents()
+        var meter: InputMeter?
+        var attempted = false
+        events.start()
+        defer {
+            meter?.stop()
+            events.stop()
+        }
+        for await _ in events.events {
             guard !Task.isCancelled else { return }
-            let status = await meter.status()
+            events.update()
+            guard !events.asleep, InputActivity.isExternal(uid: uid) else {
+                meter?.stop()
+                meter = nil
+                events.setMeasuring(false)
+                attempted = false
+                switch AVCaptureDevice.authorizationStatus(for: .audio) {
+                case .denied, .restricted: signal = .denied
+                default: signal = .standby
+                }
+                continue
+            }
+            if let meter {
+                let status = await meter.status()
+                guard !Task.isCancelled else { return }
+                signal = status
+                continue
+            }
+            // Keine Wiederholungsschleife bei verweigertem Zugriff oder Startfehler.
+            guard !attempted else { continue }
+            attempted = true
+            signal = .waiting
+            let allowed = await AVCaptureDevice.requestAccess(for: .audio)
             guard !Task.isCancelled else { return }
-            signal = status
+            guard allowed else { signal = .denied; continue }
+            guard !events.asleep, InputActivity.isExternal(uid: uid) else {
+                attempted = false
+                signal = .standby
+                continue
+            }
+            let candidate = InputMeter()
+            meter = candidate
+            let started = await candidate.start(uid: uid)
+            guard !Task.isCancelled else { return }
+            guard started, !events.asleep, InputActivity.isExternal(uid: uid) else {
+                candidate.stop()
+                meter = nil
+                attempted = !started && !events.asleep && InputActivity.isExternal(uid: uid)
+                signal = attempted ? .failed : .standby
+                continue
+            }
+            events.setMeasuring(true)
         }
     }
 }

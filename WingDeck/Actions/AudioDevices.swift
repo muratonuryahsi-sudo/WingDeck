@@ -42,7 +42,7 @@ nonisolated enum AudioDevices {
         .init(mSelector: selector, mScope: scope, mElement: kAudioObjectPropertyElementMain)
     }
 
-    private static func value(
+    static func value(
         _ selector: AudioObjectPropertySelector,
         device: AudioObjectID = system,
         scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal

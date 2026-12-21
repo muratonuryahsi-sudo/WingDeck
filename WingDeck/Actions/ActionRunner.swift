@@ -199,6 +199,7 @@ final class ActionRunner {
         case .micmute:
             guard !switchingInput else { throw ActionError(message: "Eingangswechsel läuft.") }
             switchingInput = true
+            liveState?.microphoneMonitor.reconnect.cancel()
             liveState?.microphoneMonitor.switching = true
             defer {
                 switchingInput = false

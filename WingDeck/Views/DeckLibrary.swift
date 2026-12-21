@@ -234,7 +234,11 @@ struct DeckLibrary: View {
 
             if let resolved = DeckConfig.webLink(address), case .url(let url) = resolved.action {
                 HStack(spacing: 12) {
-                    Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(WidgetPalette.cyan)
+                    if let site = resolved.websiteLogo {
+                        WebsiteLogo(site: site, size: 36)
+                    } else {
+                        Image(systemName: "checkmark.circle.fill").font(.title2).foregroundStyle(WidgetPalette.cyan)
+                    }
                     VStack(alignment: .leading, spacing: 4) {
                         Text(resolved.title).font(.headline)
                         Text(url).font(.callout).lineLimit(1).truncationMode(.middle).foregroundStyle(.secondary).help(url)
@@ -268,8 +272,13 @@ struct DeckLibrary: View {
             title = ""
         } label: {
             HStack(spacing: 9) {
-                Image(systemName: selected ? "checkmark.circle.fill" : "globe")
-                    .foregroundStyle(selected ? WidgetPalette.cyan : WidgetPalette.secondaryText)
+                WebsiteLogo(site: site, size: 32)
+                    .overlay(alignment: .bottomTrailing) {
+                        if selected {
+                            Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
+                                .foregroundStyle(.white, Color.accentColor).offset(x: 4, y: 3)
+                        }
+                    }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(site.name).font(.system(size: 13, weight: .semibold))
                     Text(site.host).font(.caption).foregroundStyle(.secondary)

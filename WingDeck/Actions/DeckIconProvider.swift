@@ -114,7 +114,7 @@ final class DeckIconProvider {
 
     /// Startet das asynchrone Laden, falls das Icon noch nicht im Speicher-Cache liegt.
     func loadIfNeeded(for button: DeckButton) {
-        guard let key = DeckIconLookup.cacheKey(for: button) else { return }
+        guard button.websiteLogo == nil, let key = DeckIconLookup.cacheKey(for: button) else { return }
         guard images[key] == nil, !inFlight.contains(key), !failed.contains(key) else { return }
 
         inFlight.insert(key)

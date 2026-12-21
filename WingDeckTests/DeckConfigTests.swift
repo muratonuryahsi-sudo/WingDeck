@@ -3,6 +3,7 @@
 //  WingDeckTests
 //
 
+import AppKit
 import CoreGraphics
 import Foundation
 import Testing
@@ -306,4 +307,20 @@ extension DeckDirectoryTests {
     for site in DeckWebsite.all {
         #expect(DeckConfig.webLink(site.name)?.action == .url("https://" + site.host))
     }
+}
+
+@MainActor
+@Test func websiteLogosAusDemAppPaket() throws {
+    for site in DeckWebsite.all {
+        let button = try #require(DeckConfig.webLink(site.name))
+        #expect(button.websiteLogo?.host == site.host)
+        let image = try #require(NSImage(named: site.assetName))
+        #expect(image.representations.contains { max($0.pixelsWide, $0.pixelsHigh) >= 240 })
+    }
+    #expect(DeckWebsite.logo(for: "https://youtube.com/watch?v=123")?.name == "YouTube")
+    #expect(DeckWebsite.logo(for: "https://youtu.be/123")?.name == "YouTube")
+    #expect(DeckWebsite.logo(for: "https://music.youtube.com/")?.name == "YouTube Music")
+    #expect(DeckWebsite.logo(for: "https://gitlab.com/group/project")?.name == "GitLab")
+    #expect(DeckWebsite.logo(for: "https://gitlab.com.example.org") == nil)
+    #expect(DeckButton(title: "Test", icon: "custom.png", action: .url("https://youtube.com")).websiteLogo == nil)
 }

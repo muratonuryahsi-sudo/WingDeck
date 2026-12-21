@@ -1,0 +1,15 @@
+Website-Logos in WingDeck
+
+Die Bildmarken gehören ihren jeweiligen Inhabern. SVG-Quellen wurden für den Asset-Katalog proportional in PNG (bis 256 Pixel) konvertiert.
+
+Dashboard Icons – https://github.com/homarr-labs/dashboard-icons
+Apache 2.0, siehe DashboardIcons.txt
+GitLab, Google Docs, YouTube Music, Microsoft Copilot, Prime Video, Disney+, Instagram, X, Amazon, eBay, Microsoft Outlook, iCloud, Wikipedia
+
+Devicon – https://github.com/devicons/devicon
+MIT, siehe Devicon.txt
+Canva
+
+SVG Logos von Gil Barbara – https://github.com/gilbarbara/logos
+CC0, über https://github.com/iconify/icon-sets/blob/master/json/logos.json
+Alle übrigen Website-Logos

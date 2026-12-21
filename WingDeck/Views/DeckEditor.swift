@@ -251,7 +251,9 @@ struct DeckEditor: View {
 
     private func icon(_ button: DeckButton, size: CGFloat) -> some View {
         Group {
-            if let image = icons.image(for: button) {
+            if let site = button.websiteLogo {
+                WebsiteLogo(site: site, size: size)
+            } else if let image = icons.image(for: button) {
                 Image(nsImage: image).resizable().scaledToFit()
             } else {
                 Image(systemName: button.symbol ?? "square.grid.2x2")

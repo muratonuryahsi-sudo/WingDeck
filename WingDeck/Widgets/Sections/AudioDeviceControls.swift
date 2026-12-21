@@ -201,11 +201,7 @@ struct AudioDeviceControls: View {
                     Button {
                         openRoute = nil
                         if route == .input { monitor.acknowledge() }
-                        guard !isDemo else { return }
-                        if selected {
-                            if route == .input && !device.isUSBPad { monitor.reconnect.enabled = false }
-                            return
-                        }
+                        guard !isDemo, !selected else { return }
                         if !AudioDevices.select(device.id, for: route) {
                             onError("„\(device.name)“ konnte nicht als \(title) gewählt werden.")
                         } else if route == .input && !device.isUSBPad {

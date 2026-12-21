@@ -86,3 +86,27 @@ nonisolated struct DeckWebsite: Identifiable {
         }
     }
 }
+
+extension DeckWebsite {
+    var assetName: String { "site-" + host.replacingOccurrences(of: ".", with: "-") }
+
+    /// Nur bekannte Hosts zuordnen, auch bei Unterseiten und geteilten Videolinks.
+    static func logo(for address: String) -> DeckWebsite? {
+        guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              let host = url.host?.lowercased() else { return nil }
+        switch host {
+        case "youtu.be", "m.youtube.com": return named("YouTube")
+        case "twitter.com", "www.twitter.com": return named("X")
+        default: return all.first { $0.host == host || $0.host == "www." + host || "www." + $0.host == host }
+        }
+    }
+}
+
+extension DeckButton {
+    var websiteLogo: DeckWebsite? {
+        guard case .url(let address) = action, icon?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty != false else {
+            return nil
+        }
+        return DeckWebsite.logo(for: address)
+    }
+}

@@ -493,6 +493,9 @@ struct DeckKey: View {
                 Group {
                     if let activeTimer {
                         timerContent(activeTimer, visual: visual)
+                    } else if let site = button.websiteLogo {
+                        WebsiteLogo(site: site, size: min(66, size * 0.48))
+                            .opacity(showsProgress ? 0.55 : 1)
                     } else if let loadedIcon {
                         realIconContent(loadedIcon)
                     } else {

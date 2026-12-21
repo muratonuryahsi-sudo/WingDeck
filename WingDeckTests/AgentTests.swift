@@ -86,7 +86,7 @@ struct ClaudeSessionReaderTests {
         #expect(session.model == "Opus 5.5")
         #expect(session.project == "ProjektAlpha")
         #expect(session.state == .working)
-        #expect(session.activity == "Edit: Main.swift")
+        #expect(session.activity == "Bearbeitet Main.swift")
         #expect(session.activities.count == 1)
     }
 
@@ -147,7 +147,7 @@ struct ClaudeSessionReaderTests {
         #expect(sub.model == "Haiku 4.5")
         #expect(sub.effort == "high")
         #expect(sub.state == .working)
-        #expect(sub.activity == "Bash: swift test")
+        #expect(sub.activity == "Führt Tests aus")
 
         let finishedMeta = meta.replacingOccurrences(of: "\"finished\":false", with: "\"finished\":true")
         let doneSub = try #require(ClaudeSessionReader.parseSubagent(
@@ -194,7 +194,7 @@ struct CodexSessionReaderTests {
         #expect(session.effort == "high")
         #expect(session.project == "App-tests")
         #expect(session.state == .working)
-        #expect(session.activity == "Shell: git status")
+        #expect(session.activity == "Prüft den Stand der Änderungen")
     }
 
     @Test func erkenntInteraktiveCodexWarteUndFertigZustaende() throws {
@@ -337,7 +337,7 @@ struct AntigravitySessionReaderTests {
         INSERT INTO gen_metadata VALUES (1, X'\(hexModel)');
         """)
 
-        let scanned = AntigravitySessionReader.scan(rootDirectory: root, now: baseNow)
+        let scanned = AntigravitySessionReader.scan(rootDirectories: [root], now: baseNow)
         #expect(scanned.count == 1)
         let first = try #require(scanned.first)
         #expect(first.id == "antigravity:c-active")
@@ -389,7 +389,7 @@ struct CopilotSessionReaderTests {
         #expect(session.effort == "medium")
         #expect(session.project == "ServiceHub")
         #expect(session.state == .working)
-        #expect(session.activity == "Edit: Worker.swift")
+        #expect(session.activity == "Bearbeitet Worker.swift")
     }
 
     @Test func erkenntDelegationUndIdleWartezustand() throws {
@@ -668,5 +668,140 @@ struct ChatGPTWorkReaderTests {
         #expect(merged.map(\.id) == ["codex:" + uuid])
         let later = ChatGPTWorkReader.scan(database: url, logs: root, now: now.addingTimeInterval(130))
         #expect(later.first?.state == .finished)
+    }
+}
+
+
+struct AntigravityTranscriptTests {
+    private let now = Date(timeIntervalSince1970: 1_797_180_000)
+    private let id = "00000000-0000-4000-8000-000000000001"
+    private let childID = "00000000-0000-4000-8000-000000000002"
+
+    private let prompt = #"{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"2026-12-13T17:00:00Z","content":"<USER_REQUEST>\nLogin reparieren\n</USER_REQUEST>\n<USER_SETTINGS_CHANGE>\nThe user changed setting `Model Selection` from None to Gemini 3.5 Flash (High). Mehr Text.\n</USER_SETTINGS_CHANGE>"}"#
+    private let command = #"{"step_index":2,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-13T17:00:05Z","thinking":"geheim","tool_calls":[{"name":"run_command","args":{"CommandLine":"\"cd app && swift test\"","Cwd":"\"/tmp/demo/Login\"","toolSummary":"\"Login-Tests\""}}]}"#
+    private let answer = #"{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-13T17:01:00Z","content":"Fertig."}"#
+
+    private func transcript(_ lines: String..., age: TimeInterval) throws -> AntigravityTranscript {
+        let data = Data(lines.joined(separator: "\n").utf8)
+        return try #require(AntigravityTranscript.parse(headData: data, tailData: data, modifiedAt: now.addingTimeInterval(-age)))
+    }
+
+    private func write(_ lines: [String], id: String, root: URL, age: TimeInterval) throws {
+        let logs = root.appendingPathComponent("brain/\(id)/.system_generated/logs", isDirectory: true)
+        try FileManager.default.createDirectory(at: logs, withIntermediateDirectories: true)
+        let file = logs.appendingPathComponent("transcript.jsonl")
+        try lines.joined(separator: "\n").write(to: file, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-age)], ofItemAtPath: file.path)
+    }
+
+    @Test func liestAuftragModellUndTaetigkeit() throws {
+        let result = try transcript(prompt, command, age: 5)
+        #expect(result.title == "Login reparieren")
+        #expect(result.model == "Gemini 3.5 Flash")
+        #expect(result.effort == "high")
+        #expect(result.workingDirectory == "/tmp/demo/Login")
+        #expect(result.activities.map(\.displayLine) == ["Führt Tests aus – Login-Tests"])
+        #expect(!result.turnEnded)
+    }
+
+    @Test func findetSitzungenAllerOrdnerAuchOhneZusammenfassung() throws {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: base) }
+        let app = base.appendingPathComponent("antigravity")
+        let cli = base.appendingPathComponent("antigravity-cli")
+        let spawn = #"{"step_index":3,"source":"MODEL","type":"INVOKE_SUBAGENT","status":"DONE","content":"Created the following subagents:\n{\"conversationId\":\"\#(childID)\"}"}"#
+        try write([prompt, command, spawn], id: id, root: cli, age: 200)
+        try write([prompt, command], id: childID, root: cli, age: 5)
+        // Alte Kopie derselben Unterhaltung in einem zweiten Ordner.
+        try write([prompt, answer], id: id, root: app, age: 4000)
+
+        let sessions = AntigravitySessionReader.scan(rootDirectories: [app, cli], now: now)
+        #expect(sessions.count == 2)
+        let root = try #require(sessions.first { $0.id == "antigravity:\(id)" })
+        // 200 s ohne neue Zeile, aber der Befehl läuft noch.
+        #expect(root.state == .working)
+        #expect(root.title == "Login reparieren")
+        #expect(root.project == "Login")
+        #expect(sessions.first { $0.id == "antigravity:\(childID)" }?.parentID == root.id)
+    }
+
+    @Test func zustandFolgtDemProtokoll() throws {
+        func state(_ transcript: AntigravityTranscript, status: String, rowAge: TimeInterval) -> AgentState {
+            let row = AntigravitySessionReader.SummaryRow(
+                conversationID: id, title: "", status: status, agentName: nil, parentConversationID: nil,
+                nestingDepth: 0, notFullyIdle: false, stepCount: 0,
+                lastModifiedTime: now.addingTimeInterval(-rowAge), workspaceURIs: nil
+            )
+            return AntigravitySessionReader.state(for: row, transcript: transcript, isRoot: true, now: now)
+        }
+        let idle = "CASCADE_RUN_STATUS_IDLE"
+        #expect(state(try transcript(prompt, command, age: 300), status: idle, rowAge: 400) == .working)
+        #expect(state(try transcript(prompt, command, age: 700), status: idle, rowAge: 700) == .finished)
+        #expect(state(try transcript(prompt, command, answer, age: 60), status: idle, rowAge: 60) == .waiting)
+        #expect(state(try transcript(prompt, command, answer, age: 300), status: idle, rowAge: 300) == .finished)
+        // Veraltetes RUNNING in der Zusammenfassung hält eine fertige Sitzung nicht am Leben.
+        #expect(state(try transcript(prompt, answer, age: 300), status: "CASCADE_RUN_STATUS_RUNNING", rowAge: 900) == .finished)
+        let question = #"{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE","tool_calls":[{"name":"ask_question","args":{}}]}"#
+        #expect(state(try transcript(prompt, question, age: 60), status: idle, rowAge: 60) == .waiting)
+    }
+
+    @Test func liestZusammenfassungMitFehlendenSpalten() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).db")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var db: OpaquePointer?
+        try #require(sqlite3_open(url.path, &db) == SQLITE_OK)
+        defer { sqlite3_close(db) }
+        let sql = """
+            CREATE TABLE conversation_summaries (conversation_id TEXT, title TEXT, last_modified_time INTEGER);
+            INSERT INTO conversation_summaries VALUES ('a', 'Titel', 1797180000);
+            """
+        try #require(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
+        let rows = try #require(AntigravitySessionReader.readSummaryRows(fromDatabaseAt: url))
+        #expect(rows.map(\.title) == ["Titel"])
+        #expect(rows.first?.workspaceURIs == nil)
+    }
+}
+
+struct AgentActivityPhraseTests {
+    @Test(arguments: [
+        ("cd /tmp/app && FOO=1 swift test 2>&1 | tail -5", "Führt Tests aus"),
+        ("bash -lc 'cd app; git -C x push'", "Lädt Commits hoch"),
+        ("bash -lc cd app && rg foo", "Durchsucht Dateien"),
+        ("# don't\nnpm run build", "Baut das Projekt"),
+        ("npx vitest run", "Führt Tests aus"),
+        ("cat > a.txt <<'EOF'\nx\nEOF", "Schreibt eine Datei"),
+        ("xcodebuild -scheme App test", "Führt Tests aus"),
+        ("meintool --token abc", "Führt einen Befehl aus"),
+    ])
+    func befehle(befehl: String, erwartet: String) {
+        #expect(AgentActivityPhrase.command(befehl).headline == erwartet)
+    }
+
+    @Test func werkzeugeAllerAgenten() {
+        func line(_ tool: String, _ input: [String: Any] = [:]) -> String { AgentActivity(tool: tool, input: input).displayLine }
+        #expect(line("Read", ["file_path": "/a/README.md"]) == "Liest README.md")
+        #expect(line("view_file", ["AbsolutePath": "/a/README.md"]) == "Liest README.md")
+        #expect(line("replace_file_content", ["TargetFile": "/a/B.swift"]) == "Bearbeitet B.swift")
+        #expect(line("Bash", ["command": "foo", "description": "Server prüfen"]) == "Führt einen Befehl aus – Server prüfen")
+        #expect(line("mcp__claude_ai_Figma__get_screenshot") == "Nutzt Figma: get screenshot")
+        #expect(line("neues_werkzeug") == "Nutzt das Werkzeug „neues werkzeug“")
+    }
+
+    @Test func zeigtKeineGeheimnisse() {
+        #expect(AgentText.commandHead("echo 'a; geheim'") == "echo")
+        #expect(AgentText.commandHead("cd x && curl -H 'k; geheim' https://a.b") == "curl")
+        let search = AgentActivity(tool: "grep_search", input: ["Query": "geheim", "toolSummary": "geheim"])
+        #expect(!search.displayLine.contains("geheim"))
+    }
+
+    @Test func beendeteSitzungNenntLetzteTaetigkeit() {
+        let activity = AgentActivity(tool: "Edit", input: ["file_path": "A.swift"])
+        var session = AgentSession(
+            id: "x", tool: .claude, title: "T", state: .working, activity: activity.displayLine,
+            activities: [activity], startedAt: .now, updatedAt: .now
+        )
+        #expect(session.statusLine == "Bearbeitet A.swift")
+        session.state = .finished
+        #expect(session.statusLine == "Zuletzt: Bearbeitet A.swift")
     }
 }

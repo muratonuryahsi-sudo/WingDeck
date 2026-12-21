@@ -163,7 +163,7 @@ nonisolated enum CodexSessionReader {
                     hasOpenFunctionCall = true
                     lastTurnEnded = false
                     if let cmd = extractExecCommand(from: payload) {
-                        activities.append(AgentActivity(timestamp: eventDate, tool: "Shell", summary: AgentText.commandHead(cmd)))
+                        activities.append(AgentActivity(timestamp: eventDate, tool: "Shell", input: ["command": cmd]))
                     }
                 }
 
@@ -283,28 +283,40 @@ nonisolated enum CodexSessionReader {
     private static func extractFunctionCall(from payload: [String: Any], timestamp: Date?) -> AgentActivity? {
         let name = (payload["name"] as? String) ?? (payload["type"] as? String) ?? "Befehl"
         let displayTool = friendlyToolName(name)
-        var summary = ""
-
-        if let argString = payload["arguments"] as? String {
-            summary = AgentText.shortParameter(fromJSONString: argString, toolName: name) ?? ""
-        } else if let argDict = payload["arguments"] as? [String: Any] {
-            summary = AgentText.shortParameter(from: argDict, toolName: name) ?? ""
-        } else if let input = payload["input"] as? String {
-            summary = AgentText.shortParameter(fromJSONString: input, toolName: name) ?? ""
-        } else if let action = payload["action"] as? [String: Any] {
-            summary = AgentText.shortParameter(from: action, toolName: name) ?? ""
-        }
-
         let callID = payload["call_id"] as? String
-        return AgentActivity(id: callID, timestamp: timestamp, tool: displayTool, summary: summary)
+
+        var input: [String: Any] = [:]
+        if let argDict = payload["arguments"] as? [String: Any] {
+            input = argDict
+        } else if let raw = (payload["arguments"] ?? payload["input"]) as? String {
+            input = AgentText.jsonObject(raw) ?? [:]
+            if name == "apply_patch" {
+                let files = patchedFiles(in: (input["input"] as? String) ?? raw)
+                let summary = files.first.map { URL(fileURLWithPath: $0).lastPathComponent } ?? ""
+                return AgentActivity(id: callID, timestamp: timestamp, tool: displayTool, summary: summary, phrase: .patch(files: files))
+            }
+        } else if let action = payload["action"] as? [String: Any] {
+            input = action
+        }
+        return AgentActivity(id: callID, timestamp: timestamp, tool: displayTool, input: input)
+    }
+
+    /// Dateinamen aus „*** Update File: …“-Zeilen; der Patch-Inhalt selbst wird nie angezeigt.
+    private static func patchedFiles(in patch: String) -> [String] {
+        patch.split(whereSeparator: \.isNewline).compactMap { line in
+            for marker in ["*** Update File: ", "*** Add File: ", "*** Delete File: "] where line.hasPrefix(marker) {
+                return String(line.dropFirst(marker.count))
+            }
+            return nil
+        }
     }
 
     private static func extractExecCommand(from payload: [String: Any]) -> String? {
         if let command = payload["command"] as? [String], !command.isEmpty {
-            return AgentText.truncate(command.joined(separator: " "), maxLength: 52)
+            return command.joined(separator: " ")
         }
         if let command = payload["command"] as? String, !command.isEmpty {
-            return AgentText.truncate(command, maxLength: 52)
+            return command
         }
         return nil
     }

@@ -246,7 +246,7 @@ private struct AgentSessionCard: View {
 
                     // Zeile 3: Aktuelle Tätigkeit (einzeilig abgeschnitten).
                     // Immer vorhanden, damit alle Karten gleich hoch sind.
-                    let activity = session.activity.flatMap { $0.isEmpty ? nil : $0 }
+                    let activity = session.statusLine
                     Text(activity ?? (session.state == .finished ? "Abgeschlossen" : "Keine Tätigkeit"))
                         .font(.system(size: 13))
                         .foregroundStyle(activity != nil ? Color.white.opacity(0.84) : WidgetPalette.secondaryText)
@@ -394,7 +394,7 @@ private struct SubagentRow: View {
                 parts.append(model)
             }
         }
-        if let activity = session.activity, !activity.isEmpty {
+        if let activity = session.statusLine {
             parts.append(activity)
         }
         return parts.joined(separator: " — ")
@@ -501,7 +501,7 @@ struct AgentSessionDetailView: View {
             )
 
             if items.isEmpty {
-                Text("Keine Werkzeugaufrufe protokolliert.")
+                Text("Noch keine Tätigkeiten bekannt.")
                     .font(.system(size: 13.5))
                     .foregroundStyle(WidgetPalette.secondaryText)
                     .padding(.vertical, 6)
@@ -515,16 +515,24 @@ struct AgentSessionDetailView: View {
                                     .foregroundStyle(WidgetPalette.secondaryText)
                                     .frame(width: 62, alignment: .leading)
 
-                                Text(item.tool)
+                                Image(systemName: item.phrase?.symbol ?? "circle.fill")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(session.tool.color)
-                                    .lineLimit(1)
+                                    .frame(width: 22)
+                                    .accessibilityHidden(true)
 
-                                Text(item.summary)
-                                    .font(.system(size: 13))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(2)
-                                    .truncationMode(.tail)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.phrase?.headline ?? item.displayLine)
+                                        .font(.system(size: 14, weight: .medium))
+                                        .foregroundStyle(.white)
+                                    if let detail = item.detailLine {
+                                        Text(detail)
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(WidgetPalette.secondaryText)
+                                    }
+                                }
+                                .lineLimit(2)
+                                .truncationMode(.tail)
 
                                 Spacer(minLength: 0)
                             }

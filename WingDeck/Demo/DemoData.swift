@@ -173,11 +173,11 @@ nonisolated enum DemoData {
                 projectPath: "/demo/App-Core",
                 isDelegated: false,
                 state: .waiting,
-                activity: "Bash: swift test --filter ClientTests",
+                activity: "Führt Tests aus",
                 activities: [
-                    AgentActivity(id: "d1-1", timestamp: now.addingTimeInterval(-50), tool: "Bash", summary: "swift test --filter ClientTests"),
-                    AgentActivity(id: "d1-2", timestamp: now.addingTimeInterval(-120), tool: "Edit", summary: "APIClient.swift"),
-                    AgentActivity(id: "d1-3", timestamp: now.addingTimeInterval(-210), tool: "Read", summary: "RetryPolicy.swift"),
+                    AgentActivity(id: "d1-1", timestamp: now.addingTimeInterval(-50), tool: "Bash", input: ["command": "swift test --filter ClientTests"]),
+                    AgentActivity(id: "d1-2", timestamp: now.addingTimeInterval(-120), tool: "Edit", input: ["file_path": "APIClient.swift"]),
+                    AgentActivity(id: "d1-3", timestamp: now.addingTimeInterval(-210), tool: "Read", input: ["file_path": "RetryPolicy.swift"]),
                 ],
                 startedAt: now.addingTimeInterval(-18 * 60),
                 updatedAt: now.addingTimeInterval(-45)
@@ -194,12 +194,12 @@ nonisolated enum DemoData {
                 projectPath: "/demo/Dashboard",
                 isDelegated: false,
                 state: .working,
-                activity: "Edit: AgentsSection.swift",
+                activity: "Bearbeitet AgentsSection.swift",
                 activities: [
-                    AgentActivity(id: "d2-1", timestamp: now.addingTimeInterval(-6), tool: "Edit", summary: "AgentsSection.swift"),
-                    AgentActivity(id: "d2-2", timestamp: now.addingTimeInterval(-35), tool: "Read", summary: "WidgetCard.swift"),
-                    AgentActivity(id: "d2-3", timestamp: now.addingTimeInterval(-90), tool: "Bash", summary: "xcodebuild test"),
-                    AgentActivity(id: "d2-4", timestamp: now.addingTimeInterval(-180), tool: "Grep", summary: "DeckSection"),
+                    AgentActivity(id: "d2-1", timestamp: now.addingTimeInterval(-6), tool: "Edit", input: ["file_path": "AgentsSection.swift"]),
+                    AgentActivity(id: "d2-2", timestamp: now.addingTimeInterval(-35), tool: "Read", input: ["file_path": "WidgetCard.swift"]),
+                    AgentActivity(id: "d2-3", timestamp: now.addingTimeInterval(-90), tool: "Bash", input: ["command": "xcodebuild test"]),
+                    AgentActivity(id: "d2-4", timestamp: now.addingTimeInterval(-180), tool: "Grep", input: ["pattern": "DeckSection"]),
                 ],
                 startedAt: now.addingTimeInterval(-12 * 60),
                 updatedAt: now.addingTimeInterval(-5)
@@ -216,10 +216,10 @@ nonisolated enum DemoData {
                 projectPath: "/demo/Dashboard",
                 isDelegated: false,
                 state: .working,
-                activity: "Read: DetailSheet.swift",
+                activity: "Liest DetailSheet.swift",
                 activities: [
-                    AgentActivity(id: "d3-1", timestamp: now.addingTimeInterval(-10), tool: "Read", summary: "DetailSheet.swift"),
-                    AgentActivity(id: "d3-2", timestamp: now.addingTimeInterval(-42), tool: "Glob", summary: "Widgets/*.swift"),
+                    AgentActivity(id: "d3-1", timestamp: now.addingTimeInterval(-10), tool: "Read", input: ["file_path": "DetailSheet.swift"]),
+                    AgentActivity(id: "d3-2", timestamp: now.addingTimeInterval(-42), tool: "Glob", input: ["pattern": "Widgets/*.swift"]),
                 ],
                 startedAt: now.addingTimeInterval(-4 * 60),
                 updatedAt: now.addingTimeInterval(-9)
@@ -236,10 +236,10 @@ nonisolated enum DemoData {
                 projectPath: "/demo/Dashboard-tests",
                 isDelegated: true,
                 state: .working,
-                activity: "Shell: swift test",
+                activity: "Führt Tests aus",
                 activities: [
-                    AgentActivity(id: "d4-1", timestamp: now.addingTimeInterval(-12), tool: "Shell", summary: "swift test"),
-                    AgentActivity(id: "d4-2", timestamp: now.addingTimeInterval(-55), tool: "Patch", summary: "AgentTests.swift"),
+                    AgentActivity(id: "d4-1", timestamp: now.addingTimeInterval(-12), tool: "Shell", input: ["command": "swift test"]),
+                    AgentActivity(id: "d4-2", timestamp: now.addingTimeInterval(-55), tool: "Patch", input: ["file_path": "AgentTests.swift"]),
                 ],
                 startedAt: now.addingTimeInterval(-6 * 60),
                 updatedAt: now.addingTimeInterval(-12)
@@ -256,9 +256,10 @@ nonisolated enum DemoData {
                 projectPath: "/demo/Doku-Portal",
                 isDelegated: false,
                 state: .working,
-                activity: "14 Schritte",
+                activity: "Liest architektur.md",
                 activities: [
-                    AgentActivity(id: "d5-1", timestamp: now.addingTimeInterval(-8), tool: "Läuft", summary: "14 Schritte"),
+                    AgentActivity(id: "d5-1", timestamp: now.addingTimeInterval(-8), tool: "view_file", input: ["AbsolutePath": "architektur.md"]),
+                    AgentActivity(id: "d5-2", timestamp: now.addingTimeInterval(-60), tool: "search_web", input: [:]),
                 ],
                 startedAt: now.addingTimeInterval(-9 * 60),
                 updatedAt: now.addingTimeInterval(-8)
@@ -275,10 +276,10 @@ nonisolated enum DemoData {
                 projectPath: "/demo/CLI-Tools",
                 isDelegated: false,
                 state: .finished,
-                activity: "Edit: lint.sh",
+                activity: "Bearbeitet lint.sh",
                 activities: [
-                    AgentActivity(id: "d6-1", timestamp: now.addingTimeInterval(-180), tool: "Edit", summary: "lint.sh"),
-                    AgentActivity(id: "d6-2", timestamp: now.addingTimeInterval(-240), tool: "Bash", summary: "shellcheck lint.sh"),
+                    AgentActivity(id: "d6-1", timestamp: now.addingTimeInterval(-180), tool: "Edit", input: ["file_path": "lint.sh"]),
+                    AgentActivity(id: "d6-2", timestamp: now.addingTimeInterval(-240), tool: "Bash", input: ["command": "shellcheck lint.sh"]),
                 ],
                 startedAt: now.addingTimeInterval(-22 * 60),
                 updatedAt: now.addingTimeInterval(-180)

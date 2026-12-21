@@ -179,6 +179,7 @@ final class MicrophoneMonitor {
            inputs.devices.contains(where: { $0.id == prior }), !mutedTemporaryInput(inputs) {
             reconnect.enabled = false
         }
+        reconnect.audioChanged(available: inputs.devices.contains(where: \.isUSBPad))
         if ipad { reconnect.cancel() }
         // Nur beim manuellen Stummschalten wählt MicrophoneSwitch einen stummen Eingang.
         // Bei Kabelverlust soll das bereits offene interne Mikrofon übernehmen.

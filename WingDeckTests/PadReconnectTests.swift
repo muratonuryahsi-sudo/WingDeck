@@ -20,6 +20,12 @@ struct PadReconnectTests {
         #expect(PadReconnect.step(count: 1, selectedPad: true, internalInput: false, muted: false, audioPads: 1) == .skip)
     }
 
+    @Test func nurIPadZeileMitIOSKennzeichnung() {
+        #expect(PadAudioSetup.matches(labels: ["", "iPad von Onur"], descriptions: ["iOS-Gerät", ""]))
+        #expect(!PadAudioSetup.matches(labels: ["iPhone"], descriptions: ["iOS-Gerät"]))
+        #expect(!PadAudioSetup.matches(labels: ["iPad"], descriptions: ["USB"]))
+    }
+
     @Test func niemalsDeaktivieren() {
         for title in ["Aktivieren", "Enable", "Etkinleştir"] { #expect(PadAudioSetup.isEnable(title)) }
         for title in ["Deaktivieren", "Disable", "Nicht aktivieren", ""] { #expect(!PadAudioSetup.isEnable(title)) }

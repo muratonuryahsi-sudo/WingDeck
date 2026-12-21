@@ -24,6 +24,7 @@ final class PadReconnect {
     @ObservationIgnored private let usb = PadUSB()
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var audioAvailable = false
     @ObservationIgnored private var sleeping = false
     @ObservationIgnored private weak var monitor: MicrophoneMonitor?
     private let log = Logger(subsystem: "de.muratonuryahsi.WingDeck", category: "USB")
@@ -54,6 +55,14 @@ final class PadReconnect {
         task?.cancel()
         task = nil
         status = .idle
+    }
+
+    /// Auch nach Ablauf des kurzen Verbindungsversuchs kann das entsperrte iPad
+    /// erstmals in CoreAudio erscheinen. Keine Wiederholung bei reiner Ausgabewahl.
+    func audioChanged(available: Bool) {
+        let appeared = available && !audioAvailable
+        audioAvailable = available
+        if appeared { schedule() }
     }
 
     func schedule() {

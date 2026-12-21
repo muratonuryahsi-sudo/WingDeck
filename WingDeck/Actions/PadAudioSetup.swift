@@ -13,7 +13,10 @@ enum PadAudioSetup {
 
     static func application() async -> NSRunningApplication? {
         if let existing = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {
-            return existing
+            let root = AXUIElementCreateApplication(existing.processIdentifier)
+            if let windows = attribute(root, kAXWindowsAttribute) as? [AXUIElement], !windows.isEmpty {
+                return existing
+            }
         }
         guard let url else { return nil }
         let config = NSWorkspace.OpenConfiguration()

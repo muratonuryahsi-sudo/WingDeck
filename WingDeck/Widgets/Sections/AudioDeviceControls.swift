@@ -167,7 +167,9 @@ struct AudioDeviceControls: View {
                     if !accessibility.isTrusted {
                         Button("Zugriff erlauben …") { accessibility.openSettings() }
                     }
-                    Button("Erneut verbinden") { connection.schedule() }
+                    if accessibility.isTrusted {
+                        Button("Erneut verbinden") { connection.schedule() }
+                    }
                     if connection.status == .retry || !accessibility.isTrusted {
                         Button("Audio-MIDI-Setup") { PadAudioSetup.open() }
                     }
@@ -199,11 +201,14 @@ struct AudioDeviceControls: View {
                     Button {
                         openRoute = nil
                         if route == .input { monitor.acknowledge() }
-                        guard !isDemo, !selected else { return }
+                        guard !isDemo else { return }
+                        if selected {
+                            if route == .input && !device.isUSBPad { monitor.reconnect.enabled = false }
+                            return
+                        }
                         if !AudioDevices.select(device.id, for: route) {
                             onError("„\(device.name)“ konnte nicht als \(title) gewählt werden.")
-                        }
-                        else if route == .input && !device.isUSBPad {
+                        } else if route == .input && !device.isUSBPad {
                             monitor.reconnect.enabled = false
                         }
                         selections = AudioDevices.snapshot()

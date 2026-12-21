@@ -39,6 +39,21 @@ struct DeckView: View {
     @State private var activeDetail: ActiveDetail?
     /// Fehlermeldung der letzten PR-Aktion im geöffneten Detailblatt.
     @State private var prActionError: String?
+    @Namespace private var barSelection
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Zuletzt gezeigte Seite, bestimmt die Richtung des Seitenwechsels.
+    @State private var previousPage: DeckPage?
+
+    /// Neue Seite gleitet aus der Richtung herein, in der ihr Eintrag in der Leiste liegt.
+    private var pageTransition: AnyTransition {
+        let pages = DeckPage.allCases
+        let from = pages.firstIndex(of: previousPage ?? navigation.activePage) ?? 0
+        let to = pages.firstIndex(of: navigation.activePage) ?? 0
+        return .asymmetric(
+            insertion: .opacity.combined(with: .offset(x: reduceMotion || from == to ? 0 : (to > from ? 70 : -70))),
+            removal: .opacity
+        )
+    }
 
     var body: some View {
         GeometryReader { proxy in
@@ -69,10 +84,10 @@ struct DeckView: View {
                         }
                     }
                     .id(navigation.activePage)
-                    .transition(.opacity.combined(with: .scale(scale: 0.985)))
+                    .transition(pageTransition)
                 }
                 .frame(width: proxy.size.width, height: proxy.size.height)
-                .animation(.easeInOut(duration: 0.3), value: navigation.activePage)
+                .animation(DeckMotion.present, value: navigation.activePage)
                 .simultaneousGesture(pageSwipeGesture)
 
                 floatingBar
@@ -90,7 +105,10 @@ struct DeckView: View {
                     .zIndex(20)
 
                 if showsSettings {
-                    SettingsView(tab: navigation.activePage == .deck ? 1 : 0) { showsSettings = false }
+                    SettingsView(tab: navigation.activePage == .deck ? 1 : 0) {
+                        withAnimation(DeckMotion.snappy) { showsSettings = false }
+                    }
+                        .transition(.opacity)
                         .zIndex(25)
                 }
 
@@ -107,7 +125,7 @@ struct DeckView: View {
         }
         .foregroundStyle(.white)
         .onReceive(NotificationCenter.default.publisher(for: .wingDeckSettings)) { _ in
-            showsSettings = true
+            withAnimation(DeckMotion.snappy) { showsSettings = true }
         }
         .onChange(of: navigation.scrollRequest) { _, request in
             guard request != nil else { return }
@@ -115,9 +133,11 @@ struct DeckView: View {
         }
         .onAppear {
             liveState.setActive(navigation.activePage == .deck)
+            previousPage = navigation.activePage
         }
         .onChange(of: navigation.activePage) { _, page in
             liveState.setActive(page == .deck)
+            previousPage = page
         }
         .onDisappear {
             liveState.setActive(false)
@@ -140,14 +160,14 @@ struct DeckView: View {
 
     private func switchPage(to page: DeckPage) {
         dismissOverlays()
-        withAnimation(.easeInOut(duration: 0.3)) {
+        withAnimation(DeckMotion.present) {
             navigation.selectPage(page)
         }
     }
 
     private func dismissOverlays() {
         if activeDetail != nil || modals.hasActiveModal {
-            withAnimation(.easeOut(duration: 0.16)) {
+            withAnimation(DeckMotion.snappy) {
                 modals.dismissAll()
                 activeDetail = nil
                 prActionError = nil
@@ -198,31 +218,34 @@ struct DeckView: View {
                         sectionChips
                     }
                 }
-                .background(.ultraThinMaterial, in: Capsule())
-                .background(Color(red: 40 / 255, green: 40 / 255, blue: 48 / 255).opacity(0.35), in: Capsule())
                 .clipShape(Capsule())
-                .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
-                .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
-                .animation(.easeOut(duration: 0.2), value: navigation.activeSection)
+                .floatingGlass(in: Capsule())
+                .animation(DeckMotion.snappy, value: navigation.activeSection)
             }
 
             Button {
-                showsSettings = true
+                withAnimation(DeckMotion.snappy) { showsSettings = true }
             } label: {
                 Image(systemName: "gearshape.fill")
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(Color.white.opacity(0.82))
                     .frame(width: buttonSize, height: buttonSize)
-                    .background(.ultraThinMaterial, in: Circle())
-                    .background(Color(red: 40 / 255, green: 40 / 255, blue: 48 / 255).opacity(0.35), in: Circle())
-                    .overlay(Circle().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
-                    .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
+                    .contentShape(Circle())
+                    .floatingGlass(in: Circle(), interactive: true)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.pressable)
             .accessibilityLabel("Einstellungen")
 
             Spacer(minLength: 0)
         }
+    }
+
+    /// Helle Auswahlkapsel, die zwischen den Einträgen gleitet.
+    private func selectionPill(id: String) -> some View {
+        Capsule()
+            .fill(LinearGradient(colors: [.white, .white.opacity(0.86)], startPoint: .top, endPoint: .bottom))
+            .shadow(color: .black.opacity(0.25), radius: 5, y: 2)
+            .matchedGeometryEffect(id: id, in: barSelection)
     }
 
     private func barChip(_ title: String, selected: Bool, fontSize: CGFloat, padding: CGFloat,
@@ -236,10 +259,10 @@ struct DeckView: View {
                 .padding(.horizontal, padding)
                 .padding(.vertical, 7)
                 .frame(maxWidth: .infinity)
-                .background(selected ? Color.white.opacity(0.92) : .clear, in: Capsule())
+                .background { if selected { selectionPill(id: "abschnitt") } }
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -264,22 +287,17 @@ struct DeckView: View {
                     .frame(width: navigation.activePage == .deck && !naturalWidth ? (compact ? 110 : ClockLayout.deckTabWidth) : nil)
                     .background {
                         if isSelected {
-                            Capsule()
-                                .fill(Color.white.opacity(0.92))
+                            selectionPill(id: "seite")
                         }
                     }
                     .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.pressable)
             }
         }
         .padding(5)
-        .background(.ultraThinMaterial, in: Capsule())
-        .background(Color(red: 40 / 255, green: 40 / 255, blue: 48 / 255).opacity(0.35), in: Capsule())
-        .clipShape(Capsule())
-        .overlay(Capsule().strokeBorder(Color.white.opacity(0.14), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.35), radius: 16, y: 8)
-        .animation(.easeOut(duration: 0.2), value: navigation.activePage)
+        .floatingGlass(in: Capsule())
+        .animation(DeckMotion.snappy, value: navigation.activePage)
     }
 
     // MARK: - Modale Overlays (über dem gesamten Fenster)
@@ -287,7 +305,10 @@ struct DeckView: View {
     @ViewBuilder
     private var modalOverlays: some View {
         if modals.showMonitors {
-            MonitorPanel(store: monitorStore) { modals.showMonitors = false }
+            MonitorPanel(store: monitorStore) {
+                withAnimation(DeckMotion.snappy) { modals.showMonitors = false }
+            }
+            .transition(.opacity)
         }
         if let confirmation = modals.plugConfirmation {
             let kind = confirmation.plug.kind
@@ -304,11 +325,11 @@ struct DeckView: View {
                 confirmTitle: confirmation.on ? "Einschalten" : "Ausschalten",
                 confirmStyle: confirmation.on ? .accent(WidgetPalette.green) : .destructive,
                 onCancel: {
-                    withAnimation(.easeOut(duration: 0.16)) { modals.plugConfirmation = nil }
+                    withAnimation(DeckMotion.snappy) { modals.plugConfirmation = nil }
                 },
                 onConfirm: {
                     let request = confirmation
-                    withAnimation(.easeOut(duration: 0.16)) { modals.plugConfirmation = nil }
+                    withAnimation(DeckMotion.snappy) { modals.plugConfirmation = nil }
                     Task { await plugs.setPower(request.plug, on: request.on) }
                 }
             )
@@ -324,10 +345,10 @@ struct DeckView: View {
                 confirmTitle: "Starten",
                 confirmStyle: .accent(WidgetPalette.green),
                 onCancel: {
-                    withAnimation(.easeOut(duration: 0.16)) { modals.robotStartConfirmation = false }
+                    withAnimation(DeckMotion.snappy) { modals.robotStartConfirmation = false }
                 },
                 onConfirm: {
-                    withAnimation(.easeOut(duration: 0.16)) { modals.robotStartConfirmation = false }
+                    withAnimation(DeckMotion.snappy) { modals.robotStartConfirmation = false }
                     let plan = robot.plan
                     Task { await robot.clean(plan) }
                 }
@@ -340,12 +361,12 @@ struct DeckView: View {
                 name: $newPresetName,
                 summary: "Speichert \(Int(light.kelvin.rounded())) K und \(Int(light.brightness.rounded())) %.",
                 onCancel: {
-                    withAnimation(.easeOut(duration: 0.16)) { modals.saveLightPreset = false }
+                    withAnimation(DeckMotion.snappy) { modals.saveLightPreset = false }
                 },
                 onSave: {
                     light.savePreset(named: newPresetName)
                     newPresetName = ""
-                    withAnimation(.easeOut(duration: 0.16)) { modals.saveLightPreset = false }
+                    withAnimation(DeckMotion.snappy) { modals.saveLightPreset = false }
                 }
             )
             .transition(.opacity)
@@ -366,11 +387,11 @@ struct DeckView: View {
                     set: { modals.prMergeConfirmation?.deleteBranch = $0 }
                 ),
                 onCancel: {
-                    withAnimation(.easeOut(duration: 0.16)) { modals.prMergeConfirmation = nil }
+                    withAnimation(DeckMotion.snappy) { modals.prMergeConfirmation = nil }
                 },
                 onConfirm: {
                     let request = modals.prMergeConfirmation ?? mergeRequest
-                    withAnimation(.easeOut(duration: 0.16)) { modals.prMergeConfirmation = nil }
+                    withAnimation(DeckMotion.snappy) { modals.prMergeConfirmation = nil }
                     prActionError = nil
                     Task {
                         do {
@@ -402,11 +423,11 @@ struct DeckView: View {
                 confirmTitle: "Approven",
                 confirmStyle: .accent(WidgetPalette.green),
                 onCancel: {
-                    withAnimation(.easeOut(duration: 0.16)) { modals.prApproveConfirmation = nil }
+                    withAnimation(DeckMotion.snappy) { modals.prApproveConfirmation = nil }
                 },
                 onConfirm: {
                     let target = approvePR
-                    withAnimation(.easeOut(duration: 0.16)) { modals.prApproveConfirmation = nil }
+                    withAnimation(DeckMotion.snappy) { modals.prApproveConfirmation = nil }
                     prActionError = nil
                     Task {
                         do {
@@ -447,7 +468,7 @@ struct DeckView: View {
             RobotSection(
                 onOpenDetail: { openDetail(.robot) },
                 onRequestStart: {
-                    withAnimation(.easeOut(duration: 0.16)) { modals.robotStartConfirmation = true }
+                    withAnimation(DeckMotion.snappy) { modals.robotStartConfirmation = true }
                 }
             )
         case .light:
@@ -460,26 +481,26 @@ struct DeckView: View {
     }
 
     private func openDetail(_ section: DeckSection) {
-        withAnimation(.easeOut(duration: 0.18)) {
+        withAnimation(DeckMotion.present) {
             activeDetail = .section(section)
         }
     }
 
     private func openAgentDetail(_ session: AgentSession) {
-        withAnimation(.easeOut(duration: 0.18)) {
+        withAnimation(DeckMotion.present) {
             activeDetail = .agentSession(session)
         }
     }
 
     private func openPullRequestDetail(_ pr: PullRequest) {
         prActionError = nil
-        withAnimation(.easeOut(duration: 0.18)) {
+        withAnimation(DeckMotion.present) {
             activeDetail = .pullRequest(pr)
         }
     }
 
     private func closeDetail() {
-        withAnimation(.easeOut(duration: 0.18)) {
+        withAnimation(DeckMotion.present) {
             activeDetail = nil
             prActionError = nil
         }
@@ -554,7 +575,7 @@ struct DeckView: View {
                     commentsError: pullRequests.commentErrors[current.id],
                     onRequestMerge: {
                         if let method = current.preferredMergeMethod {
-                            withAnimation(.easeOut(duration: 0.16)) {
+                            withAnimation(DeckMotion.snappy) {
                                 modals.prMergeConfirmation = ModalPresenter.PRMergeConfirmation(
                                     pr: current,
                                     method: method,
@@ -564,7 +585,7 @@ struct DeckView: View {
                         }
                     },
                     onRequestApprove: {
-                        withAnimation(.easeOut(duration: 0.16)) {
+                        withAnimation(DeckMotion.snappy) {
                             modals.prApproveConfirmation = current
                         }
                     }
@@ -650,7 +671,7 @@ private struct PageFeedView<SectionContent: View>: View {
     var body: some View {
         ScrollViewReader { scrollProxy in
             ScrollView(.vertical, showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 28) {
+                VStack(alignment: .leading, spacing: 34) {
                     ForEach(page.sections) { section in
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(alignment: .center, spacing: 10) {
@@ -675,6 +696,14 @@ private struct PageFeedView<SectionContent: View>: View {
                 .padding(.horizontal, grid.margin)
             }
             .coordinateSpace(name: coordinateSpaceName)
+            // Inhalte lösen sich unter der schwebenden Leiste weich auf.
+            .mask {
+                VStack(spacing: 0) {
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 66)
+                    Color.black
+                }
+                .ignoresSafeArea()
+            }
             .safeAreaPadding(.top, 76)
             .safeAreaPadding(.bottom, 40)
             .onScrollGeometryChange(for: Bool.self) { geo in
@@ -687,7 +716,7 @@ private struct PageFeedView<SectionContent: View>: View {
             .onChange(of: navigation.scrollRequest) { _, request in
                 guard let request, request.section.page == page else { return }
                 suppressScrollSyncUntil = Date().addingTimeInterval(0.45)
-                withAnimation(.easeInOut(duration: 0.35)) {
+                withAnimation(DeckMotion.present) {
                     scrollProxy.scrollTo(request.section, anchor: .top)
                 }
             }
@@ -733,7 +762,7 @@ private struct PageFeedView<SectionContent: View>: View {
     }
 }
 
-/// Einheitliche Abschnitts-Überschrift: 24 pt fett + 15 pt grauer Untertitel.
+/// Einheitliche Abschnitts-Überschrift: 27 pt fett + 15 pt grauer Untertitel.
 struct SectionHeader: View {
     let title: String
     var subtitle: String? = nil
@@ -741,8 +770,8 @@ struct SectionHeader: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(title)
-                .font(.system(size: 24, weight: .bold))
-                .tracking(0.2)
+                .font(.system(size: 27, weight: .bold))
+                .tracking(-0.4)
                 .foregroundStyle(.white)
                 .lineLimit(1)
             if let subtitle, !subtitle.isEmpty {
@@ -756,68 +785,38 @@ struct SectionHeader: View {
     }
 }
 
-/// Hintergrund-Verlauf mit leichter seitenspezifischer Tönung:
-/// Mac in Blau/Violett wie bisher, Zuhause wärmer in Grün/Türkis.
+/// Weicher Farbverlauf je Seite: Mac blau/violett, Zuhause grün/warm, Deck indigo/türkis.
+/// Ruht im Betrieb und blendet nur beim Seitenwechsel über, damit das Dauer-Dashboard keine Leistung kostet.
 struct DeckBackground: View {
     var page: DeckPage = .mac
 
     var body: some View {
-        GeometryReader { proxy in
-            let w = proxy.size.width
-            let h = proxy.size.height
-            let colors = palette(for: page)
-
-            ZStack {
-                colors.base
-
-                RadialGradient(
-                    colors: [colors.topLeft, .clear],
-                    center: UnitPoint(x: 0.15, y: -0.05),
-                    startRadius: 0,
-                    endRadius: max(w, h) * 0.65
-                )
-                RadialGradient(
-                    colors: [colors.right, .clear],
-                    center: UnitPoint(x: 1.05, y: 0.40),
-                    startRadius: 0,
-                    endRadius: max(w, h) * 0.60
-                )
-                RadialGradient(
-                    colors: [colors.bottom, .clear],
-                    center: UnitPoint(x: 0.30, y: 1.10),
-                    startRadius: 0,
-                    endRadius: max(w, h) * 0.55
-                )
-            }
-            .animation(.easeInOut(duration: 0.35), value: page)
+        ZStack {
+            Color.black
+            MeshGradient(
+                width: 3, height: 3,
+                points: [
+                    [0, 0], [0.55, 0], [1, 0],
+                    [0, 0.45], [0.42, 0.55], [1, 0.4],
+                    [0, 1], [0.6, 1], [1, 1],
+                ],
+                colors: colors
+            )
+            .id(page)
+            .transition(.opacity)
         }
+        .animation(.easeInOut(duration: 0.6), value: page)
         .ignoresSafeArea()
     }
 
-    private func palette(for page: DeckPage) -> (base: Color, topLeft: Color, right: Color, bottom: Color) {
-        switch page {
-        case .mac:
-            (
-                base: Color(red: 7 / 255, green: 8 / 255, blue: 15 / 255),
-                topLeft: Color(red: 31 / 255, green: 58 / 255, blue: 107 / 255),
-                right: Color(red: 75 / 255, green: 31 / 255, blue: 94 / 255),
-                bottom: Color(red: 15 / 255, green: 74 / 255, blue: 74 / 255)
-            )
-        case .deck:
-            (
-                base: Color(red: 0.035, green: 0.042, blue: 0.073),
-                topLeft: Color(red: 0.16, green: 0.14, blue: 0.34),
-                right: Color(red: 0.04, green: 0.20, blue: 0.27),
-                bottom: Color(red: 0.12, green: 0.10, blue: 0.22)
-            )
-        case .home:
-            (
-                base: Color(red: 7 / 255, green: 13 / 255, blue: 12 / 255),
-                topLeft: Color(red: 22 / 255, green: 84 / 255, blue: 64 / 255),
-                right: Color(red: 18 / 255, green: 82 / 255, blue: 92 / 255),
-                bottom: Color(red: 86 / 255, green: 58 / 255, blue: 24 / 255)
-            )
+    private var colors: [Color] {
+        let hex: [Int] = switch page {
+        case .mac: [0x1E3F7A, 0x1B2350, 0x3A1D5C, 0x101B3C, 0x0B0F1F, 0x2B1444, 0x0B2F3A, 0x0A1220, 0x140E28]
+        case .home: [0x17594A, 0x0F3B3C, 0x0F4656, 0x0E2C28, 0x0A1615, 0x0C2F3A, 0x4A3214, 0x15201A, 0x0A1A1E]
+        case .deck: [0x2F2A78, 0x1B1F52, 0x0E3F58, 0x171640, 0x0B0D1E, 0x0B2A3E, 0x2A1746, 0x0F1230, 0x08161F]
+        }
+        return hex.map {
+            Color(red: Double($0 >> 16) / 255, green: Double(($0 >> 8) & 255) / 255, blue: Double($0 & 255) / 255)
         }
     }
 }
-

@@ -59,6 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.hidesOnDeactivate = false
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.backgroundColor = .black
+        // Popover, Menüs und Formulare passen damit auch im hellen Systemstil zum Dashboard.
+        window.appearance = NSAppearance(named: .darkAqua)
 
         let hostingView = NSHostingView(rootView: DeckView(runner: actionRunner)
                 .environment(displayManager)

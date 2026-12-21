@@ -94,6 +94,14 @@ nonisolated enum TailFileReader {
 
 /// Parst ISO-8601-Zeitstempel (inkl. Mikrosekunden) sowie Unix-Zeitstempel (s/ms/µs/ns).
 nonisolated enum AgentDateParser {
+    // Einmal anlegen: Der Formatter ist thread-sicher, seine Erzeugung pro Protokollzeile kostete dauerhaft einen CPU-Kern.
+    nonisolated(unsafe) private static let fractional: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return formatter
+    }()
+    nonisolated(unsafe) private static let plain = ISO8601DateFormatter()
+
     static func parseISO8601(_ text: String) -> Date? {
         var trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
@@ -105,8 +113,6 @@ nonisolated enum AgentDateParser {
             )
         }
 
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let date = fractional.date(from: trimmed) {
             return date
         }
@@ -121,8 +127,6 @@ nonisolated enum AgentDateParser {
             }
         }
 
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
         return plain.date(from: trimmed)
     }
 

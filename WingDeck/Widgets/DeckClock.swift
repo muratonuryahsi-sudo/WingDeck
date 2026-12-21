@@ -34,10 +34,7 @@ struct DeckClock: View {
             }
             .monospacedDigit()
             .frame(width: layout.width, height: 42)
-            .background(.ultraThinMaterial, in: Capsule())
-            .background(Color.black.opacity(0.42), in: Capsule())
-            .overlay(Capsule().strokeBorder(.white.opacity(0.15), lineWidth: 0.75))
-            .shadow(color: .black.opacity(0.24), radius: 12, y: 5)
+            .floatingGlass(in: Capsule())
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Uhrzeit")
             .accessibilityValue(Text(context.date, style: .time))

@@ -275,7 +275,6 @@ private struct PlugUsageCard: View {
 
     var body: some View {
         let rows = PlugUsageRow.rows(for: plugs, price: pricePerKWh, profiles: profiles)
-        let shape = RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous)
         Button(action: onTap) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
@@ -319,21 +318,14 @@ private struct PlugUsageCard: View {
                                 .lineLimit(1)
                                 .frame(minWidth: 150, alignment: .trailing)
                         }
-                        GeometryReader { proxy in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(Color.white.opacity(0.08))
-                                Capsule().fill(WidgetPalette.green)
-                                    .frame(width: max(4, proxy.size.width * row.share))
-                            }
-                        }
-                        .frame(height: 6)
+                        MeterBar(fraction: row.share, tint: WidgetPalette.green)
                     }
                 }
             }
             .padding(16)
             .frame(width: grid.contentWidth, alignment: .leading)
-            .background(WidgetPalette.cardPlain, in: shape)
+            .cardSurface(radius: grid.cornerRadius)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 }

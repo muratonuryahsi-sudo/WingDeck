@@ -48,7 +48,6 @@ struct UsageSection: View {
     private func usageCard(_ entries: [GaugeEntry]) -> some View {
         let perRow = grid.orientation == .landscape ? max(1, min(entries.count, 6)) : 3
         let rows = chunked(entries, size: perRow)
-        let shape = RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous)
         return Button(action: onOpenDetail) {
             VStack(spacing: 22) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
@@ -67,9 +66,9 @@ struct UsageSection: View {
             .padding(.vertical, 22)
             .padding(.horizontal, 12)
             .frame(width: grid.contentWidth)
-            .background(WidgetPalette.cardPlain, in: shape)
+            .cardSurface(radius: grid.cornerRadius)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 
     // MARK: - Aufbereitung
@@ -252,28 +251,18 @@ private struct UsageGauge: View {
         let lineWidth: CGFloat = 8
         VStack(spacing: 6) {
             ZStack {
-                Circle().stroke(entry.color.opacity(0.18), lineWidth: lineWidth)
+                Circle().stroke(entry.color.opacity(0.14), lineWidth: lineWidth)
                 Circle()
                     .trim(from: 0, to: min(max(entry.fraction, 0), 1))
-                    .stroke(entry.color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .stroke(
+                        LinearGradient(colors: [entry.color.mix(with: .white, by: 0.3), entry.color],
+                                       startPoint: .leading, endPoint: .trailing),
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                    )
                     .rotationEffect(.degrees(-90))
-                if let name = AgentAppIcon.emblemName(sourceID: entry.sourceID, usageName: entry.title),
-                   let emblem = AgentEmblem.image(named: name) {
-                    Image(nsImage: emblem)
-                        .resizable()
-                        .interpolation(.high)
-                        .aspectRatio(contentMode: .fit)
-                        .frame(width: diameter * 0.5, height: diameter * 0.5)
-                } else if let icon = AgentAppIcon.image(sourceID: entry.sourceID, usageName: entry.title) {
-                    Image(nsImage: icon)
-                        .resizable()
-                        .interpolation(.high)
-                        .frame(width: diameter * 0.56, height: diameter * 0.56)
-                } else {
-                    Image(systemName: "sparkles")
-                        .font(.system(size: 30, weight: .semibold))
-                        .foregroundStyle(entry.color)
-                }
+                    .shadow(color: entry.color.opacity(0.35), radius: 6)
+                    .animation(DeckMotion.value, value: entry.fraction)
+                UsageLogo(sourceID: entry.sourceID, usageName: entry.title, size: diameter * 0.5)
             }
             .frame(width: diameter, height: diameter)
             .padding(.bottom, 4)
@@ -315,6 +304,29 @@ private struct UsageGauge: View {
                     .lineLimit(1)
             }
         }
+    }
+}
+
+/// Logo eines KI-Anbieters: lokales Emblem, App-Symbol oder neutrales Zeichen.
+struct UsageLogo: View {
+    let sourceID: String
+    let usageName: String
+    let size: CGFloat
+
+    var body: some View {
+        Group {
+            if let name = AgentAppIcon.emblemName(sourceID: sourceID, usageName: usageName),
+               let emblem = AgentEmblem.image(named: name) {
+                Image(nsImage: emblem).resizable().interpolation(.high).scaledToFit()
+            } else if let icon = AgentAppIcon.image(sourceID: sourceID, usageName: usageName) {
+                Image(nsImage: icon).resizable().interpolation(.high).scaledToFit()
+            } else {
+                Image(systemName: "sparkles")
+                    .font(.system(size: size * 0.6, weight: .semibold))
+                    .foregroundStyle(WidgetPalette.secondaryText)
+            }
+        }
+        .frame(width: size, height: size)
     }
 }
 

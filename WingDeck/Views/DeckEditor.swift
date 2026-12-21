@@ -146,7 +146,7 @@ struct DeckEditor: View {
         guard draft.buttons.indices.contains(source) else { return }
         let sameGroup = draft.buttons[source].resolvedGroup == slot.group
         let position = slot.index == nil && sameGroup ? slot.position - 1 : slot.position
-        withAnimation(.easeOut(duration: 0.16)) {
+        withAnimation(DeckMotion.snappy) {
             selected = draft.place(source, in: slot.group, at: position)
         }
     }
@@ -227,8 +227,8 @@ struct DeckEditor: View {
             Text(button.title).font(.caption).lineLimit(1)
         }
         .frame(maxWidth: .infinity, minHeight: 65)
-        .background(highlight || selected == index ? Color.accentColor.opacity(0.16) : .clear, in: .rect(cornerRadius: 12))
-        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(highlight || selected == index ? Color.accentColor : .clear, lineWidth: highlight ? 2 : 1))
+        .background(highlight || selected == index ? Color.accentColor.opacity(0.18) : .white.opacity(0.05), in: .rect(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(highlight || selected == index ? Color.accentColor : .white.opacity(0.06), lineWidth: highlight ? 2 : 1))
         .opacity(active ? 0.35 : 1)
         .background(measure(slot))
         .contentShape(Rectangle())
@@ -288,7 +288,7 @@ struct DeckEditor: View {
             selected = max(0, min(index, draft.buttons.count - 1))
             message = ""
         } label: { Label("Aus Deck entfernen", systemImage: "minus.circle") }
-        .buttonStyle(.plain).foregroundStyle(.red)
+        .buttonStyle(.pressable).foregroundStyle(.red)
     }
 
     private func reset() {

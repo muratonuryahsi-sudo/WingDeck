@@ -32,7 +32,7 @@ struct MonitorStrip: View {
                     .disabled(store.loading || !store.canMatch)
                     .help(store.canMatch ? "Alle Monitore auf ihre abgestimmten Arbeitswerte zurücksetzen." : "Unter Feineinstellungen ein Arbeitsprofil für alle Monitore speichern.")
                 }
-                Button { modals.showMonitors = true } label: {
+                Button { withAnimation(DeckMotion.snappy) { modals.showMonitors = true } } label: {
                     ViewThatFits(in: .horizontal) {
                         Label("Feineinstellungen", systemImage: "slider.horizontal.3")
                         Image(systemName: "slider.horizontal.3")
@@ -55,7 +55,7 @@ struct MonitorStrip: View {
                 .disabled(store.loading)
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .padding(.horizontal, 18)
         .frame(height: Self.height(grid.contentWidth))
         .deckSurface(grid)
@@ -93,6 +93,7 @@ struct MonitorStrip: View {
                     .foregroundStyle(selected ? tint : Color.white.opacity(0.78))
                     .background(selected ? tint.opacity(0.16) : .white.opacity(0.045), in: .rect(cornerRadius: 13))
                     .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(selected ? tint.opacity(0.48) : .clear))
+                    .animation(DeckMotion.snappy, value: selected)
                 }
                 .accessibilityLabel(screen.name + " " + scene.rawValue)
                 .accessibilityAddTraits(selected ? .isSelected : [])

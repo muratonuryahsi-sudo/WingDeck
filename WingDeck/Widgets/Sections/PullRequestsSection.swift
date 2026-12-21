@@ -54,7 +54,7 @@ struct PullRequestsSection: View {
                                 .padding(.vertical, 6)
                                 .background(Color.white.opacity(0.08), in: Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.pressable)
                     }
                 }
             }
@@ -65,9 +65,7 @@ struct PullRequestsSection: View {
     // MARK: - Leer- & Fehlerkarte
 
     private var emptyCard: some View {
-        let width = grid.frame(for: .medium).width
-        let shape = RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous)
-
+        let width = grid.contentWidth
         return HStack(spacing: 12) {
             Image(systemName: "arrow.triangle.pull")
                 .font(.system(size: 18, weight: .medium))
@@ -95,12 +93,11 @@ struct PullRequestsSection: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 18)
         .frame(width: width, alignment: .leading)
-        .background(WidgetPalette.cardPlain, in: shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5))
+        .cardSurface(radius: grid.cornerRadius)
     }
 
     private func errorCard(_ message: String) -> some View {
-        let width = grid.frame(for: .medium).width
+        let width = grid.contentWidth
         let shape = RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous)
 
         return HStack(alignment: .center, spacing: 12) {
@@ -133,7 +130,7 @@ struct PullRequestsSection: View {
         .padding(.horizontal, 18)
         .padding(.vertical, 16)
         .frame(width: width, alignment: .leading)
-        .background(WidgetPalette.cardPlain, in: shape)
+        .cardSurface(radius: grid.cornerRadius)
         .overlay(shape.strokeBorder(WidgetPalette.orange.opacity(0.45), lineWidth: 0.75))
     }
 
@@ -154,7 +151,7 @@ struct PullRequestsSection: View {
                                 viewer: store.viewer,
                                 now: now,
                                 unread: store.unread(for: pr),
-                                width: cardWidth,
+                                width: pair.count == 1 ? grid.contentWidth : cardWidth,
                                 cornerRadius: grid.cornerRadius,
                                 onSelect: { onSelectPR(pr) }
                             )
@@ -291,36 +288,17 @@ private struct PullRequestCard: View {
             }
             .padding(16)
             .frame(minWidth: width, maxWidth: width ?? .infinity, alignment: .leading)
-            .background {
-                ZStack {
-                    shape.fill(WidgetPalette.cardPlain)
-                    if isHighlighted {
-                        shape.fill(
-                            LinearGradient(
-                                colors: [WidgetPalette.blue.opacity(0.14), WidgetPalette.blue.opacity(0.03)],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            )
-                        )
-                    }
-                }
-            }
             .overlay(alignment: .leading) {
                 if unread != nil {
                     WidgetPalette.blue.frame(width: 4)
                 }
             }
             .clipShape(shape)
-            .overlay {
-                shape.strokeBorder(
-                    isHighlighted ? WidgetPalette.blue.opacity(0.6) : Color.white.opacity(0.06),
-                    lineWidth: isHighlighted ? 1.2 : 0.5
-                )
-            }
+            .cardSurface(radius: cornerRadius, tint: isHighlighted ? WidgetPalette.blue : nil, isHighlighted: isHighlighted)
             .opacity(pr.status == .draft ? 0.72 : 1)
             .contentShape(shape)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
     }
 }
 
@@ -352,7 +330,7 @@ struct PullRequestsPageView: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { context in
             let now = store.referenceDate(for: context.date)
-            ScrollView {
+            DetailScroll {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack {
                         if let updatedAt = store.lastUpdatedAt {
@@ -434,7 +412,7 @@ struct PullRequestDetailView: View {
     let onRequestApprove: () -> Void
 
     var body: some View {
-        ScrollView {
+        DetailScroll {
             VStack(alignment: .leading, spacing: 18) {
                 summaryCard
                 actionsCard
@@ -448,7 +426,6 @@ struct PullRequestDetailView: View {
 
     /// Kommentare, Reviews und Inline-Kommentare chronologisch wie auf GitHub.
     private var conversationCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "bubble.left.and.bubble.right.fill")
@@ -494,13 +471,10 @@ struct PullRequestDetailView: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WidgetPalette.cardPlain, in: shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5))
+        .cardSurface(radius: 20)
     }
 
     private var summaryCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
-
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 PRStatusCapsule(status: pr.status, large: true)
@@ -546,12 +520,10 @@ struct PullRequestDetailView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WidgetPalette.cardPlain, in: shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5))
+        .cardSurface(radius: 20)
     }
 
     private var actionsCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         let blockReason = pr.mergeBlockReason
 
         return VStack(alignment: .leading, spacing: 12) {
@@ -612,12 +584,10 @@ struct PullRequestDetailView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WidgetPalette.cardPlain, in: shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5))
+        .cardSurface(radius: 20)
     }
 
     private var checksCard: some View {
-        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         let passedCount = pr.checks.filter { $0.state == .success }.count
 
         return VStack(alignment: .leading, spacing: 10) {
@@ -672,8 +642,7 @@ struct PullRequestDetailView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(WidgetPalette.cardPlain, in: shape)
-        .overlay(shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5))
+        .cardSurface(radius: 20)
     }
 
     private func metaChip(title: String, value: String, valueColor: Color = .white) -> some View {

@@ -19,21 +19,23 @@ enum WidgetPalette {
     static let red = Color(red: 255 / 255, green: 69 / 255, blue: 58 / 255)
     static let indigo = Color(red: 94 / 255, green: 92 / 255, blue: 230 / 255)
 
-    static let cardPlain = Color(red: 28 / 255, green: 28 / 255, blue: 30 / 255)
-    static let cardElevatedTop = Color(red: 44 / 255, green: 44 / 255, blue: 46 / 255)
+    /// Deckende Fläche für Blätter und Hinweise.
+    static let cardPlain = Color(red: 24 / 255, green: 26 / 255, blue: 34 / 255)
+    /// Halbtransparente Grundfläche der Karten, lässt den Seitenverlauf durchscheinen.
+    static let cardBase = Color(red: 16 / 255, green: 18 / 255, blue: 26 / 255).opacity(0.62)
     static let cardLight = Color(red: 245 / 255, green: 245 / 255, blue: 247 / 255).opacity(0.95)
     static let lightPrimary = Color(red: 29 / 255, green: 29 / 255, blue: 31 / 255)
     static let lightSecondary = Color(red: 110 / 255, green: 110 / 255, blue: 115 / 255)
 
-    static let secondaryText = Color(red: 235 / 255, green: 235 / 255, blue: 245 / 255).opacity(0.6)
-    static let separator = Color(red: 84 / 255, green: 84 / 255, blue: 88 / 255).opacity(0.55)
+    static let secondaryText = Color(red: 235 / 255, green: 235 / 255, blue: 245 / 255).opacity(0.64)
+    static let separator = Color.white.opacity(0.09)
 }
 
 /// Hintergrund-Stil einer Widget-Karte.
 enum WidgetCardStyle: Equatable {
-    /// Dunkles Systemgrau (#1C1C1E).
+    /// Halbtransparente dunkle Glasfläche.
     case plain
-    /// Leichter dunkelgrauer Verlauf (z. B. Roborock-Status).
+    /// Glasfläche mit Akzentschimmer (z. B. Roborock-Status).
     case elevated
     /// Farbiger Verlauf (z. B. grünes Strom-Widget „Jetzt“).
     case tinted(Color)
@@ -46,6 +48,7 @@ enum WidgetCardStyle: Equatable {
 /// Einheitliche Widget-Karte mit kontinuierlichen Ecken, festem Seitenverhältnis und optionaler Tipp-Aktion.
 struct WidgetCard<Content: View>: View {
     @Environment(\.widgetGrid) private var grid
+    @State private var hovered = false
 
     let size: WidgetSize
     let style: WidgetCardStyle
@@ -56,7 +59,7 @@ struct WidgetCard<Content: View>: View {
     init(
         size: WidgetSize,
         style: WidgetCardStyle = .plain,
-        padding: CGFloat = 16,
+        padding: CGFloat = 18,
         onTap: (() -> Void)? = nil,
         @ViewBuilder content: () -> Content
     ) {
@@ -71,20 +74,16 @@ struct WidgetCard<Content: View>: View {
         let frame = grid.frame(for: size)
         let shape = RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous)
 
-        ZStack(alignment: .topLeading) {
-            background(shape: shape)
-            content
-                .padding(innerPadding)
-                .frame(width: frame.width, height: frame.height, alignment: .topLeading)
-        }
+        content
+        .padding(innerPadding)
         .frame(width: frame.width, height: frame.height, alignment: .topLeading)
         .foregroundStyle(foregroundColor)
         .clipShape(shape)
-        .overlay {
-            if showsBorder {
-                shape.strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
-            }
-        }
+        .modifier(CardBackground(style: style, radius: grid.cornerRadius))
+        .brightness(hovered && onTap != nil ? 0.025 : 0)
+        .animation(.easeOut(duration: 0.18), value: hovered)
+        .animation(DeckMotion.snappy, value: style)
+        .onHover { hovered = $0 }
         .contentShape(shape)
         .modifier(OptionalTapModifier(onTap: onTap))
     }
@@ -93,56 +92,58 @@ struct WidgetCard<Content: View>: View {
         if case .light = style { return WidgetPalette.lightPrimary }
         return .white
     }
+}
 
-    private var showsBorder: Bool {
-        switch style {
-        case .plain, .elevated: true
-        case .tinted, .light, .clear: false
-        }
-    }
+/// Fläche je Kartenstil. Farbige und helle Karten tragen dieselbe Lichtkante wie die Glasflächen.
+private struct CardBackground: ViewModifier {
+    let style: WidgetCardStyle
+    let radius: CGFloat
 
-    @ViewBuilder
-    private func background(shape: RoundedRectangle) -> some View {
+    func body(content: Content) -> some View {
         switch style {
         case .plain:
-            shape.fill(WidgetPalette.cardPlain)
+            content.cardSurface(radius: radius)
         case .elevated:
-            shape.fill(
-                LinearGradient(
-                    colors: [WidgetPalette.cardElevatedTop, WidgetPalette.cardPlain],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
+            content.cardSurface(radius: radius, tint: WidgetPalette.cyan)
         case .tinted(let color):
-            shape.fill(
-                LinearGradient(
-                    colors: [color, tintedEndColor(for: color)],
-                    startPoint: UnitPoint(x: 0.25, y: 0),
-                    endPoint: UnitPoint(x: 0.75, y: 1)
-                )
-            )
+            content.background { filled([color.mix(with: .black, by: 0.12), color.mix(with: .black, by: 0.62)], glow: color) }
         case .light:
-            shape.fill(WidgetPalette.cardLight)
+            content.background { filled([Color(red: 1, green: 0.97, blue: 0.90), Color(red: 1, green: 0.86, blue: 0.64)], glow: WidgetPalette.orange) }
         case .clear:
-            Color.clear
+            content
         }
     }
 
-    private func tintedEndColor(for color: Color) -> Color {
-        if color == WidgetPalette.green || color == .green {
-            return Color(red: 26 / 255, green: 127 / 255, blue: 58 / 255)
-        }
-        return color.mix(with: .black, by: 0.45)
+    private func filled(_ colors: [Color], glow: Color) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        return shape
+            .fill(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing))
+            .overlay(shape.strokeBorder(
+                LinearGradient(colors: [.white.opacity(0.45), .white.opacity(0.06)], startPoint: .top, endPoint: .bottom),
+                lineWidth: 0.75))
+            .shadow(color: glow.opacity(0.22), radius: 18, y: 8)
     }
 }
 
+/// Karten enthalten eigene Tasten, deshalb eine Tipp-Geste statt eines umschließenden Buttons.
 private struct OptionalTapModifier: ViewModifier {
     let onTap: (() -> Void)?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var taps = 0
 
     func body(content: Content) -> some View {
         if let onTap {
-            content.onTapGesture(perform: onTap)
+            content
+                .keyframeAnimator(initialValue: 1.0, trigger: taps) { view, scale in
+                    view.scaleEffect(scale)
+                } keyframes: { _ in
+                    CubicKeyframe(reduceMotion ? 1 : 0.97, duration: 0.09)
+                    SpringKeyframe(1, duration: 0.35, spring: .snappy)
+                }
+                .onTapGesture {
+                    taps += 1
+                    onTap()
+                }
         } else {
             content
         }
@@ -191,7 +192,7 @@ struct BigValue: View {
             Text(value)
                 .font(.system(size: size, weight: .semibold, design: .rounded))
                 .monospacedDigit()
-                .tracking(-0.5)
+                .tracking(-0.8)
                 .lineLimit(1)
                 .minimumScaleFactor(0.55)
             if let unit {
@@ -225,18 +226,24 @@ struct RingGauge: View {
         VStack(spacing: 6) {
             ZStack {
                 Circle()
-                    .stroke(color.opacity(0.25), lineWidth: lineWidth)
+                    .stroke(color.opacity(0.16), lineWidth: lineWidth)
                 Circle()
                     .trim(from: 0, to: clamped)
-                    .stroke(color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                    .stroke(
+                        LinearGradient(colors: [color.mix(with: .white, by: 0.28), color],
+                                       startPoint: .leading, endPoint: .trailing),
+                        style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
+                    )
                     .rotationEffect(.degrees(-90))
+                    .shadow(color: color.opacity(0.35), radius: 5)
+                    .animation(DeckMotion.value, value: DeckMotion.step(clamped))
                 if let centerSymbol {
                     Image(systemName: centerSymbol)
                         .font(.system(size: diameter * 0.30, weight: .semibold))
                         .foregroundStyle(color)
                 } else if let centerText {
                     Text(centerText)
-                        .font(.system(size: diameter * 0.23, weight: .semibold, design: .rounded))
+                        .font(.system(size: diameter * 0.27, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white)
                         .lineLimit(1)
@@ -323,9 +330,16 @@ struct AreaLineChart: View {
         Path { path in
             guard let first = points.first else { return }
             path.move(to: first)
-            for point in points.dropFirst() {
-                path.addLine(to: point)
-            }
+            Self.addCurve(to: &path, points: points)
+        }
+    }
+
+    /// Weiche Kurve durch alle Messpunkte; waagerechte Stützpunkte verhindern Überschwinger.
+    private static func addCurve(to path: inout Path, points: [CGPoint]) {
+        for (previous, point) in zip(points, points.dropFirst()) {
+            let middle = (previous.x + point.x) / 2
+            path.addCurve(to: point, control1: CGPoint(x: middle, y: previous.y),
+                          control2: CGPoint(x: middle, y: point.y))
         }
     }
 
@@ -333,9 +347,7 @@ struct AreaLineChart: View {
         Path { path in
             guard let first = points.first, let last = points.last else { return }
             path.move(to: first)
-            for point in points.dropFirst() {
-                path.addLine(to: point)
-            }
+            Self.addCurve(to: &path, points: points)
             path.addLine(to: CGPoint(x: last.x, y: height))
             path.addLine(to: CGPoint(x: first.x, y: height))
             path.closeSubpath()
@@ -370,8 +382,12 @@ struct WidgetBarChart: View {
                     VStack(spacing: 6) {
                         Spacer(minLength: 0)
                         RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(color.opacity(item.isDimmed ? 0.45 : 1))
+                            .fill(LinearGradient(colors: [color.mix(with: .white, by: 0.18), color.opacity(0.55)],
+                                                 startPoint: .top, endPoint: .bottom))
+                            .opacity(item.isDimmed ? 0.5 : 1)
+                            .frame(maxWidth: 46)
                             .frame(height: barAreaHeight * CGFloat(ratio))
+                            .animation(DeckMotion.value, value: ratio)
                         Text(item.label)
                             .font(.system(size: 12))
                             .foregroundStyle(WidgetPalette.secondaryText)
@@ -447,13 +463,13 @@ struct CapsuleButton: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .padding(.horizontal, 13)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 9)
             .background(background, in: Capsule())
+            .overlay(Capsule().strokeBorder(.white.opacity(0.10), lineWidth: 0.75))
             .foregroundStyle(foreground)
-            .opacity(isDisabled ? 0.45 : 1)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable(scale: 0.95))
         .disabled(isDisabled || isLoading)
     }
 }
@@ -470,15 +486,17 @@ struct Chip: View {
             Text(title)
                 .font(.system(size: 13, weight: .semibold))
                 .lineLimit(1)
-                .padding(.horizontal, 11)
-                .padding(.vertical, 6)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 8)
                 .background(
                     selected ? accent.opacity(0.25) : Color.white.opacity(0.1),
                     in: Capsule()
                 )
+                .overlay(Capsule().strokeBorder(selected ? accent.opacity(0.6) : .white.opacity(0.08), lineWidth: 0.75))
                 .foregroundStyle(selected ? accent : .white)
+                .animation(DeckMotion.snappy, value: selected)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable(scale: 0.95))
     }
 }
 
@@ -487,6 +505,9 @@ struct VerticalLevelSlider: View {
     @Binding var value: Double
     let range: ClosedRange<Double>
     var label: String
+    /// Ausgeschaltet: neutraler, gedimmter Füllstand statt leuchtender Fläche.
+    var isOn = true
+    var tint: Color = .white
     var onCommit: () -> Void
 
     private var fraction: Double {
@@ -502,17 +523,25 @@ struct VerticalLevelSlider: View {
             let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
             ZStack(alignment: .bottomLeading) {
-                shape.fill(Color.white.opacity(0.12))
+                shape.fill(Color.white.opacity(0.08))
 
                 Rectangle()
-                    .fill(Color.white)
+                    .fill(LinearGradient(
+                        colors: isOn ? [tint.mix(with: .white, by: 0.55), tint]
+                                     : [.white.opacity(0.20), .white.opacity(0.12)],
+                        startPoint: .top, endPoint: .bottom))
+                    .overlay(alignment: .top) {
+                        Capsule().fill(.white.opacity(isOn ? 0.75 : 0.3))
+                            .frame(width: 34, height: 4).padding(.top, 8)
+                    }
                     .frame(height: fillHeight)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
                 Text(label)
                     .font(.system(size: 19, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(fillHeight > 26 ? .black : .white)
+                    .foregroundStyle(isOn && fillHeight > 26 ? .black.opacity(0.8) : .white)
+                    .contentTransition(.numericText())
                     .padding(.leading, 12)
                     .padding(.bottom, 10)
             }
@@ -571,15 +600,5 @@ struct WidgetSectionNotice: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 7)
         .background(color.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-}
-
-// Karten mit inhaltsabhängiger Höhe im selben Raster wie die übrigen Widgets.
-extension View {
-    func deckSurface(_ grid: WidgetGrid) -> some View {
-        let shape = RoundedRectangle(cornerRadius: grid.cornerRadius, style: .continuous)
-        return background(WidgetPalette.cardPlain, in: shape)
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(.white.opacity(0.06), lineWidth: 0.5))
     }
 }

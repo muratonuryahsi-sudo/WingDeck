@@ -54,7 +54,7 @@ struct SystemSection: View {
 
     private func loadContent(for snapshot: SystemSnapshot) -> some View {
         let diameter = ringDiameter
-        let lineWidth: CGFloat = diameter >= 66 ? 7 : 6
+        let lineWidth: CGFloat = diameter >= 84 ? 9 : (diameter >= 66 ? 7 : 6)
 
         let cpuFraction = snapshot.cpuUsage ?? 0
         let cpuCenter = snapshot.cpuUsage.map { Self.percentDigits($0) } ?? "–"
@@ -152,8 +152,8 @@ struct SystemSection: View {
     private var ringDiameter: CGFloat {
         let mediumSize = grid.frame(for: .medium)
         let widthBased = (mediumSize.width - 64) / 4.8
-        let heightBased = mediumSize.height - 96
-        return min(78, max(52, min(widthBased, heightBased)))
+        let heightBased = mediumSize.height - 116
+        return min(96, max(52, min(widthBased, heightBased)))
     }
 
     // MARK: - Netzwerk (Small)

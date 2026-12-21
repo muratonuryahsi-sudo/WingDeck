@@ -124,20 +124,26 @@ struct AudioDeviceControls: View {
             .deckSurface(grid)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.pressable)
         .popover(isPresented: Binding(
             get: { openRoute == route },
             set: { if !$0 && openRoute == route { openRoute = nil } }
         ), arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 8) {
-                if route == .input {
-                    microphoneOptions
-                    Divider()
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Image(systemName: symbol)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 32, height: 32)
+                        .background(tint.opacity(0.85), in: Circle())
+                    Text(title).font(.system(size: 18, weight: .bold))
                 }
                 deviceList(route, selection: selection, tint: tint, title: title)
+                if route == .input { microphoneOptions }
             }
-            .frame(width: 290)
-            .padding(12)
+            .frame(width: 330)
+            .padding(16)
+            .preferredColorScheme(.dark)
         }
         .disabled(route == .output && selection.devices.isEmpty)
         .allowsHitTesting(!isDemo)
@@ -158,7 +164,7 @@ struct AudioDeviceControls: View {
                     Button("OK") { monitor.acknowledge() }
                 }
             }
-            Toggle("iPad automatisch verbinden", isOn: $connection.enabled)
+            optionToggle("iPad automatisch verbinden", symbol: "ipad.landscape", isOn: $connection.enabled)
             if connection.enabled {
                 if connection.status != .idle {
                     Text(connection.status.rawValue).font(.caption).foregroundStyle(.secondary)
@@ -175,9 +181,8 @@ struct AudioDeviceControls: View {
                     }
                 }
             }
-            Toggle("iPad-Pegel im Deck", isOn: $settings.measure)
-            Text("Misst nur, wenn eine andere App das iPad-Mikrofon nutzt und das Deck geöffnet ist. Keine Speicherung oder Übertragung.")
-                .font(.caption).foregroundStyle(.secondary)
+            optionToggle("iPad-Pegel im Deck", symbol: "waveform", isOn: $settings.measure,
+                         note: "Misst nur, wenn eine andere App das iPad-Mikrofon nutzt und das Deck geöffnet ist. Keine Speicherung oder Übertragung.")
             if monitor.signal == .denied && monitor.measure {
                 Button("Mikrofonzugriff erlauben …") {
                     if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone") {
@@ -185,12 +190,29 @@ struct AudioDeviceControls: View {
                     }
                 }
             }
-            Toggle("Internes Mikrofon als Ersatz", isOn: $settings.enabled)
-            Text("Bei USB-Trennung wechselt der Mac-Standardeingang. Apps mit eigener Gerätewahl bleiben unverändert.")
-                .font(.caption).foregroundStyle(.secondary)
+            optionToggle("Internes Mikrofon als Ersatz", symbol: "laptopcomputer", isOn: $settings.enabled,
+                         note: "Bei USB-Trennung wechselt der Mac-Standardeingang. Apps mit eigener Gerätewahl bleiben unverändert.")
         }
         .toggleStyle(.switch)
         .controlSize(.small)
+    }
+
+    private func optionToggle(_ title: String, symbol: String, isOn: Binding<Bool>, note: String? = nil) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 9) {
+                Image(systemName: symbol).foregroundStyle(WidgetPalette.purple).frame(width: 20)
+                Text(title).font(.system(size: 13, weight: .medium))
+                Spacer(minLength: 8)
+                Toggle(title, isOn: isOn).labelsHidden()
+            }
+            if let note {
+                Text(note).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 29)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 10)
+        .background(.white.opacity(0.06), in: .rect(cornerRadius: 12))
     }
 
     private func deviceList(_ route: AudioRoute, selection: AudioSelection, tint: Color, title: String) -> some View {
@@ -217,15 +239,15 @@ struct AudioDeviceControls: View {
                         }
                         .padding(.horizontal, 12)
                         .frame(maxWidth: .infinity, minHeight: 44)
-                        .background(tint.opacity(selected ? 0.14 : 0), in: .rect(cornerRadius: 10))
+                        .background(selected ? tint.opacity(0.22) : Color.white.opacity(0.05), in: .rect(cornerRadius: 12))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(.pressable)
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
         }
-        .frame(width: 290, height: CGFloat(min(6, selection.devices.count)) * 48)
+        .frame(height: CGFloat(min(6, selection.devices.count)) * 48)
     }
 }
 

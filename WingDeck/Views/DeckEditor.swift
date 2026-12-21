@@ -35,6 +35,7 @@ struct DeckEditor: View {
                 editor
             }
         }
+        .buttonStyle(.dialog)
         .padding(14)
         .onChange(of: draft != original || pendingSelection) { edited = draft != original || pendingSelection }
         .onChange(of: draft) { if draft != original { message = "" } }
@@ -49,7 +50,7 @@ struct DeckEditor: View {
                 Text("\(draft.buttons.count) Tasten").foregroundStyle(.secondary)
                 Spacer()
                 Button { adding = true } label: { Label("Taste hinzufügen", systemImage: "plus") }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.dialogProminent)
             }
             HStack(spacing: 14) {
                 overview
@@ -70,7 +71,7 @@ struct DeckEditor: View {
                 Button(store.config == original ? "Verwerfen" : "Neu laden") { reset() }
                     .disabled(draft == original && store.config == original && message.isEmpty)
                 Button("Speichern") { save() }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.dialogProminent)
                     .disabled(original == draft || store.error != nil || store.isDemoMode ||
                               draft.buttons.contains { $0.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })
             }
@@ -87,7 +88,7 @@ struct DeckEditor: View {
             HStack {
                 TextField("Neue Gruppe", text: $groupName).textFieldStyle(.roundedBorder)
                     .onSubmit { move(to: groupName) }
-                Button("Verschieben") { move(to: groupName) }.buttonStyle(.borderedProminent)
+                Button("Verschieben") { move(to: groupName) }.buttonStyle(.dialogProminent)
                     .disabled(groupName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
             ScrollView {
@@ -167,7 +168,7 @@ struct DeckEditor: View {
                                     if target == end { Text("Am Ende einfügen").font(.caption) }
                                 }
                                 .padding(.horizontal, 6).frame(height: 22)
-                                .background(target == end ? Color.accentColor.opacity(0.35) : .clear, in: .rect(cornerRadius: 6))
+                                .background(target == end ? WidgetPalette.indigo.opacity(0.35) : .clear, in: .rect(cornerRadius: 6))
                                 .background(measure(end))
                                 ForEach(0..<((indices.count + 3) / 4), id: \.self) { row in
                                     HStack(spacing: 8) {
@@ -227,8 +228,8 @@ struct DeckEditor: View {
             Text(button.title).font(.caption).lineLimit(1)
         }
         .frame(maxWidth: .infinity, minHeight: 65)
-        .background(highlight || selected == index ? Color.accentColor.opacity(0.18) : .white.opacity(0.05), in: .rect(cornerRadius: 14))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(highlight || selected == index ? Color.accentColor : .white.opacity(0.06), lineWidth: highlight ? 2 : 1))
+        .background(highlight || selected == index ? WidgetPalette.indigo.opacity(0.18) : .white.opacity(0.05), in: .rect(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(highlight || selected == index ? WidgetPalette.indigo : .white.opacity(0.06), lineWidth: highlight ? 2 : 1))
         .opacity(active ? 0.35 : 1)
         .background(measure(slot))
         .contentShape(Rectangle())
@@ -258,9 +259,9 @@ struct DeckEditor: View {
             } else {
                 Image(systemName: button.symbol ?? "square.grid.2x2")
                     .font(.system(size: size * 0.52, weight: .medium))
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(.white.opacity(0.86))
                     .frame(width: size, height: size)
-                    .background(Color.accentColor.opacity(0.12), in: Circle())
+                    .background(.white.opacity(0.13), in: Circle())
             }
         }.frame(width: size, height: size)
         .task(id: DeckIconLookup.cacheKey(for: button)) { icons.loadIfNeeded(for: button) }
@@ -272,7 +273,10 @@ struct DeckEditor: View {
             Text("Beschriftung").font(.headline)
             TextField("Name", text: Binding(get: { button.title }, set: { value in
                 if draft.buttons.indices.contains(index) { draft.buttons[index].title = value }
-            })).textFieldStyle(.roundedBorder)
+            }))
+            .textFieldStyle(.plain)
+            .padding(.horizontal, 12).frame(height: 34)
+            .background(.white.opacity(0.08), in: .rect(cornerRadius: 10))
         }
         VStack(alignment: .leading) {
             Text("Gruppe").font(.headline)

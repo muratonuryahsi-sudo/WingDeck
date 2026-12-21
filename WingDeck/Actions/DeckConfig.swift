@@ -283,13 +283,21 @@ extension DeckConfig {
         buttons.indices.filter { buttons[$0].resolvedGroup == group }
     }
 
-    mutating func moveButton(_ index: Int, by offset: Int) -> Int {
-        let indices = positions(in: buttons[index].resolvedGroup)
-        guard let position = indices.firstIndex(of: index),
-              indices.indices.contains(position + offset) else { return index }
-        let next = indices[position + offset]
-        buttons.swapAt(index, next)
-        return next
+    /// Die Zielposition ist die endgültige Position innerhalb der Gruppe.
+    /// Bei gemischter JSON-Reihenfolge bleiben die Plätze anderer Gruppen unverändert.
+    mutating func place(_ source: Int, in group: String, at position: Int) -> Int {
+        guard buttons.indices.contains(source), !group.isEmpty else { return source }
+        let sameGroup = buttons[source].resolvedGroup == group
+        let count = positions(in: group).count
+        guard position >= 0, position < count + (sameGroup ? 0 : 1) else { return source }
+        let index = sameGroup ? source : assign(source, to: group)
+        let slots = positions(in: group)
+        guard let start = slots.firstIndex(of: index), start != position else { return index }
+        let step = start < position ? 1 : -1
+        for offset in stride(from: start, to: position, by: step) {
+            buttons.swapAt(slots[offset], slots[offset + step])
+        }
+        return slots[position]
     }
 
     mutating func assign(_ index: Int, to group: String) -> Int {

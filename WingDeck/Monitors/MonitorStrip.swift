@@ -71,16 +71,21 @@ struct MonitorStrip: View {
 
     private func controls(_ screen: DisplayLevels) -> some View {
         let active = store.activeScene(for: screen)
+        let isSilent = store.unreachable.contains(screen.id)
         return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(screen.name).font(.system(size: 14, weight: .bold)).minimumScaleFactor(0.75)
                 HStack(spacing: 5) {
-                    Image(systemName: "sun.max")
-                    Text(screen.values["luminance"].map { String($0) } ?? "–").monospacedDigit()
-                    if active == nil && !store.saving { Text("· Manuell") }
+                    if isSilent {
+                        Text("Antwortet nicht").foregroundStyle(WidgetPalette.orange)
+                    } else {
+                        Image(systemName: "sun.max")
+                        Text(screen.values["luminance"].map { String($0) } ?? "–").monospacedDigit()
+                        if active == nil && !store.saving { Text("· Manuell") }
+                    }
                 }.font(.caption).foregroundStyle(WidgetPalette.secondaryText)
             }.frame(maxWidth: 154, alignment: .leading)
-            ForEach(MonitorScene.allCases, id: \.self) { scene in
+            if isSilent { reconnectHint } else { ForEach(MonitorScene.allCases, id: \.self) { scene in
                 let selected = active == scene
                 let tint: Color = scene == .work ? WidgetPalette.cyan : (scene == .gaming ? .purple : WidgetPalette.orange)
                 Button { store.select(scene, on: screen.id) } label: {
@@ -98,7 +103,21 @@ struct MonitorStrip: View {
                 .accessibilityLabel(screen.name + " " + scene.rawValue)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .disabled(screen.values["luminance"] == nil)
-            }
+            } }
         }.lineLimit(1).frame(maxWidth: .infinity)
+    }
+
+    private var reconnectHint: some View {
+        HStack(spacing: 10) {
+            Text("Kabel neu stecken oder Monitor kurz vom Strom trennen.")
+                .font(.system(size: 12)).foregroundStyle(WidgetPalette.secondaryText)
+                .lineLimit(2).minimumScaleFactor(0.85)
+            Spacer(minLength: 0)
+            Button { Task { await store.refresh() } } label: {
+                Text("Erneut versuchen").font(.system(size: 12, weight: .semibold))
+                    .padding(.horizontal, 12).frame(height: 34)
+                    .background(.white.opacity(0.12), in: Capsule())
+            }.fixedSize()
+        }.frame(maxWidth: .infinity, minHeight: 52)
     }
 }

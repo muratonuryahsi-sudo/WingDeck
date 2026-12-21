@@ -97,6 +97,7 @@ struct DeckView: View {
             }
             .environment(\.widgetGrid, grid)
             .environment(modals)
+            .environment(monitorStore)
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .foregroundStyle(.white)

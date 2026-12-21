@@ -16,7 +16,7 @@ final class MonitorStore {
     var linked = false
     private(set) var profiles: [String: Snapshot] = [:]
     @ObservationIgnored private var pending: [Address: Int] = [:]
-    @ObservationIgnored private var confirmed: Snapshot = [:]
+    private var confirmed: Snapshot = [:]
     @ObservationIgnored private var writer: Task<Void, Never>?
     @ObservationIgnored private var reloadRequested = false
     private let folder: URL
@@ -118,7 +118,7 @@ final class MonitorStore {
         do {
             try persist(copy, at: presets)
             profiles[name] = copy[name]
-            notice = "„\(name)“ gespeichert"
+            notice = name == "Tag" ? "Arbeitsprofil für den Farbabgleich gespeichert" : "„\(name)“ gespeichert"
         } catch { self.error = error.localizedDescription }
     }
 
@@ -188,5 +188,59 @@ final class MonitorStore {
             }
         }
         notice = error == nil ? "Änderungen bestätigt" : "Werte neu lesen"
+    }
+}
+
+enum MonitorScene: String, CaseIterable {
+    case work = "Arbeit", gaming = "Gaming", film = "Film"
+
+    var brightness: Double {
+        switch self { case .work: 0; case .gaming: 0.1; case .film: -0.18 }
+    }
+
+    var midtones: Int {
+        switch self { case .work: 0; case .gaming: 4; case .film: -4 }
+    }
+}
+
+extension MonitorStore {
+    // „Tag“ bleibt der Dateischlüssel für das bisherige, pro Gerät abgestimmte Profil.
+    func targets(_ scene: MonitorScene, for screen: DisplayLevels) -> [String: Int] {
+        var result = profiles["Original"]?[screen.id] ?? [:]
+        result.merge(profiles["Tag"]?[screen.id] ?? [:]) { _, saved in saved }
+        for (key, value) in result {
+            let maximum = screen.limits[key] ?? 0
+            let offset = switch key {
+            case "luminance": Int((Double(maximum) * scene.brightness).rounded())
+            case "midtones": scene.midtones
+            default: 0
+            }
+            result[key] = screen.target(min(maximum, max(0, value)) + offset, for: key)
+        }
+        return result
+    }
+
+    func activeScene(for screen: DisplayLevels) -> MonitorScene? {
+        guard screen.values["luminance"] != nil, screen.values.count == screen.limits.count,
+              confirmed[screen.id] == screen.values else { return nil }
+        return MonitorScene.allCases.first { targets($0, for: screen) == screen.values }
+    }
+
+    func select(_ scene: MonitorScene, on id: String) {
+        guard !loading, let screen = screens.first(where: { $0.id == id }),
+              screen.values["luminance"] != nil else { return }
+        for (key, value) in targets(scene, for: screen) { enqueue(id, key, value) }
+    }
+
+    var canMatch: Bool {
+        screens.count >= 2 && screens.allSatisfy { screen in
+            guard let saved = profiles["Tag"]?[screen.id], saved["luminance"] != nil else { return false }
+            return saved.keys.allSatisfy { screen.values[$0] != nil }
+        }
+    }
+
+    func matchColors() {
+        guard canMatch else { return }
+        for screen in screens { select(.work, on: screen.id) }
     }
 }

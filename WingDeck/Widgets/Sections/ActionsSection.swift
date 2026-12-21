@@ -127,6 +127,7 @@ struct ActionsSection: View {
         let keyLayout = DeckKeyLayout(grid: grid, availableHeight: availableHeight)
         let groups = store.config.groupedButtons()
 
+        let monitorGroup = groups.first { $0.name.lowercased() == "system" } ?? groups.first
         let rows = DeckArea.visible(in: groups).flatMap { area in
             keyLayout.rows(groups.filter { DeckArea.area(for: $0) == area })
         }
@@ -161,7 +162,7 @@ struct ActionsSection: View {
             ForEach(rows, id: \.first?.id) { row in
                 HStack(alignment: .top, spacing: grid.spacing) {
                     ForEach(row) { group in
-                        DeckGroupCard(group: group, layout: keyLayout, keyHeight: keyHeight, extraInset: extraInset,
+                        DeckGroupCard(group: group, showsDisplays: !store.isDemoMode && group.id == monitorGroup?.id, layout: keyLayout, keyHeight: keyHeight, extraInset: extraInset,
                                       runner: runner, onError: showActionError)
                             .frame(width: keyLayout.groupWidth(group, in: row))
                     }
@@ -408,7 +409,9 @@ private struct NowPlayingCard: View {
 private struct DeckGroupCard: View {
     @Environment(\.widgetGrid) private var grid
 
+    @Environment(ModalPresenter.self) private var modals
     let group: DeckButtonGroup
+    let showsDisplays: Bool
     let layout: DeckKeyLayout
     let keyHeight: CGFloat
     let extraInset: CGFloat
@@ -421,7 +424,26 @@ private struct DeckGroupCard: View {
         // Statuszeile für die ganze Gruppe reservieren, damit Symbole einer Reihe auf gleicher Höhe stehen.
         let reservesStatus = group.buttons.contains(where: DeckKey.hasLiveState)
         VStack(alignment: .leading, spacing: 10) {
-            WidgetLabel(title: group.name, symbol: Self.symbol(for: group.name))
+            HStack(spacing: 4) {
+                WidgetLabel(title: group.name, symbol: Self.symbol(for: group.name))
+                if showsDisplays {
+                    Spacer(minLength: 0)
+                    Button { modals.showMonitors = true } label: {
+                        ViewThatFits(in: .horizontal) {
+                            Label("Monitore", systemImage: "display.2")
+                            Image(systemName: "display.2")
+                        }
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(WidgetPalette.cyan)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(WidgetPalette.cyan.opacity(0.13), in: Capsule())
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Monitore einstellen")
+                    .padding(.vertical, -7)
+                }
+            }
 
             LazyVGrid(columns: columns, spacing: DeckKeyLayout.spacing) {
                 ForEach(Array(group.buttons.enumerated()), id: \.offset) { _, button in

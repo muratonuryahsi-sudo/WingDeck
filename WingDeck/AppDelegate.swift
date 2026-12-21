@@ -118,6 +118,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Helfer und Hintergrund-Scans beim Beenden sauber stoppen.
     func applicationWillTerminate(_ notification: Notification) {
+        MonitorCurves.shared.restore()
         agents.stop()
         pullRequests.stop()
         plugs.stop()

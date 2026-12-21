@@ -27,6 +27,7 @@ final class ModalPresenter {
 
     var plugConfirmation: PlugConfirmation?
     var robotStartConfirmation = false
+    var showMonitors = false
     var saveLightPreset = false
     var prMergeConfirmation: PRMergeConfirmation?
     var prApproveConfirmation: PullRequest?
@@ -34,6 +35,7 @@ final class ModalPresenter {
     var hasActiveModal: Bool {
         plugConfirmation != nil
             || robotStartConfirmation
+            || showMonitors
             || saveLightPreset
             || prMergeConfirmation != nil
             || prApproveConfirmation != nil
@@ -42,6 +44,7 @@ final class ModalPresenter {
     func dismissAll() {
         plugConfirmation = nil
         robotStartConfirmation = false
+        showMonitors = false
         saveLightPreset = false
         prMergeConfirmation = nil
         prApproveConfirmation = nil

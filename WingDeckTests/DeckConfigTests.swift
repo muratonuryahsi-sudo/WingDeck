@@ -348,3 +348,12 @@ extension DeckDirectoryTests {
     """
     #expect(WebsiteArtwork.candidates(html, origin: origin).map(\.path) == ["/assets/touch.png", "/normal.png", "/tiny.ico"])
 }
+
+@Test func keineAutomatischeAbfrageLokalerAdressen() throws {
+    for value in ["https://127.0.0.1", "https://[::1]", "https://printer.local", "https://internal", "https://example.org:8080"] {
+        let url = try #require(URL(string: value))
+        #expect(!WebsiteArtwork.supportsDiscovery(url))
+    }
+    let website = try #require(URL(string: "https://example.org/"))
+    #expect(WebsiteArtwork.supportsDiscovery(website))
+}

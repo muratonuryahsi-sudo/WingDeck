@@ -2,6 +2,14 @@ import Foundation
 import ImageIO
 
 nonisolated enum WebsiteArtwork {
+    static func supportsDiscovery(_ url: URL) -> Bool {
+        guard url.scheme == "https", url.port == nil || url.port == 443,
+              let host = url.host?.lowercased(), host.contains("."), !host.contains(":"),
+              let suffix = host.split(separator: ".").last, suffix.contains(where: \.isLetter),
+              !["local", "lan", "home", "localhost", "internal", "arpa"].contains(String(suffix)) else { return false }
+        return true
+    }
+
     static func allowed(_ url: URL, origin: URL) -> Bool {
         guard url.user == nil, url.password == nil, url.port == origin.port,
               let host = origin.host?.lowercased(), let candidate = url.host?.lowercased(),
@@ -58,9 +66,10 @@ nonisolated enum WebsiteArtwork {
         let origin: URL
         init(_ origin: URL) { self.origin = origin }
         func urlSession(_ session: URLSession, task: URLSessionTask,
-                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? {
-            guard let url = request.url, WebsiteArtwork.allowed(url, origin: origin) else { return nil }
-            return request
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            guard let url = request.url, WebsiteArtwork.allowed(url, origin: origin) else { completionHandler(nil); return }
+            completionHandler(request)
         }
     }
 

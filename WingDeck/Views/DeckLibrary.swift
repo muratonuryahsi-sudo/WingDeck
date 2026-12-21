@@ -217,7 +217,6 @@ struct DeckLibrary: View {
     @ViewBuilder private var linkForm: some View {
         if let request = webRequest {
             HStack {
-                Button { webRequest = nil } label: { Label("Zur Suche", systemImage: "chevron.left") }
                 Text("DuckDuckGo · Treffer antippen und Adresse prüfen").font(.callout).foregroundStyle(.secondary)
                 Spacer()
             }

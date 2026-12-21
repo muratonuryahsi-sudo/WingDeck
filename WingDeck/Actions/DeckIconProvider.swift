@@ -182,6 +182,7 @@ final class DeckIconProvider {
         let defaults = DeckIconLookup.faviconCandidates(for: urlString)
         guard let first = defaults.first else { return nil }
         let origin = first.deletingLastPathComponent()
+        guard WebsiteArtwork.supportsDiscovery(origin) else { return nil }
         let found = await Task.detached(priority: .utility) { () -> CGImage? in
             var best: CGImage?
             var urls = defaults

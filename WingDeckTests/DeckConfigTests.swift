@@ -203,6 +203,11 @@ struct DeckEditorTests {
         try old.write(to: url)
         #expect(throws: DeckConfigStore.EditError.self) { try store.save(.default, replacing: new) }
         #expect(try Data(contentsOf: url) == old)
+        let optional = Data(#"{"version":1,"buttons":[{"title":"Test","group":null,"action":{"type":"app","value":"Test"}}]}"#.utf8)
+        try optional.write(to: url)
+        store.load()
+        try store.save(new, replacing: store.config)
+        #expect(store.config == new)
         let extended = Data(#"{"version":1,"buttons":[],"future":true}"#.utf8)
         try extended.write(to: url)
         store.load()

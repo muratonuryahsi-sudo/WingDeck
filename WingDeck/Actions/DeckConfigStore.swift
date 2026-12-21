@@ -137,8 +137,22 @@ extension DeckConfigStore {
         // Unbekannte Erweiterungen beim erneuten Kodieren nicht unbemerkt löschen.
         let encoded = try DeckConfig.encoder.encode(original)
         guard original.version == 1, draft.version == original.version,
-              let source = try JSONSerialization.jsonObject(with: current) as? NSDictionary,
-              source.isEqual(try JSONSerialization.jsonObject(with: encoded)) else { throw EditError.unsupported }
+              var source = try JSONSerialization.jsonObject(with: current) as? [String: Any],
+              var buttons = source["buttons"] as? [[String: Any]] else { throw EditError.unsupported }
+        // Codable lässt optionale Felder mit null beim Schreiben aus.
+        for i in buttons.indices {
+            for key in ["symbol", "color", "group", "icon"] where buttons[i][key] is NSNull {
+                buttons[i][key] = nil
+            }
+            if var action = buttons[i]["action"] as? [String: Any], action["device"] is NSNull {
+                action["device"] = nil
+                buttons[i]["action"] = action
+            }
+        }
+        source["buttons"] = buttons
+        guard (source as NSDictionary).isEqual(try JSONSerialization.jsonObject(with: encoded)) else {
+            throw EditError.unsupported
+        }
         let data = try DeckConfig.encoder.encode(draft)
         try current.write(to: url.appendingPathExtension("bak"), options: .atomic)
         guard try Data(contentsOf: url) == current else { throw EditError.changed }

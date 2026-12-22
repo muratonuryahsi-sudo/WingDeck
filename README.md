@@ -85,6 +85,12 @@ Tests:
 xcodebuild -project WingDeck.xcodeproj -scheme WingDeck -destination 'platform=macOS' -only-testing:WingDeckTests test
 ```
 
+## Schlaf-Timer
+
+Der Mond oben in der Leiste öffnet den Schlaf-Timer: 15 bis 120 Minuten antippen oder eine eigene Zeit ab einer Minute einstellen, danach pausiert WingDeck die laufende Wiedergabe, schaltet die Bildschirme aus und versetzt den Mac in den Ruhezustand, auch wenn andere Apps ihn wach halten. Die Restzeit steht auf jeder Seite in der Leiste. In der letzten Minute erscheint der Dialog von selbst, ein Tipp verlängert um 15 Minuten. Geht der Mac vorher in den Ruhezustand oder wird WingDeck beendet, verfällt der Timer.
+
+Zum Ausprobieren ohne Ruhezustand (Debug-Build): `-demo -schlafprobe`. Der Timer startet sofort und läuft rund eine Minute, die Wiedergabe wird echt pausiert.
+
 ## Monitore im Deck
 
 „System → Monitore“ öffnet die Regler. Fehlt die Gruppe System, erscheint die Taste in der ersten Gruppe. Für die Hardwarewerte benötigt WingDeck m1ddc 1.3.3 oder neuer in /opt/homebrew/bin oder /usr/local/bin sowie DDC/CI am Bildschirm. Nicht verfügbare Regler bleiben gesperrt. Der Bildmodus des Monitors kann die Wirkung einzelner Regler einschränken.

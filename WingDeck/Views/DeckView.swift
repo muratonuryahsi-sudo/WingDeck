@@ -27,7 +27,10 @@ struct DeckView: View {
     @Environment(RobotStore.self) private var robot
     @Environment(LightController.self) private var light
     @Environment(DeckLiveState.self) private var liveState
+    @Environment(SleepTimer.self) private var sleepTimer
     @State private var showsSettings = false
+    /// Die Warnung der letzten Minute je Countdown nur einmal zeigen.
+    @State private var sleepWarningShown = false
     let runner: ActionRunner
 
     private let navigation = DeckNavigation.shared
@@ -91,7 +94,10 @@ struct DeckView: View {
                 .simultaneousGesture(pageSwipeGesture)
 
                 floatingBar
-                    .padding(.trailing, clock.barInset(onDeck: navigation.activePage == .deck))
+                    .padding(.trailing, clock.barInset(
+                        onDeck: navigation.activePage == .deck,
+                        sleepWidth: sleepTimer.countdown == nil ? 38 : SleepTimerBarButton.activeWidth
+                    ))
                     .padding(.top, 14)
                     .padding(.horizontal, grid.margin)
 
@@ -138,6 +144,21 @@ struct DeckView: View {
         .onChange(of: navigation.activePage) { _, page in
             liveState.setActive(page == .deck)
             previousPage = page
+        }
+        // In der letzten Minute von selbst erscheinen, damit ein Tipp zum Verlängern reicht.
+        // Ist gerade ein anderer Dialog offen, folgt sie nach dessen Schließen.
+        .onChange(of: sleepTimer.isWarning) { sleepWarningShown = modals.showSleepTimer }
+        .onChange(of: sleepTimer.isWarning && !modals.hasActiveModal && !showsSettings) { _, free in
+            guard free, !sleepWarningShown else { return }
+            sleepWarningShown = true
+            withAnimation(DeckMotion.present) { modals.showSleepTimer = true }
+        }
+        .onChange(of: sleepTimer.isFallingAsleep) { _, falling in
+            // Nach dem Aufwachen soll kein alter Dialog stehen, außer es ging etwas schief.
+            withAnimation(DeckMotion.present) {
+                if falling { modals.dismissAll() }
+                modals.showSleepTimer = falling || sleepTimer.error != nil
+            }
         }
         .onDisappear {
             liveState.setActive(false)
@@ -221,6 +242,10 @@ struct DeckView: View {
                 .clipShape(Capsule())
                 .floatingGlass(in: Capsule())
                 .animation(DeckMotion.snappy, value: navigation.activeSection)
+            }
+
+            SleepTimerBarButton(size: buttonSize) {
+                withAnimation(DeckMotion.snappy) { modals.showSleepTimer = true }
             }
 
             Button {
@@ -307,6 +332,12 @@ struct DeckView: View {
         if modals.showMonitors {
             MonitorPanel(store: monitorStore) {
                 withAnimation(DeckMotion.snappy) { modals.showMonitors = false }
+            }
+            .transition(.opacity)
+        }
+        if modals.showSleepTimer {
+            SleepTimerPanel {
+                withAnimation(DeckMotion.snappy) { modals.showSleepTimer = false }
             }
             .transition(.opacity)
         }

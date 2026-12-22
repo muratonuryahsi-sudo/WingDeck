@@ -90,6 +90,30 @@ struct MonitorTests {
         #expect(store.profiles["Tag"]?[first]?["contrast"] == 50)
     }
 
+    @Test func haengendeLeitungNurEinmalAbwarten() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var attempts = 0
+        var stuck = true
+        let store = MonitorStore(folder: folder) { args in
+            if args.count == 2 { return "[1] LG (\(first))\n[2] ZOWIE (\(second))" }
+            if stuck, args[1] == "uuid=" + second {
+                attempts += 1
+                throw DDCError.timeout
+            }
+            return args[2] == "max" ? "100" : "50"
+        }
+        await store.refresh()
+        #expect(attempts == 1)
+        #expect(store.unreachable == [second])
+        #expect(store.error?.contains("ZOWIE") == true)
+        #expect(store.screens.first?.values["luminance"] == 50)
+        stuck = false
+        await store.refresh()
+        #expect(store.unreachable.isEmpty)
+        #expect(store.screens.last?.values["luminance"] == 50)
+    }
+
     private func waitForWrites(_ store: MonitorStore) async throws {
         for _ in 0..<150 where store.saving { try await Task.sleep(for: .milliseconds(20)) }
         #expect(!store.saving)

@@ -96,13 +96,14 @@ struct ClaudeSessionReaderTests {
             #"{"type":"assistant","timestamp":"2026-12-13T17:00:10.000Z","cwd":"/tmp/demo/ProjektBeta","message":{"role":"assistant","model":"claude-sonnet-4-6","stop_reason":"end_turn","content":[{"type":"text","text":"Fertig."}]}}"#,
         ].joined(separator: "\n")
         let data = Data(lines.utf8)
+        let lastMessage = try #require(AgentDateParser.parseISO8601("2026-12-13T17:00:10.000Z"))
 
         // Unter 20 s nach letzter Änderung: noch im Zug (arbeitet).
         let fresh = try #require(ClaudeSessionReader.parseSession(
             id: "sess-wait",
             tailData: data,
-            fileModifiedAt: baseNow.addingTimeInterval(-10),
-            now: baseNow
+            fileModifiedAt: lastMessage,
+            now: lastMessage.addingTimeInterval(10)
         ))
         #expect(fresh.state == .working)
         #expect(fresh.title == "Kurze Frage")
@@ -111,8 +112,8 @@ struct ClaudeSessionReaderTests {
         let waiting = try #require(ClaudeSessionReader.parseSession(
             id: "sess-wait",
             tailData: data,
-            fileModifiedAt: baseNow.addingTimeInterval(-45),
-            now: baseNow
+            fileModifiedAt: lastMessage,
+            now: lastMessage.addingTimeInterval(45)
         ))
         #expect(waiting.state == .waiting)
 
@@ -120,10 +121,80 @@ struct ClaudeSessionReaderTests {
         let finished = try #require(ClaudeSessionReader.parseSession(
             id: "sess-wait",
             tailData: data,
-            fileModifiedAt: baseNow.addingTimeInterval(-180),
-            now: baseNow
+            fileModifiedAt: lastMessage,
+            now: lastMessage.addingTimeInterval(180)
         ))
         #expect(finished.state == .finished)
+    }
+
+    /// Beim bloßen Öffnen hängt Claude Code Metazeilen ohne Zeitstempel an; das ist keine Aktivität.
+    @Test func geoeffneteSitzungOhneEingabeBleibtBeendet() throws {
+        let old = [
+            #"{"type":"user","timestamp":"2026-12-13T14:00:00.000Z","message":{"role":"user","content":"Kurze Frage"}}"#,
+            #"{"type":"assistant","timestamp":"2026-12-13T14:00:10.000Z","message":{"role":"assistant","stop_reason":"end_turn","content":[{"type":"text","text":"Fertig."}]}}"#,
+            #"{"type":"mode","mode":"normal"}"#,
+            #"{"type":"api-request-route"}"#,
+        ]
+        for age in [5.0, 45.0] {
+            let session = try #require(ClaudeSessionReader.parseSession(
+                id: "sess-open",
+                tailData: Data(old.joined(separator: "\n").utf8),
+                fileModifiedAt: baseNow.addingTimeInterval(-age),
+                now: baseNow
+            ))
+            #expect(session.state == .finished)
+            #expect(session.updatedAt == AgentDateParser.parseISO8601("2026-12-13T14:00:10.000Z"))
+        }
+
+        // Erst die abgeschickte Eingabe macht die Sitzung aktiv.
+        let stamp = baseNow.addingTimeInterval(-3).ISO8601Format()
+        let prompt = #"{"type":"user","timestamp":"\#(stamp)","message":{"role":"user","content":"Weiter"}}"#
+        let active = try #require(ClaudeSessionReader.parseSession(
+            id: "sess-open",
+            tailData: Data((old + [prompt]).joined(separator: "\n").utf8),
+            fileModifiedAt: baseNow,
+            now: baseNow
+        ))
+        #expect(active.state == .working)
+    }
+
+    @Test func alterSubagentBleibtBeimOeffnenBeendet() throws {
+        let sub = try #require(ClaudeSessionReader.parseSubagent(
+            id: "agent-alt",
+            parentID: "claude:sess-open",
+            metaData: Data(#"{"description":"Alt","finished":false}"#.utf8),
+            jsonlTailData: Data([
+                #"{"type":"assistant","timestamp":"2026-12-13T14:00:10.000Z","message":{"role":"assistant","content":[]}}"#,
+                #"{"type":"api-request","timestamp":"2026-12-13T16:39:59.000Z"}"#,
+            ].joined(separator: "\n").utf8),
+            project: nil,
+            projectPath: nil,
+            fileModifiedAt: baseNow,
+            now: baseNow
+        ))
+        #expect(sub.state == .finished)
+        #expect(sub.updatedAt == AgentDateParser.parseISO8601("2026-12-13T14:00:10.000Z"))
+    }
+
+    @Test func neueSitzungOhneEingabeErscheintNicht() {
+        let meta = Data(#"{"type":"mode","mode":"normal"}"#.utf8)
+        #expect(ClaudeSessionReader.parseSession(
+            id: "sess-leer", tailData: meta, headData: meta, fileModifiedAt: baseNow, now: baseNow
+        ) == nil)
+    }
+
+    @Test func scanLaesstNurGeoeffneteAlteSitzungWeg() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let project = root.appending(path: "projekt")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let now = Date()
+        for (name, age) in [("alt", 48 * 3600.0), ("neu", 5.0)] {
+            let stamp = now.addingTimeInterval(-age).ISO8601Format()
+            let line = #"{"type":"user","timestamp":"\#(stamp)","message":{"role":"user","content":"Hallo"}}"#
+            try Data((line + "\n" + #"{"type":"mode"}"#).utf8).write(to: project.appending(path: "\(name).jsonl"))
+        }
+        #expect(ClaudeSessionReader.scan(rootDirectory: root, now: now).map(\.id) == ["claude:neu"])
     }
 
     @Test func parstSubagentMetaUndVerlauf() throws {

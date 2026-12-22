@@ -62,7 +62,7 @@ nonisolated enum ClaudeSessionReader {
                     customTitle: customTitle,
                     fileModifiedAt: modifiedAt,
                     now: now
-                ) {
+                ), session.updatedAt >= cutoff {
                     sessions.append(session)
                     let subagents = scanSubagents(
                         in: sessionFolder.appendingPathComponent("subagents", isDirectory: true),
@@ -99,6 +99,9 @@ nonisolated enum ClaudeSessionReader {
     }
 
     /// Parst eine Claude-Code-Sitzung aus Kopf-/Enddaten der JSONL-Datei.
+    ///
+    /// Maßgeblich ist die letzte Nachricht, nicht das Änderungsdatum der Datei: Claude Code
+    /// schreibt schon beim bloßen Öffnen Metazeilen. Ohne jede Nachricht gibt es keine Sitzung.
     static func parseSession(
         id: String,
         tailData: Data,
@@ -111,6 +114,8 @@ nonisolated enum ClaudeSessionReader {
         var earliestDate: Date?
         var firstUserMessage: String?
         var inlineCustomTitle: String?
+        var sawConversation = false
+        var lastConversationDate: Date?
 
         // Zuerst den Dateianfang für Startzeit, cwd und erste Nutzerzeile prüfen.
         if let headData {
@@ -128,6 +133,7 @@ nonisolated enum ClaudeSessionReader {
                 if firstUserMessage == nil, let userText = extractUserText(from: dict) {
                     firstUserMessage = userText
                 }
+                if isConversation(dict) { sawConversation = true }
             }
         }
 
@@ -135,12 +141,9 @@ nonisolated enum ClaudeSessionReader {
         var activities: [AgentActivity] = []
         var lastConversationRole: String?
         var lastAssistantHasToolUse = false
-        var sawAnyValidJSON = false
 
         for line in TailFileReader.lines(from: tailData) {
             guard let dict = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] else { continue }
-            sawAnyValidJSON = true
-
             let eventDate = (dict["timestamp"] as? String).flatMap(AgentDateParser.parseISO8601)
             if let eventDate {
                 if earliestDate == nil || eventDate < earliestDate! { earliestDate = eventDate }
@@ -156,6 +159,11 @@ nonisolated enum ClaudeSessionReader {
 
             if firstUserMessage == nil, let userText = extractUserText(from: dict) {
                 firstUserMessage = userText
+            }
+
+            if isConversation(dict) {
+                sawConversation = true
+                if let eventDate { lastConversationDate = eventDate }
             }
 
             let eventType = dict["type"] as? String
@@ -179,9 +187,11 @@ nonisolated enum ClaudeSessionReader {
             }
         }
 
-        guard sawAnyValidJSON else { return nil }
+        guard sawConversation else { return nil }
 
-        let age = now.timeIntervalSince(fileModifiedAt)
+        // Ohne Nachricht im Dateiende (einzelne Zeile größer als der Lesebereich) bleibt nur das Änderungsdatum.
+        let updatedAt = lastConversationDate ?? fileModifiedAt
+        let age = now.timeIntervalSince(updatedAt)
         let state: AgentState
         if age > ReaderLimits.activeWindow {
             state = .finished
@@ -200,8 +210,7 @@ nonisolated enum ClaudeSessionReader {
             ?? "Claude Code"
 
         let recentActivities = Array(activities.suffix(ReaderLimits.maxActivities).reversed())
-        let startedAt = earliestDate ?? fileModifiedAt
-        let updatedAt = fileModifiedAt
+        let startedAt = earliestDate ?? updatedAt
 
         return AgentSession(
             id: "claude:\(id)",
@@ -248,6 +257,7 @@ nonisolated enum ClaudeSessionReader {
         var jsonlModel: String?
         var activities: [AgentActivity] = []
         var earliestDate: Date?
+        var lastConversationDate: Date?
 
         if let jsonlTailData {
             for line in TailFileReader.lines(from: jsonlTailData) {
@@ -256,6 +266,7 @@ nonisolated enum ClaudeSessionReader {
                 if let eventDate, earliestDate == nil || eventDate < earliestDate! {
                     earliestDate = eventDate
                 }
+                if isConversation(dict), let eventDate { lastConversationDate = eventDate }
                 if let message = dict["message"] as? [String: Any] {
                     if let model = message["model"] as? String, !model.isEmpty {
                         jsonlModel = model
@@ -286,7 +297,9 @@ nonisolated enum ClaudeSessionReader {
             }
         }
 
-        let age = now.timeIntervalSince(fileModifiedAt)
+        // Auch Subagenten-Dateien bekommen beim Öffnen der Sitzung ein neues Änderungsdatum.
+        let updatedAt = lastConversationDate ?? fileModifiedAt
+        let age = now.timeIntervalSince(updatedAt)
         let state: AgentState
         if meta.finished == true {
             state = .finished
@@ -304,7 +317,7 @@ nonisolated enum ClaudeSessionReader {
         let role = (agentType?.isEmpty == false && agentType != title) ? agentType : nil
 
         let recentActivities = Array(activities.suffix(ReaderLimits.maxActivities).reversed())
-        let startedAt = earliestDate ?? fileModifiedAt
+        let startedAt = earliestDate ?? updatedAt
 
         return AgentSession(
             id: "claude-sub:\(parentID)/\(id)",
@@ -320,8 +333,8 @@ nonisolated enum ClaudeSessionReader {
             state: state,
             activity: recentActivities.first?.displayLine,
             activities: recentActivities,
-            startedAt: min(startedAt, fileModifiedAt),
-            updatedAt: fileModifiedAt
+            startedAt: min(startedAt, updatedAt),
+            updatedAt: updatedAt
         )
     }
 
@@ -365,11 +378,17 @@ nonisolated enum ClaudeSessionReader {
                 projectPath: parent.projectPath,
                 fileModifiedAt: modifiedAt,
                 now: now
-            ) {
+            ), subagent.updatedAt >= cutoff {
                 result.append(subagent)
             }
         }
         return result
+    }
+
+    /// Echte Gesprächszeile (Nutzer oder Assistent) statt Metadaten.
+    private static func isConversation(_ dict: [String: Any]) -> Bool {
+        let type = dict["type"] as? String
+        return type == "user" || type == "assistant"
     }
 
     private static func extractCustomTitleEvent(from dict: [String: Any]) -> String? {

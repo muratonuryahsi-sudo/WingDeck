@@ -37,6 +37,15 @@ struct SleepTimerTests {
         #expect(countdown.fraction(at: now.addingTimeInterval(15 * 60)) == 0.5)
     }
 
+    @Test func eigeneZeitInSchritten() {
+        #expect(SleepTimer.customStep(from: 1, up: false) == 1)
+        #expect(SleepTimer.customStep(from: 1, up: true) == 2)
+        #expect(SleepTimer.customStep(from: 10, up: true) == 15)
+        #expect(SleepTimer.customStep(from: 15, up: false) == 10)
+        #expect(SleepTimer.customStep(from: 10, up: false) == 9)
+        #expect(SleepTimer.customStep(from: 240, up: true) == 240)
+    }
+
     @Test func kurzformDerRestzeit() {
         #expect(SleepCountdown.shortLabel(3600) == "60 Min")
         #expect(SleepCountdown.shortLabel(3541) == "60 Min")

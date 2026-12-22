@@ -89,6 +89,17 @@ struct SleepActions {
 final class SleepTimer {
     static let presets = [15, 30, 45, 60, 90, 120]
     static let extensionMinutes = 15
+    static let customRange = 1...240
+
+    /// Nächster Wert der eigenen Zeit: bis 10 Minuten einzeln, darüber in Fünferschritten.
+    static func customStep(from minutes: Int, up: Bool) -> Int {
+        let next = if up {
+            minutes < 10 ? minutes + 1 : (minutes / 5 + 1) * 5
+        } else {
+            minutes <= 10 ? minutes - 1 : (minutes - 1) / 5 * 5
+        }
+        return min(max(next, customRange.lowerBound), customRange.upperBound)
+    }
     private static let attempts = 3
 
     private(set) var countdown: SleepCountdown?

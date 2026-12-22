@@ -56,6 +56,7 @@ struct SleepTimerPanel: View {
     static let accent = Color(red: 0.62, green: 0.60, blue: 1)
 
     @Environment(SleepTimer.self) private var timer
+    @AppStorage("sleepTimer.customMinutes") private var customMinutes = 1
     let dismiss: () -> Void
 
     var body: some View {
@@ -107,6 +108,7 @@ struct SleepTimerPanel: View {
                     ForEach(SleepTimer.presets, id: \.self) { presetButton($0) }
                 }
             }
+            customRow
             if let error = timer.error {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .font(.system(size: 13, weight: .medium))
@@ -146,6 +148,37 @@ struct SleepTimerPanel: View {
         }
         .buttonStyle(.pressable)
         .accessibilityLabel("\(minutes) Minuten, bis \(end)")
+    }
+
+    /// Eigene Zeit: antippen oder gedrückt halten zum Verstellen, dann starten.
+    private var customRow: some View {
+        HStack(spacing: 8) {
+            stepButton("minus", label: "Weniger", up: false)
+            HStack(alignment: .firstTextBaseline, spacing: 3) {
+                Text("\(customMinutes)").font(.system(size: 24, weight: .bold, design: .rounded))
+                    .monospacedDigit().contentTransition(.numericText(value: Double(customMinutes)))
+                Text("Min").font(.system(size: 13, weight: .semibold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.7))
+            }
+            .frame(maxWidth: .infinity)
+            .animation(DeckMotion.snappy, value: customMinutes)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Eigene Zeit: \(customMinutes) Minuten")
+            stepButton("plus", label: "Mehr", up: true)
+            DialogButton(title: "Starten", fill: Self.accent.opacity(0.24), foreground: Self.accent) {
+                timer.start(minutes: customMinutes)
+            }
+            .frame(width: 118)
+        }
+        .padding(8)
+        .background(.white.opacity(0.07), in: .rect(cornerRadius: 20, style: .continuous))
+    }
+
+    private func stepButton(_ symbol: String, label: String, up: Bool) -> some View {
+        let next = SleepTimer.customStep(from: customMinutes, up: up)
+        return RoundIconButton(symbol: symbol, label: label, size: 44) { customMinutes = next }
+            .buttonRepeatBehavior(.enabled)
+            .disabled(next == customMinutes)
     }
 
     // MARK: - Läuft

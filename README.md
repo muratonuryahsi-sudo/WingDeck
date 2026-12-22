@@ -87,7 +87,7 @@ xcodebuild -project WingDeck.xcodeproj -scheme WingDeck -destination 'platform=m
 
 ## Schlaf-Timer
 
-Der Mond oben in der Leiste öffnet den Schlaf-Timer: 15 bis 120 Minuten wählen, danach pausiert WingDeck die laufende Wiedergabe, schaltet die Bildschirme aus und versetzt den Mac in den Ruhezustand, auch wenn andere Apps ihn wach halten. Die Restzeit steht auf jeder Seite in der Leiste. In der letzten Minute erscheint der Dialog von selbst, ein Tipp verlängert um 15 Minuten. Geht der Mac vorher in den Ruhezustand oder wird WingDeck beendet, verfällt der Timer.
+Der Mond oben in der Leiste öffnet den Schlaf-Timer: 15 bis 120 Minuten antippen oder eine eigene Zeit ab einer Minute einstellen, danach pausiert WingDeck die laufende Wiedergabe, schaltet die Bildschirme aus und versetzt den Mac in den Ruhezustand, auch wenn andere Apps ihn wach halten. Die Restzeit steht auf jeder Seite in der Leiste. In der letzten Minute erscheint der Dialog von selbst, ein Tipp verlängert um 15 Minuten. Geht der Mac vorher in den Ruhezustand oder wird WingDeck beendet, verfällt der Timer.
 
 Zum Ausprobieren ohne Ruhezustand (Debug-Build): `-demo -schlafprobe`. Der Timer startet sofort und läuft rund eine Minute, die Wiedergabe wird echt pausiert.
 

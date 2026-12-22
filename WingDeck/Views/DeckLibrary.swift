@@ -93,7 +93,7 @@ struct DeckLibrary: View {
                 Button("Hinzufügen (\(chosen.count + (link == nil ? 0 : 1)))") {
                     finish(chosen + [link].compactMap { $0 })
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.dialogProminent)
                 .disabled((chosen.isEmpty && link == nil) || (!address.isEmpty && link == nil))
             }
             Picker("Typ", selection: $section) {
@@ -138,7 +138,7 @@ struct DeckLibrary: View {
                                 Text(button.title).font(.caption).lineLimit(1).truncationMode(.middle)
                             }
                             .frame(maxWidth: .infinity, minHeight: 76)
-                            .background(selected ? Color.accentColor.opacity(0.25) : .white.opacity(0.045), in: .rect(cornerRadius: 12))
+                            .background(selected ? WidgetPalette.indigo.opacity(0.25) : .white.opacity(0.045), in: .rect(cornerRadius: 12))
                             .overlay(alignment: .topTrailing) {
                                 if selected { Image(systemName: "checkmark.circle.fill").padding(5) }
                             }
@@ -211,7 +211,7 @@ struct DeckLibrary: View {
         let selected = chosen.contains(button)
         return Button { toggle(button) } label: {
             Label(selected && section != .actions ? "Ausgewählt" : label, systemImage: selected ? "checkmark.circle.fill" : "plus")
-        }.foregroundStyle(selected ? Color.accentColor : .primary)
+        }
     }
 
     private func actionTile(_ item: DeckButton) -> some View {
@@ -219,14 +219,14 @@ struct DeckLibrary: View {
         return Button { toggle(item) } label: {
             HStack(spacing: 9) {
                 Image(systemName: item.symbol ?? "square.grid.2x2")
-                    .foregroundStyle(Color.accentColor).frame(width: 24)
+                    .foregroundStyle(.white.opacity(0.86)).frame(width: 24)
                 Text(item.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
                 Spacer(minLength: 0)
                 Image(systemName: selected ? "checkmark.circle.fill" : "plus")
-                    .foregroundStyle(selected ? Color.accentColor : .secondary)
+                    .foregroundStyle(selected ? WidgetPalette.indigo : .secondary)
             }
             .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 44)
-            .background(selected ? Color.accentColor.opacity(0.2) : .white.opacity(0.055), in: .rect(cornerRadius: 12))
+            .background(selected ? WidgetPalette.indigo.opacity(0.2) : .white.opacity(0.055), in: .rect(cornerRadius: 12))
             .contentShape(Rectangle())
         }
         .buttonStyle(.pressable).accessibilityLabel(item.title)
@@ -331,7 +331,7 @@ struct DeckLibrary: View {
                     .overlay(alignment: .bottomTrailing) {
                         if selected {
                             Image(systemName: "checkmark.circle.fill").symbolRenderingMode(.palette)
-                                .foregroundStyle(.white, Color.accentColor).offset(x: 4, y: 3)
+                                .foregroundStyle(.white, WidgetPalette.indigo).offset(x: 4, y: 3)
                         }
                     }
                 VStack(alignment: .leading, spacing: 3) {

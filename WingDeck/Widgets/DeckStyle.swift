@@ -117,6 +117,32 @@ extension ButtonStyle where Self == PressableStyle {
     static func pressable(scale: CGFloat) -> PressableStyle { PressableStyle(scale: scale) }
 }
 
+/// Beschriftete Taste in Dialogen, unabhängig von der Akzentfarbe des Systems.
+struct DialogButtonStyle: ButtonStyle {
+    var isProminent = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        PressableStyle().makeBody(configuration: configuration)
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .frame(minHeight: 34)
+            .background(isProminent ? WidgetPalette.indigo.opacity(0.75) : .white.opacity(0.12), in: Capsule())
+            .contentShape(Capsule())
+            .modifier(DimWhenDisabled())
+    }
+
+    private struct DimWhenDisabled: ViewModifier {
+        @Environment(\.isEnabled) private var isEnabled
+        func body(content: Content) -> some View { content.opacity(isEnabled ? 1 : 0.5) }
+    }
+}
+
+extension ButtonStyle where Self == DialogButtonStyle {
+    static var dialog: DialogButtonStyle { DialogButtonStyle() }
+    static var dialogProminent: DialogButtonStyle { DialogButtonStyle(isProminent: true) }
+}
+
 /// Atmender Punkt für laufende Arbeit. Steht bei „Bewegung reduzieren“ still.
 struct PulsingDot: View {
     let color: Color

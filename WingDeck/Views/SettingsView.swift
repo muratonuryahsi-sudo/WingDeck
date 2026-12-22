@@ -59,7 +59,11 @@ struct SettingsView: View {
                 DialogScrim(onTap: close)
                 VStack(spacing: 12) {
                     HStack(spacing: 12) {
-                        SettingIcon(symbol: "gearshape.fill", tint: WidgetPalette.indigo, size: 38)
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 22, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(width: 32, height: 38)
+                            .accessibilityHidden(true)
                         Text("Einstellungen")
                             .font(.system(size: 22, weight: .bold, design: .rounded))
                         Spacer()
@@ -111,7 +115,7 @@ struct SettingsView: View {
 private struct SettingIcon: View {
     let symbol: String
     let tint: Color
-    var size: CGFloat = 32
+    private let size: CGFloat = 32
 
     var body: some View {
         Image(systemName: symbol)

@@ -13,6 +13,8 @@ final class MonitorStore {
     private(set) var saving = false
     private(set) var error: String?
     private(set) var notice = ""
+    /// Monitore, deren DDC-Leitung beim letzten Lesen nicht geantwortet hat.
+    private(set) var unreachable: Set<String> = []
     var linked = false
     private(set) var profiles: [String: Snapshot] = [:]
     @ObservationIgnored private var pending: [Address: Int] = [:]
@@ -62,6 +64,7 @@ final class MonitorStore {
             }
             var originals = try load(Snapshot.self, at: archive, fallback: [:])
             var saved = try load([String: Snapshot].self, at: presets, fallback: [:])
+            var silent: Set<String> = []
             for i in devices.indices {
                 let id = devices[i].id
                 notice = devices[i].name + " wird gelesen …"
@@ -76,9 +79,17 @@ final class MonitorStore {
                         }
                         continue
                     }
-                    guard let current = try? await read(id, key),
-                          let limit = try? await read(id, key, maximum: true),
-                          limit > 0, current <= limit else { continue }
+                    // Eine hängende Leitung blockiert jede Abfrage bis zur Zeitgrenze, daher nur einmal warten.
+                    guard !silent.contains(id) else { continue }
+                    let current: Int, limit: Int
+                    do {
+                        current = try await read(id, key)
+                        limit = try await read(id, key, maximum: true)
+                    } catch DDCError.timeout {
+                        silent.insert(id)
+                        continue
+                    } catch { continue }
+                    guard limit > 0, current <= limit else { continue }
                     devices[i].values[key] = current
                     devices[i].limits[key] = limit
                     if originals[id]?[key] == nil { originals[id, default: [:]][key] = current }
@@ -89,8 +100,12 @@ final class MonitorStore {
             saved["Original"] = originals
             profiles = saved
             screens = devices
+            unreachable = silent
             confirmed = Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0.values) })
-            if devices.contains(where: { $0.values.count < DisplaySetting.allCases.count }) {
+            let names = devices.filter { silent.contains($0.id) }.map(\.name)
+            if !names.isEmpty {
+                error = names.joined(separator: ", ") + " antwortet nicht. Kabel neu stecken oder Monitor kurz vom Strom trennen."
+            } else if devices.contains(where: { $0.values.count < DisplaySetting.allCases.count }) {
                 error = "Einzelne Werte nicht verfügbar. DDC/CI und Bildmodus prüfen."
             }
             notice = "Werte vom Monitor gelesen"
@@ -98,6 +113,7 @@ final class MonitorStore {
             notice = ""
         } catch {
             screens = []
+            unreachable = []
             self.error = error.localizedDescription
         }
     }

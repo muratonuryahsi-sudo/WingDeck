@@ -189,6 +189,7 @@ nonisolated enum ClaudeSessionReader {
 
         guard sawConversation else { return nil }
 
+        // Ohne Nachricht im Dateiende (einzelne Zeile größer als der Lesebereich) bleibt nur das Änderungsdatum.
         let updatedAt = lastConversationDate ?? fileModifiedAt
         let age = now.timeIntervalSince(updatedAt)
         let state: AgentState
@@ -256,7 +257,7 @@ nonisolated enum ClaudeSessionReader {
         var jsonlModel: String?
         var activities: [AgentActivity] = []
         var earliestDate: Date?
-        var lastEventDate: Date?
+        var lastConversationDate: Date?
 
         if let jsonlTailData {
             for line in TailFileReader.lines(from: jsonlTailData) {
@@ -265,7 +266,7 @@ nonisolated enum ClaudeSessionReader {
                 if let eventDate, earliestDate == nil || eventDate < earliestDate! {
                     earliestDate = eventDate
                 }
-                if let eventDate { lastEventDate = eventDate }
+                if isConversation(dict), let eventDate { lastConversationDate = eventDate }
                 if let message = dict["message"] as? [String: Any] {
                     if let model = message["model"] as? String, !model.isEmpty {
                         jsonlModel = model
@@ -297,7 +298,7 @@ nonisolated enum ClaudeSessionReader {
         }
 
         // Auch Subagenten-Dateien bekommen beim Öffnen der Sitzung ein neues Änderungsdatum.
-        let updatedAt = lastEventDate ?? fileModifiedAt
+        let updatedAt = lastConversationDate ?? fileModifiedAt
         let age = now.timeIntervalSince(updatedAt)
         let state: AgentState
         if meta.finished == true {

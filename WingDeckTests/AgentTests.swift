@@ -163,7 +163,10 @@ struct ClaudeSessionReaderTests {
             id: "agent-alt",
             parentID: "claude:sess-open",
             metaData: Data(#"{"description":"Alt","finished":false}"#.utf8),
-            jsonlTailData: Data(#"{"type":"assistant","timestamp":"2026-12-13T14:00:10.000Z","message":{"role":"assistant","content":[]}}"#.utf8),
+            jsonlTailData: Data([
+                #"{"type":"assistant","timestamp":"2026-12-13T14:00:10.000Z","message":{"role":"assistant","content":[]}}"#,
+                #"{"type":"api-request","timestamp":"2026-12-13T16:39:59.000Z"}"#,
+            ].joined(separator: "\n").utf8),
             project: nil,
             projectPath: nil,
             fileModifiedAt: baseNow,

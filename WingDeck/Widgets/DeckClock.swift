@@ -52,9 +52,9 @@ nonisolated struct ClockLayout {
     static let deckTabWidth: CGFloat = 156
 
     /// Die Navigationsleiste bleibt möglichst mittig, ohne die Uhr zu überdecken.
-    func barInset(onDeck: Bool) -> CGFloat {
-        // Drei Segmente, zwei Zwischenräume, Innenabstand und Einstellungstaste.
-        let barWidth = onDeck ? 3 * Self.deckTabWidth + 4 + 10 + 8 + 38 : 710
+    func barInset(onDeck: Bool, sleepWidth: CGFloat = 38) -> CGFloat {
+        // Drei Segmente, zwei Zwischenräume, Innenabstand, Einstellungstaste und Schlaf-Timer.
+        let barWidth = (onDeck ? 3 * Self.deckTabWidth + 4 + 10 + 8 + 38 : 710) + 8 + sleepWidth
         let needed = width + 12
         return min(needed, max(0, barWidth + 2 * needed - contentWidth))
     }

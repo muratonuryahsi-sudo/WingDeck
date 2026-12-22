@@ -19,14 +19,16 @@ struct DeckClockTests {
     }
 
     @Test func uhrLässtPlatzFürNavigation() {
-        for width: CGFloat in [592, 720, 944, 1032, 1244] {
-            let layout = ClockLayout(contentWidth: width)
-            let free = max(0, (width - layout.barInset(onDeck: false) - 710) / 2) + layout.barInset(onDeck: false)
-            #expect(free >= layout.width + 12)
-            let inset = layout.barInset(onDeck: true)
-            let deckFree = max(0, (width - inset - 528) / 2) + inset
-            #expect(deckFree >= layout.width + 12)
-            if width >= 944 { #expect(inset == 0) }
+        // Leiste samt Schlaf-Timer: 38 pt als Mond, breiter mit laufender Restzeit.
+        for sleepWidth in [38, SleepTimerBarButton.activeWidth] {
+            for width: CGFloat in [592, 720, 944, 1032, 1244] {
+                let layout = ClockLayout(contentWidth: width)
+                for (onDeck, bar) in [(false, 718 + sleepWidth), (true, 536 + sleepWidth)] {
+                    let inset = layout.barInset(onDeck: onDeck, sleepWidth: sleepWidth)
+                    #expect(max(0, (width - inset - bar) / 2) + inset >= layout.width + 12)
+                    if onDeck, width >= 1244 { #expect(inset == 0) }
+                }
+            }
         }
     }
 }

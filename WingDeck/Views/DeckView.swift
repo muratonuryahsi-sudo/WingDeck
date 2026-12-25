@@ -36,7 +36,7 @@ struct DeckView: View {
     private let navigation = DeckNavigation.shared
 
     @State private var modals = ModalPresenter()
-    @State private var monitorStore = MonitorStore()
+    @Environment(MonitorStore.self) private var monitorStore
     @State private var newPresetName = ""
     /// Geöffnetes Detailblatt.
     @State private var activeDetail: ActiveDetail?
@@ -126,7 +126,6 @@ struct DeckView: View {
             }
             .environment(\.widgetGrid, grid)
             .environment(modals)
-            .environment(monitorStore)
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
         .foregroundStyle(.white)

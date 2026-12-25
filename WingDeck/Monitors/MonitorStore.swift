@@ -15,6 +15,9 @@ final class MonitorStore {
     private(set) var notice = ""
     /// Monitore, deren DDC-Leitung beim letzten Lesen nicht geantwortet hat.
     private(set) var unreachable: Set<String> = []
+    /// Ausgeschaltete Monitore: schwarz überdeckt, Helligkeit am Gerät 0.
+    /// In `screens` steht für sie weiter die gemerkte Helligkeit.
+    private(set) var dark: Set<String> = []
     var linked = false
     private(set) var profiles: [String: Snapshot] = [:]
     @ObservationIgnored private var pending: [Address: Int] = [:]
@@ -23,11 +26,27 @@ final class MonitorStore {
     @ObservationIgnored private var reloadRequested = false
     private let folder: URL
     private let command: ([String]) async throws -> String
+    /// Helligkeit, die ein Monitor beim Anschalten zurückbekommt. Liegt auch auf der Platte,
+    /// damit nach einem Absturz kein Monitor dunkel bleibt.
+    @ObservationIgnored private var levels: [String: Int] = [:]
+    @ObservationIgnored private var cover: (Set<String>) -> Void = { _ in }
+    private static let luminance = DisplaySetting.luminance.rawValue
+    /// Kein DDC-Regler, sondern der Auftrag, die Helligkeit an Aus oder An anzupassen.
+    private static let power = "power"
 
     init(folder: URL = URL.applicationSupportDirectory.appendingPathComponent("WingDeck"),
-         command: @escaping ([String]) async throws -> String = MonitorDDC.run) {
+         command: @escaping ([String]) async throws -> String = MonitorDDC.run,
+         cover: ((Set<String>) -> Void)? = nil) {
         self.folder = folder
         self.command = command
+        levels = (try? load([String: Int].self, at: darkLevels, fallback: [:])) ?? [:]
+        if let cover {
+            self.cover = cover
+        } else {
+            let blackout = MonitorBlackout()
+            blackout.onClick = { [weak self] id in self?.setDark(id, false) }
+            self.cover = { blackout.show($0) }
+        }
     }
 
     private func read(_ id: String, _ key: String, maximum: Bool = false) async throws -> Int {
@@ -38,6 +57,7 @@ final class MonitorStore {
 
     private var archive: URL { folder.appendingPathComponent("monitor-originals.json") }
     private var presets: URL { folder.appendingPathComponent("monitor-presets.json") }
+    private var darkLevels: URL { folder.appendingPathComponent("monitor-dark.json") }
     let charts = ChartWindows()
 
     private func load<T: Decodable>(_ type: T.Type, at file: URL, fallback: T) throws -> T {
@@ -53,7 +73,11 @@ final class MonitorStore {
     func refresh() async {
         if saving || loading { reloadRequested = true; return }
         loading = true
-        defer { loading = false; reloadIfNeeded() }
+        defer {
+            loading = false
+            startWriter()
+            reloadIfNeeded()
+        }
         error = nil
         notice = "Monitore werden erkannt …"
         do {
@@ -96,6 +120,7 @@ final class MonitorStore {
                 }
             }
             try Task.checkCancellation()
+            for i in devices.indices { restoreLevel(&devices[i]) }
             if !originals.isEmpty { try persist(originals, at: archive) }
             saved["Original"] = originals
             profiles = saved
@@ -166,10 +191,21 @@ final class MonitorStore {
         guard let i = screens.firstIndex(where: { $0.id == id }),
               let target = screens[i].target(value, for: key), target != screens[i].values[key] else { return }
         screens[i].values[key] = target
-        pending[Address(id: id, key: key)] = target
-        guard writer == nil else { return }
-        saving = true
         error = nil
+        if key == Self.luminance, levels[id] != nil {
+            // Dunkler Monitor: nur die Helligkeit fürs Anschalten ändern.
+            confirmed[id, default: [:]][key] = target
+            remember(target, for: id)
+            if !dark.contains(id) { pending[Address(id: id, key: Self.power)] = target }
+        } else {
+            pending[Address(id: id, key: key)] = target
+        }
+        startWriter()
+    }
+
+    private func startWriter() {
+        guard writer == nil, !loading, !pending.isEmpty else { return }
+        saving = true
         writer = Task {
             try? await Task.sleep(for: .milliseconds(100))
             await drain()
@@ -182,6 +218,7 @@ final class MonitorStore {
             pending[address] = nil
             let id = address.id
             let key = address.key
+            if key == Self.power { await adjustPower(id); continue }
             guard let i = screens.firstIndex(where: { $0.id == id }) else { continue }
             if confirmed[id]?[key] == value { continue }
             do {
@@ -204,6 +241,74 @@ final class MonitorStore {
             }
         }
         notice = error == nil ? "Änderungen bestätigt" : "Werte neu lesen"
+    }
+}
+
+// MARK: - Einzelne Monitore aus- und anschalten
+
+extension MonitorStore {
+    /// Das Abdecken wirkt sofort, die Helligkeit folgt über dieselbe Warteschlange wie die Regler.
+    func setDark(_ id: String, _ off: Bool) {
+        guard dark.contains(id) != off else { return }
+        if off {
+            guard let screen = screens.first(where: { $0.id == id }) else { return }
+            dark.insert(id)
+            if levels[id] == nil, let level = screen.values[Self.luminance] {
+                pending[Address(id: id, key: Self.luminance)] = nil
+                confirmed[id, default: [:]][Self.luminance] = level
+                remember(level, for: id)
+            }
+        } else {
+            dark.remove(id)
+        }
+        cover(dark)
+        guard let level = levels[id] else { return }
+        error = nil
+        pending[Address(id: id, key: Self.power)] = level
+        startWriter()
+    }
+
+    /// Beim Beenden: blockiert, bis die Monitore ihre Helligkeit zurückhaben.
+    func restoreBrightness(_ run: ([String]) throws -> Void = { _ = try MonitorDDC.runNow($0) }) {
+        for (id, level) in levels {
+            try? run(["display", "uuid=" + id, "set", Self.luminance, String(level)])
+        }
+    }
+
+    private func remember(_ level: Int?, for id: String) {
+        levels[id] = level
+        do { try persist(levels, at: darkLevels) } catch { self.error = error.localizedDescription }
+    }
+
+    private func adjustPower(_ id: String) async {
+        guard let level = levels[id] else { return }
+        let off = dark.contains(id)
+        let target = off ? 0 : level
+        do {
+            _ = try await command(["display", "uuid=" + id, "set", Self.luminance, String(target)])
+            try await Task.sleep(for: .milliseconds(130))
+            guard try await read(id, Self.luminance) == target else { throw DDCError.rejected }
+            // Nur vergessen, wenn sich währenddessen nichts geändert hat.
+            if !off, !dark.contains(id), levels[id] == level { remember(nil, for: id) }
+        } catch {
+            let name = screens.first { $0.id == id }?.name ?? "Monitor"
+            self.error = name + " · " + error.localizedDescription
+        }
+    }
+
+    /// Setzt beim Einlesen die gemerkte Helligkeit ein und holt ein ausstehendes Anschalten nach.
+    private func restoreLevel(_ device: inout DisplayLevels) {
+        guard let level = levels[device.id], let current = device.values[Self.luminance] else { return }
+        let address = Address(id: device.id, key: Self.power)
+        if !dark.contains(device.id), pending[address] == nil {
+            guard current == 0 else {
+                // Inzwischen von Hand heller gestellt.
+                remember(nil, for: device.id)
+                return
+            }
+            pending[address] = level
+        }
+        device.values[Self.luminance] = level
     }
 }
 

@@ -114,6 +114,147 @@ struct MonitorTests {
         #expect(store.screens.last?.values["luminance"] == 50)
     }
 
+    /// Zwei Monitore mit nachgebildeter Helligkeit, ohne echte Hardware.
+    private final class Panel {
+        var values: [String: Int]
+        var failsWriting = false
+        private let list: String
+
+        init(_ first: String, _ second: String) {
+            values = ["uuid=" + first: 51, "uuid=" + second: 85]
+            list = "[1] LG (\(first))\n[2] ZOWIE (\(second))"
+        }
+
+        func run(_ args: [String]) throws -> String {
+            if args.count == 2 { return list }
+            guard args[3] == "luminance" else { throw DDCError.invalid }
+            if args[2] == "max" { return "100" }
+            if args[2] == "set" {
+                if failsWriting { throw DDCError.timeout }
+                values[args[1]] = Int(args[4])
+            }
+            return String(values[args[1]] ?? -1)
+        }
+    }
+
+    private func temporaryFolder() -> URL {
+        FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    }
+
+    @Test func einzelnenMonitorAusUndAnschalten() async throws {
+        let folder = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let panel = Panel(first, second)
+        var covered: Set<String> = []
+        let store = MonitorStore(folder: folder, command: { try panel.run($0) }, cover: { covered = $0 })
+        await store.refresh()
+
+        store.setDark(first, true)
+        #expect(covered == [first])
+        try await waitForWrites(store)
+        #expect(panel.values["uuid=" + first] == 0)
+        #expect(panel.values["uuid=" + second] == 85)
+        #expect(store.screens[0].values["luminance"] == 51)
+        // Auch nach neuem Einlesen zählt die gemerkte Helligkeit, nicht die 0.
+        await store.refresh()
+        #expect(store.screens[0].values["luminance"] == 51)
+        #expect(covered == [first])
+
+        store.setDark(first, false)
+        #expect(covered.isEmpty)
+        try await waitForWrites(store)
+        #expect(panel.values["uuid=" + first] == 51)
+        #expect(store.error == nil)
+    }
+
+    @Test func profileKennenKeineDunklenMonitore() async throws {
+        let folder = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let panel = Panel(first, second)
+        let store = MonitorStore(folder: folder, command: { try panel.run($0) }, cover: { _ in })
+        await store.refresh()
+        store.save("Tag")
+        store.setDark(first, true)
+        try await waitForWrites(store)
+        store.save("Abend")
+        #expect(store.profiles["Abend"]?[first]?["luminance"] == 51)
+        // Ein Modus ändert nur den gemerkten Wert, das Panel bleibt dunkel.
+        store.select(.film, on: first)
+        try await waitForWrites(store)
+        #expect(panel.values["uuid=" + first] == 0)
+        store.setDark(first, false)
+        try await waitForWrites(store)
+        #expect(panel.values["uuid=" + first] == 33)
+    }
+
+    @Test func helligkeitNachAbsturzWiederherstellen() async throws {
+        let folder = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let panel = Panel(first, second)
+        let store = MonitorStore(folder: folder, command: { try panel.run($0) }, cover: { _ in })
+        await store.refresh()
+        store.setDark(first, true)
+        try await waitForWrites(store)
+
+        let reopened = MonitorStore(folder: folder, command: { try panel.run($0) }, cover: { _ in })
+        await reopened.refresh()
+        try await waitForWrites(reopened)
+        #expect(reopened.dark.isEmpty)
+        #expect(panel.values["uuid=" + first] == 51)
+        #expect(reopened.screens[0].values["luminance"] == 51)
+
+        // Danach ist nichts mehr gemerkt: eine von Hand gewählte 0 bleibt.
+        panel.values["uuid=" + first] = 0
+        let later = MonitorStore(folder: folder, command: { try panel.run($0) }, cover: { _ in })
+        await later.refresh()
+        try await waitForWrites(later)
+        #expect(panel.values["uuid=" + first] == 0)
+    }
+
+    @Test func fehlgeschlagenesAnschaltenBeimNeulesenNachholen() async throws {
+        let folder = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let panel = Panel(first, second)
+        let store = MonitorStore(folder: folder, command: { try panel.run($0) }, cover: { _ in })
+        await store.refresh()
+        store.setDark(first, true)
+        try await waitForWrites(store)
+        panel.failsWriting = true
+        store.setDark(first, false)
+        try await waitForWrites(store)
+        #expect(store.error != nil)
+        panel.failsWriting = false
+        await store.refresh()
+        try await waitForWrites(store)
+        #expect(panel.values["uuid=" + first] == 51)
+    }
+
+    @Test func schnellesHinUndHerEndetHell() async throws {
+        let folder = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let panel = Panel(first, second)
+        let store = MonitorStore(folder: folder, command: { try panel.run($0) }, cover: { _ in })
+        await store.refresh()
+        store.setDark(first, true)
+        try await Task.sleep(for: .milliseconds(150))
+        store.setDark(first, false)
+        try await waitForWrites(store)
+        #expect(panel.values["uuid=" + first] == 51)
+        #expect(store.screens[0].values["luminance"] == 51)
+    }
+
+    @Test func beimBeendenHelligkeitZurueckgeben() async throws {
+        let folder = temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let panel = Panel(first, second)
+        let store = MonitorStore(folder: folder, command: { try panel.run($0) }, cover: { _ in })
+        await store.refresh()
+        store.setDark(second, true)
+        try await waitForWrites(store)
+        store.restoreBrightness { _ = try panel.run($0) }
+        #expect(panel.values["uuid=" + second] == 85)
+    }
+
     private func waitForWrites(_ store: MonitorStore) async throws {
         for _ in 0..<150 where store.saving { try await Task.sleep(for: .milliseconds(20)) }
         #expect(!store.saving)

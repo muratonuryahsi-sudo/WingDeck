@@ -34,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let robot = RobotStore()
     let usage = UsageStore()
     let sleepTimer = SleepTimer()
+    let monitors = MonitorStore()
     private let actionRunner: ActionRunner
     private var window: DeckWindow?
     private let hotKeys = GlobalHotKeys()
@@ -77,6 +78,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .environment(plugs)
                 .environment(robot)
                 .environment(sleepTimer)
+                .environment(monitors)
         )
         // Die Fenstergröße bestimmt der DisplayManager, nicht der SwiftUI-Inhalt.
         hostingView.sizingOptions = []
@@ -131,6 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Helfer und Hintergrund-Scans beim Beenden sauber stoppen.
     func applicationWillTerminate(_ notification: Notification) {
         MonitorCurves.shared.restore()
+        monitors.restoreBrightness()
         sleepTimer.stop()
         agents.stop()
         pullRequests.stop()

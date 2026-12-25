@@ -57,29 +57,34 @@ nonisolated enum MonitorDDC {
 
     static func run(_ arguments: [String]) async throws -> String {
         try await withCheckedThrowingContinuation { continuation in
-            bus.async {
-                do {
-                    let process = Process()
-                    guard let path = ["/opt/homebrew/bin/m1ddc", "/usr/local/bin/m1ddc"].first(where: {
-                        FileManager.default.isExecutableFile(atPath: $0)
-                    }) else { throw DDCError.unavailable }
-                    process.executableURL = URL(fileURLWithPath: path)
-                    process.arguments = ["--read-wait", "100"] + arguments
-                    let pipe = Pipe()
-                    process.standardOutput = pipe
-                    process.standardError = FileHandle.nullDevice
-                    let done = DispatchSemaphore(value: 0)
-                    process.terminationHandler = { _ in done.signal() }
-                    try process.run()
-                    guard done.wait(timeout: .now() + 3) == .success else {
-                        if process.isRunning { process.terminate() }
-                        throw DDCError.timeout
-                    }
-                    guard process.terminationStatus == 0 else { throw DDCError.invalid }
-                    let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                    continuation.resume(returning: String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
-                } catch { continuation.resume(throwing: error) }
-            }
+            bus.async { continuation.resume(with: Result { try execute(arguments) }) }
         }
+    }
+
+    /// Wartet blockierend. Nur fürs Beenden der App gedacht.
+    static func runNow(_ arguments: [String]) throws -> String {
+        try bus.sync { try execute(arguments) }
+    }
+
+    private static func execute(_ arguments: [String]) throws -> String {
+        let process = Process()
+        guard let path = ["/opt/homebrew/bin/m1ddc", "/usr/local/bin/m1ddc"].first(where: {
+            FileManager.default.isExecutableFile(atPath: $0)
+        }) else { throw DDCError.unavailable }
+        process.executableURL = URL(fileURLWithPath: path)
+        process.arguments = ["--read-wait", "100"] + arguments
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        let done = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in done.signal() }
+        try process.run()
+        guard done.wait(timeout: .now() + 3) == .success else {
+            if process.isRunning { process.terminate() }
+            throw DDCError.timeout
+        }
+        guard process.terminationStatus == 0 else { throw DDCError.invalid }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

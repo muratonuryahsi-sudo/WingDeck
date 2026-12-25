@@ -72,11 +72,14 @@ struct MonitorStrip: View {
     private func controls(_ screen: DisplayLevels) -> some View {
         let active = store.activeScene(for: screen)
         let isSilent = store.unreachable.contains(screen.id)
+        let isDark = store.dark.contains(screen.id)
         return HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(screen.name).font(.system(size: 14, weight: .bold)).minimumScaleFactor(0.75)
                 HStack(spacing: 5) {
-                    if isSilent {
+                    if isDark {
+                        Text("Aus")
+                    } else if isSilent {
                         Text("Antwortet nicht").foregroundStyle(WidgetPalette.orange)
                     } else {
                         Image(systemName: "sun.max")
@@ -85,7 +88,7 @@ struct MonitorStrip: View {
                     }
                 }.font(.caption).foregroundStyle(WidgetPalette.secondaryText)
             }.frame(maxWidth: 154, alignment: .leading)
-            if isSilent { reconnectHint } else { ForEach(MonitorScene.allCases, id: \.self) { scene in
+            if isSilent && !isDark { reconnectHint } else { ForEach(MonitorScene.allCases, id: \.self) { scene in
                 let selected = active == scene
                 let tint: Color = scene == .work ? WidgetPalette.cyan : (scene == .gaming ? .purple : WidgetPalette.orange)
                 Button { store.select(scene, on: screen.id) } label: {
@@ -102,9 +105,27 @@ struct MonitorStrip: View {
                 }
                 .accessibilityLabel(screen.name + " " + scene.rawValue)
                 .accessibilityAddTraits(selected ? .isSelected : [])
-                .disabled(screen.values["luminance"] == nil)
+                .disabled(isDark || screen.values["luminance"] == nil)
+                .opacity(isDark ? 0.4 : 1)
             } }
+            powerButton(screen, isDark: isDark)
         }.lineLimit(1).frame(maxWidth: .infinity)
+    }
+
+    private func powerButton(_ screen: DisplayLevels, isDark: Bool) -> some View {
+        Button { store.setDark(screen.id, !isDark) } label: {
+            VStack(spacing: 3) {
+                Image(systemName: "power").font(.system(size: 17, weight: .semibold))
+                Text(isDark ? "An" : "Aus").font(.system(size: 12, weight: .semibold))
+            }
+            .frame(width: 52, height: 52)
+            .foregroundStyle(isDark ? WidgetPalette.green : Color.white.opacity(0.78))
+            .background(isDark ? WidgetPalette.green.opacity(0.16) : .white.opacity(0.045), in: .rect(cornerRadius: 13))
+            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(isDark ? WidgetPalette.green.opacity(0.48) : .clear))
+            .animation(DeckMotion.snappy, value: isDark)
+        }
+        .accessibilityLabel(screen.name + (isDark ? " anschalten" : " ausschalten"))
+        .help(isDark ? "Bild und vorherige Helligkeit zurückholen." : "Monitor schwarz schalten. Ein Klick auf die schwarze Fläche holt ihn auch zurück.")
     }
 
     private var reconnectHint: some View {

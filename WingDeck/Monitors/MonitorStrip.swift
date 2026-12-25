@@ -106,7 +106,6 @@ struct MonitorStrip: View {
                 .accessibilityLabel(screen.name + " " + scene.rawValue)
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .disabled(isDark || screen.values["luminance"] == nil)
-                .opacity(isDark ? 0.4 : 1)
             } }
             powerButton(screen, isDark: isDark)
         }.lineLimit(1).frame(maxWidth: .infinity)

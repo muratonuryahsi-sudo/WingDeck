@@ -611,7 +611,7 @@ struct AgentDeckSectionTests {
         #expect(DeckSection(number: 6) == .light)
         #expect(DeckSection(number: 7) == .robot)
         #expect(DeckSection(number: 8) == .power)
-        #expect(DeckSection(number: 9) == nil)
+        #expect(DeckSection(number: 9) == .studyToday)
         #expect(DeckSection(storedValue: "Agenten") == .agents)
         #expect(DeckSection(storedValue: "System") == .system)
         #expect(DeckSection(storedValue: "Aktionen") == .actions)

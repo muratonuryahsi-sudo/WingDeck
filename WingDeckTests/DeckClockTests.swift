@@ -23,7 +23,7 @@ struct DeckClockTests {
         for sleepWidth in [38, SleepTimerBarButton.activeWidth] {
             for width: CGFloat in [592, 720, 944, 1032, 1244] {
                 let layout = ClockLayout(contentWidth: width)
-                for (onDeck, bar) in [(false, 718 + sleepWidth), (true, 536 + sleepWidth)] {
+                for (onDeck, bar) in [(false, 830 + sleepWidth), (true, 590 + sleepWidth)] {
                     let inset = layout.barInset(onDeck: onDeck, sleepWidth: sleepWidth)
                     #expect(max(0, (width - inset - bar) / 2) + inset >= layout.width + 12)
                     if onDeck, width >= 1244 { #expect(inset == 0) }

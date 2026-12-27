@@ -2,7 +2,7 @@
 //  PagesAndDeckTests.swift
 //  WingDeckTests
 //
-//  Tests für Seiten (Mac/Zuhause/Deck), Hotkey-Reihenfolge, deck.json-Kompatibilität,
+//  Tests für Seiten (Mac/Studium/Zuhause/Deck), Hotkey-Reihenfolge, deck.json-Kompatibilität,
 //  neue Aktionstypen, Gruppenableitung, Timer-Format, Favicon-Kandidaten und Mikro-Umschaltung.
 //
 
@@ -14,10 +14,12 @@ import Testing
 // MARK: - Seiten & Hotkeys
 
 struct DeckPageAndSectionTests {
-    @Test func ordnetAbschnitteDenDreiSeitenZu() {
-        #expect(DeckPage.allCases == [.mac, .home, .deck])
+    @Test func ordnetAbschnitteDenSeitenZu() {
+        #expect(DeckPage.allCases == [.mac, .study, .home, .deck])
         #expect(DeckPage.mac.title == "Mac")
         #expect(DeckPage.mac.symbol == "laptopcomputer")
+        #expect(DeckPage.study.title == "Studium")
+        #expect(DeckPage.study.sections == [.studyToday, .studyPlan, .studyProgress])
         #expect(DeckPage.home.title == "Zuhause")
         #expect(DeckPage.home.symbol == "house.fill")
 
@@ -37,13 +39,15 @@ struct DeckPageAndSectionTests {
     }
 
     @Test func hotkeyReihenfolgeMacZuerstDannZuhause() {
-        let expected: [DeckSection] = [.agents, .pulls, .system, .usage, .actions, .light, .robot, .power]
+        let expected: [DeckSection] = [.agents, .pulls, .system, .usage, .actions, .light, .robot, .power,
+                                       .studyToday, .studyPlan, .studyProgress]
         #expect(DeckSection.allCases == expected)
         for (index, section) in expected.enumerated() {
             #expect(DeckSection(number: index + 1) == section)
         }
         #expect(DeckSection(number: 0) == nil)
-        #expect(DeckSection(number: 9) == nil)
+        #expect(DeckSection(number: 9) == .studyToday)
+        #expect(DeckSection(number: 12) == nil)
     }
 
     @Test func liestAlteUndNeueGespeicherteWerte() {
@@ -60,10 +64,10 @@ struct DeckPageAndSectionTests {
     }
 
     @Test func wischErkennungErfordertKlareWaagerechteBewegung() {
-        // Klar nach links von Mac → Zuhause.
-        #expect(PageSwipeDetector.targetPage(from: .mac, translation: CGSize(width: -95, height: 10)) == .home)
-        // Klar nach rechts von Zuhause → Mac.
-        #expect(PageSwipeDetector.targetPage(from: .home, translation: CGSize(width: 90, height: -15)) == .mac)
+        // Klar nach links von Mac → Studium.
+        #expect(PageSwipeDetector.targetPage(from: .mac, translation: CGSize(width: -95, height: 10)) == .study)
+        // Klar nach rechts von Zuhause → Studium.
+        #expect(PageSwipeDetector.targetPage(from: .home, translation: CGSize(width: 90, height: -15)) == .study)
         // Am Rand passiert nichts.
         #expect(PageSwipeDetector.targetPage(from: .mac, translation: CGSize(width: 120, height: 0)) == nil)
         #expect(PageSwipeDetector.targetPage(from: .home, translation: CGSize(width: -120, height: 0)) == .deck)

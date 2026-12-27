@@ -8,7 +8,7 @@ Entstanden als Alternative zu einem Stream Deck, das nur Knöpfe kann: WingDeck 
 
 ## Seiten
 
-Oben wechseln Mac, Zuhause und Deck zwischen den drei Seiten. Das Deck zeigt die Audioauswahl, Spotify und alle Tasten aus `deck.json` ohne Scrollen. Änderungen an `deck.json` werden automatisch geladen.
+Oben wechseln Mac, Studium, Zuhause und Deck zwischen den Seiten. Das Deck zeigt die Audioauswahl, Spotify und alle Tasten aus `deck.json` ohne Scrollen. Änderungen an `deck.json` werden automatisch geladen.
 
 **Mikrofon:** Die Taste schaltet den macOS-Standardeingang stumm. Bietet dieser keine Stummschaltung (z. B. ein iPad über USB), schaltet WingDeck zuerst das interne Mikrofon stumm und wählt es anschließend als Eingang aus. Ein zweiter Druck stellt den vorherigen Eingang wieder her. Apps, die das iPad direkt verwenden, können weiterhin Ton empfangen. Dort die Stummschaltung der jeweiligen App verwenden.
 
@@ -26,12 +26,13 @@ Mit „Bildschirm füllen“ und „Immer im Vordergrund“ überdeckt WingDeck 
 | **Deck** | Mikrofon und Audioausgabe des Mac wählen, einschließlich des iPhone-Mikrofons über die Integrationskamera. Frei belegbare Knöpfe: Apps, Dateien, URLs, Kurzbefehle, Shell-Skripte, Tastenkombinationen, Licht |
 | **Light** | Govee-Leuchte über die lokale LAN-API: Ein/Aus, Helligkeit, Weißton, Farbe, Segmente, Szenen |
 | **AI** | Verbleibende Limits und Reset-Zeiten je Zeitfenster für Claude, Codex, Copilot und Antigravity; Zustand, Tempo und Token des lokalen Modells |
+| **Studium** | Lernplan und Fortschritt vom eigenen Lernserver: Aufgabe des Tages, Tage bis zu den Klausuren, Woche zum Blättern, Stand je Thema, Trefferquote und Fehlergründe. Ohne Verbindung bleibt der letzte Stand sichtbar |
 | **Strom** | Drei Smart-Life-Steckdosen: Live-Leistung, Kosten heute/gestern/Monat, Hochrechnung, 30-Tage-Verlauf, Schalten mit Sicherheitsabfrage |
 | **Roborock** | Status, Akku, Start/Pause/Station, Räume und Modus (Saugen, Wischen, Stärke, Wasser), Verbrauchsteile, letzte Reinigungen |
 
 Bedienung per Finger wie am iPhone: Seiten folgen dem Wischen und rasten ein. Auf dem Trackpad wechselt
 waagerechtes Zwei-Finger-Wischen die Seite. Dazu globale Tastenkürzel
-(⌃⌥⌘W ein-/ausblenden, ⌃⌥⌘→ nächster Bildschirm, ⌃⌥⌘1–4 Mac, ⌃⌥⌘5 Deck, ⌃⌥⌘6–8 Zuhause).
+(⌃⌥⌘W ein-/ausblenden, ⌃⌥⌘→ nächster Bildschirm, ⌃⌥⌘1–4 Mac, ⌃⌥⌘5 Deck, ⌃⌥⌘6–8 Zuhause, ⌃⌥⌘9 Studium).
 
 ## Technik
 
@@ -58,6 +59,7 @@ WingDeck/
   Actions/    Knöpfe, Tastenkombinationen, Govee-LAN
   Light/      Govee-Cloud und Lichtsteuerung
   Usage/      KI-Limits
+  Study/      Lernplan und Fortschritt
   Plugs/      Steckdosen
   Roborock/   Saugroboter
   Helpers/    Python-Helfer als Kindprozess

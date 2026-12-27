@@ -341,6 +341,7 @@ private struct ConnectionSettings: View {
     @Environment(AccessibilityPermission.self) private var accessibility
     @Environment(PlugStore.self) private var plugs
     @Environment(RobotStore.self) private var robot
+    @Environment(StudyStore.self) private var study
     @State private var hasGoveeKey = false
 
     private var bridgeInstalled: Bool {
@@ -352,7 +353,20 @@ private struct ConnectionSettings: View {
 
     var body: some View {
         @Bindable var plugs = plugs
+        @Bindable var study = study
         SettingPage {
+            SettingGroup(title: "Studium") {
+                SettingRow(title: "Lernserver", symbol: "graduationcap.fill", tint: WidgetPalette.indigo,
+                           note: study.isConfigured && study.isOffline ? "Gerade nicht erreichbar" : "Adresse der eigenen Lernseite") {
+                    TextField("http://…", text: $study.address)
+                        .labelsHidden().textFieldStyle(.plain)
+                        .font(.system(size: 14, weight: .medium))
+                        .autocorrectionDisabled()
+                        .onSubmit { Task { await study.refresh() } }
+                        .padding(.horizontal, 12).frame(width: 270, height: 36)
+                        .background(.white.opacity(0.09), in: .rect(cornerRadius: 11))
+                }
+            }
             SettingGroup(title: "Zuhause") {
                 SettingRow(title: "Govee-Licht", symbol: "lightbulb.fill", tint: WidgetPalette.orange,
                            note: light.device.map { "\($0.name) (\($0.sku))" } ?? "API-Key im Schlüsselbund") {

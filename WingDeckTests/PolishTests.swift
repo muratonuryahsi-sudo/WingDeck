@@ -47,8 +47,10 @@ struct WidgetGridTests {
 
 struct DeckSectionTests {
     @Test func reihenfolgeUndDeutscheTitel() {
-        #expect(DeckSection.allCases == [.agents, .pulls, .system, .usage, .actions, .light, .robot, .power])
-        #expect(DeckSection.allCases.map(\.title) == ["Agenten", "PRs", "System", "KI", "Deck", "Licht", "Roborock", "Strom"])
+        #expect(DeckSection.allCases == [.agents, .pulls, .system, .usage, .actions, .light, .robot, .power,
+                                             .studyToday, .studyPlan, .studyProgress])
+        #expect(DeckSection.allCases.map(\.title) == ["Agenten", "PRs", "System", "KI", "Deck", "Licht", "Roborock", "Strom",
+                                                            "Heute", "Plan", "Fortschritt"])
     }
 
     @Test func hotkeyNummerZuAbschnitt() {
@@ -61,7 +63,7 @@ struct DeckSectionTests {
         #expect(DeckSection(number: 7) == .robot)
         #expect(DeckSection(number: 8) == .power)
         #expect(DeckSection(number: 0) == nil)
-        #expect(DeckSection(number: 9) == nil)
+        #expect(DeckSection(number: 12) == nil)
     }
 
     @Test func alteUndNeueGespeicherteWerteAbbilden() {

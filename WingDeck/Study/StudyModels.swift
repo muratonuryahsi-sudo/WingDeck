@@ -209,7 +209,7 @@ nonisolated enum StudyMath {
     static func accuracy(_ entries: [StudyEntry], days: Int = 7, now: Date,
                          calendar: Calendar = .current) -> (right: Int, total: Int) {
         let start = day(now, plus: 1 - days, calendar)
-        let recent = entries.filter { $0.isExercise && $0.date >= start }
+        let recent = entries.filter { $0.isExercise && $0.date >= start && $0.date <= now }
         return (recent.count { $0.r == 1 }, recent.count)
     }
 

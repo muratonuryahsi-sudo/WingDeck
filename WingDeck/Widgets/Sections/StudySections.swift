@@ -229,7 +229,12 @@ struct StudyPlanSection: View {
     @State private var selected: String?
 
     var body: some View {
-        let now = store.referenceDate()
+        // Minütlich, damit Tagesmarkierung und Diagramme nach Mitternacht stimmen.
+        TimelineView(.periodic(from: .now, by: 60)) { _ in content(store.referenceDate()) }
+    }
+
+    @ViewBuilder
+    private func content(_ now: Date) -> some View {
         let today = StudyMath.tag(now)
         let current = selected ?? today
         let anchor = StudyMath.date(current) ?? now
@@ -394,7 +399,12 @@ struct StudyProgressSection: View {
     @State private var courseID: String?
 
     var body: some View {
-        let now = store.referenceDate()
+        // Minütlich, damit Tagesmarkierung und Diagramme nach Mitternacht stimmen.
+        TimelineView(.periodic(from: .now, by: 60)) { _ in content(store.referenceDate()) }
+    }
+
+    @ViewBuilder
+    private func content(_ now: Date) -> some View {
         if let course = store.courses.first(where: { $0.id == courseID }) ?? store.courses.first {
             let entries = store.entries
             VStack(alignment: .leading, spacing: 14) {

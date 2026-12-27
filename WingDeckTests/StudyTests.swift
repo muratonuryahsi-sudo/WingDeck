@@ -200,6 +200,48 @@ struct StudyTests {
         #expect(await server.posted.map(\.a) == ["tag/2027-01-02"])
         #expect(restarted.plan.count == 1)
     }
+
+    @Test func andererServerBekommtDenAltenStandNicht() async {
+        let defaults = UserDefaults(suiteName: "Studium-\(UUID().uuidString)")!
+        let server = FakeStudyServer(), other = FakeStudyServer()
+        let router = RoutedStudyTransport(routes: ["eins.example": server, "zwei.example": other])
+        let store = StudyStore(defaults: defaults, cache: URL(filePath: "/nonexistent/studium.json"), transport: router)
+        store.address = "eins.example"
+        await store.setDone("2027-01-02", true)
+        #expect(await server.posted.count == 1)
+        store.address = "zwei.example"
+        await store.refresh()
+        #expect(await other.posted.isEmpty)
+        #expect(store.entries.isEmpty)
+    }
+
+    @Test func demoZeigtNieDieEchteAdresse() {
+        let defaults = UserDefaults(suiteName: "Studium-\(UUID().uuidString)")!
+        defaults.set("geheim.example", forKey: StudyServer.addressKey)
+        let store = StudyStore(defaults: defaults, cache: URL(filePath: "/nonexistent/studium.json"), transport: FakeStudyServer())
+        store.applyDemo(courses: [], plan: [], entries: [], now: Date())
+        #expect(!store.address.contains("geheim"))
+        #expect(defaults.string(forKey: StudyServer.addressKey) == "geheim.example")
+    }
+
+    @Test func trefferquoteOhneVersucheAusDerZukunft() {
+        let entries = [entry("2027-01-05T10:00"), entry("2027-01-09T10:00", right: false)]
+        let result = StudyMath.accuracy(entries, now: date("2027-01-05T12:00"), calendar: calendar)
+        #expect(result.right == 1 && result.total == 1)
+    }
+
+    @Test func demoplanHatJedenTagGenauEinmal() {
+        // Zeitraum über das Ende der Sommerzeit am 25. Oktober 2026.
+        let plan = DemoData.studyPlan(now: StudyMath.date("2026-10-24T23:30")!)
+        #expect(Set(plan.map(\.tag)).count == plan.count)
+    }
+}
+
+private struct RoutedStudyTransport: StudyTransport {
+    let routes: [String: FakeStudyServer]
+
+    func get(_ url: URL) async throws -> Data { try await routes[url.host()!]!.get(url) }
+    func post(_ body: Data, to url: URL) async throws { try await routes[url.host()!]!.post(body, to: url) }
 }
 
 private actor FakeStudyServer: StudyTransport {

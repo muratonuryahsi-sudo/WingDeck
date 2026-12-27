@@ -50,6 +50,7 @@ final class StudyStore {
         var courses: [StudyCourse] = []
         var plan: [StudyDay] = []
         var entries: [StudyEntry] = []
+        var server: String?
     }
 
     private(set) var courses: [StudyCourse] = []
@@ -75,6 +76,8 @@ final class StudyStore {
     @ObservationIgnored private let cache: URL
     @ObservationIgnored private let transport: any StudyTransport
     @ObservationIgnored private var timer: Timer?
+    /// Server, zu dem der geladene Stand gehört. Ein anderer Server bekommt ihn nicht.
+    @ObservationIgnored private var owner: String?
 
     init(defaults: UserDefaults = .standard,
          cache: URL = URL.applicationSupportDirectory.appending(path: "WingDeck/studium.json"),
@@ -88,6 +91,7 @@ final class StudyStore {
             courses = saved.courses
             plan = saved.plan
             entries = saved.entries
+            owner = saved.server
         }
     }
 
@@ -98,6 +102,7 @@ final class StudyStore {
         isDemoMode = true
         isOffline = false
         demoNow = now
+        address = "lernserver.example"
         self.courses = courses
         self.plan = plan
         self.entries = entries
@@ -128,6 +133,8 @@ final class StudyStore {
             let newPlan = try decoder.decode([StudyDay].self, from: await transport.get(base.appending(path: "plan.json")))
             // Wurde die Adresse währenddessen geändert, gehört die Antwort zum falschen Server.
             guard base == baseURL else { return }
+            if let owner, owner != base.absoluteString { entries = [] }
+            owner = base.absoluteString
             let merged = StudyMath.merge(entries, server)
             if merged != entries { entries = merged }
             if newCourses != courses { courses = newCourses }
@@ -137,9 +144,11 @@ final class StudyStore {
             let missing = StudyMath.missing(from: server, in: entries)
             for start in stride(from: 0, to: missing.count, by: 200) {
                 try await transport.post(JSONEncoder().encode(Array(missing[start..<min(start + 200, missing.count)])), to: progress)
+                guard base == baseURL else { return }
             }
             isOffline = false
         } catch {
+            guard base == baseURL else { return }
             isOffline = true
         }
     }
@@ -153,7 +162,7 @@ final class StudyStore {
     }
 
     private func save() {
-        guard let data = try? JSONEncoder().encode(Snapshot(courses: courses, plan: plan, entries: entries)) else { return }
+        guard let data = try? JSONEncoder().encode(Snapshot(courses: courses, plan: plan, entries: entries, server: owner)) else { return }
         try? FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: cache, options: .atomic)
     }

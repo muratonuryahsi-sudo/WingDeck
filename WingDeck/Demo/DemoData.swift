@@ -691,8 +691,12 @@ nonisolated enum DemoData {
 
     // MARK: - Studium
 
+    private static func studyTag(_ now: Date, _ days: Int) -> String {
+        StudyMath.tag(Calendar.current.date(byAdding: .day, value: days, to: now) ?? now)
+    }
+
     static func studyCourses(now: Date = Date()) -> [StudyCourse] {
-        func exam(_ days: Int) -> String { StudyMath.tag(now.addingTimeInterval(Double(days) * 86_400)) + "T09:00" }
+        func exam(_ days: Int) -> String { studyTag(now, days) + "T09:00" }
         func topic(_ id: String, _ title: String, _ points: Double, _ count: Int) -> StudyTopic {
             StudyTopic(id: id, titel: title, punkte: points, fertig: count > 0, hinweis: count > 0 ? nil : "folgt",
                        typen: (0..<count).map { "\(id)/\($0)" })
@@ -716,7 +720,7 @@ nonisolated enum DemoData {
         ]
         return (-9...24).map { offset in
             let task = offset == 24 ? (.exam, "Statistik, 09:00") : tasks[(offset + 14) % tasks.count]
-            return StudyDay(tag: StudyMath.tag(now.addingTimeInterval(Double(offset) * 86_400)), art: task.0, text: task.1)
+            return StudyDay(tag: studyTag(now, offset), art: task.0, text: task.1)
         }
     }
 

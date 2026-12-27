@@ -40,7 +40,7 @@ struct UsagePageView: View {
                         ),
                         spacing: 16
                     ) {
-                        ForEach(store.sources) { source in
+                        ForEach(store.visibleSources) { source in
                             SourceDetailCard(source: source, now: context.date)
                         }
                     }
@@ -75,7 +75,21 @@ private struct SourceDetailCard: View {
                                 .minimumScaleFactor(0.8)
                         }
                     }
-                    if usage.meters.isEmpty {
+                    if let local = usage.local {
+                        HStack {
+                            Text(local.availability.label)
+                                .font(.system(size: 18, weight: .semibold, design: .rounded))
+                                .foregroundStyle(local.availability.color)
+                            Spacer(minLength: 8)
+                            Text([local.speedText, local.todayText].compactMap { $0 }.joined(separator: " · "))
+                                .font(.callout)
+                                .monospacedDigit()
+                                .foregroundStyle(WidgetPalette.secondaryText)
+                        }
+                        Text("Läuft auf dem eigenen Rechner, ohne Limit")
+                            .font(.caption)
+                            .foregroundStyle(WidgetPalette.secondaryText)
+                    } else if usage.meters.isEmpty {
                         Text("Keine Limits gemeldet")
                             .font(.callout)
                             .foregroundStyle(WidgetPalette.secondaryText)

@@ -59,6 +59,8 @@ nonisolated struct ProviderUsage: Equatable, Sendable, Identifiable {
     var detail: String? = nil
     /// Wann die Quelle die Werte zuletzt gemeldet hat.
     var updatedAt: Date? = nil
+    /// Nur beim lokalen Modell: Zustand statt Kontingent.
+    var local: LocalModelStatus? = nil
 
     var id: String { name }
 }

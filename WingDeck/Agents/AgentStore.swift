@@ -3,7 +3,7 @@
 //  WingDeck
 //
 //  Beobachtet laufende und kürzlich beendete KI-Agenten-Sitzungen (Claude Code, Codex,
-//  Antigravity, Copilot) alle 3 Sekunden im Hintergrund.
+//  Antigravity, Copilot, lokales Modell) alle 3 Sekunden im Hintergrund.
 //
 
 import Foundation
@@ -106,6 +106,7 @@ final class AgentStore {
         ))
         combined.append(contentsOf: AntigravitySessionReader.scan(now: now))
         combined.append(contentsOf: CopilotSessionReader.scan(now: now))
+        combined.append(contentsOf: LocalSessionReader.scan(now: now))
         return combined
     }
 }

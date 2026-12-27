@@ -25,7 +25,7 @@ Mit „Bildschirm füllen“ und „Immer im Vordergrund“ überdeckt WingDeck 
 | **System** | CPU, Arbeitsspeicher, Akku, Netzwerk, Laufzeit, Laufwerke und die Prozesse mit der höchsten Last |
 | **Deck** | Mikrofon und Audioausgabe des Mac wählen, einschließlich des iPhone-Mikrofons über die Integrationskamera. Frei belegbare Knöpfe: Apps, Dateien, URLs, Kurzbefehle, Shell-Skripte, Tastenkombinationen, Licht |
 | **Light** | Govee-Leuchte über die lokale LAN-API: Ein/Aus, Helligkeit, Weißton, Farbe, Segmente, Szenen |
-| **AI** | Verbleibende Limits und Reset-Zeiten je Zeitfenster für Claude, Codex, Copilot und Antigravity |
+| **AI** | Verbleibende Limits und Reset-Zeiten je Zeitfenster für Claude, Codex, Copilot und Antigravity; Zustand, Tempo und Token des lokalen Modells |
 | **Strom** | Drei Smart-Life-Steckdosen: Live-Leistung, Kosten heute/gestern/Monat, Hochrechnung, 30-Tage-Verlauf, Schalten mit Sicherheitsabfrage |
 | **Roborock** | Status, Akku, Start/Pause/Station, Räume und Modus (Saugen, Wischen, Stärke, Wasser), Verbrauchsteile, letzte Reinigungen |
 

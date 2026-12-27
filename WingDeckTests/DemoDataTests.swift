@@ -74,7 +74,7 @@ struct DemoDataTests {
         #expect(DemoData.lightPresets().count >= 3)
 
         let sources = DemoData.usageSources()
-        #expect(sources.count == 4)
+        #expect(sources.count == 5)
         #expect(sources.allSatisfy { !$0.usages.isEmpty && $0.error == nil })
 
         let config = DemoData.deckConfig()
@@ -128,7 +128,7 @@ struct DemoDataTests {
         #expect(plugs.isDemoMode && plugs.isConfigured && (plugs.snapshot?.plugs.count ?? 0) >= 3)
         #expect(robot.isDemoMode && robot.isConfigured && robot.snapshot?.status != nil && !robot.plan.rooms.isEmpty)
         #expect(light.isDemoMode && light.hasKey && light.isOn && light.scenes.count >= 4)
-        #expect(usage.isDemoMode && usage.sources.count == 4)
+        #expect(usage.isDemoMode && usage.sources.count == 5)
         #expect(deckStore.isDemoMode && deckStore.config.buttons.count >= 12)
         #expect(liveState.isDemoMode && liveState.spotify?.isRunning == true)
 

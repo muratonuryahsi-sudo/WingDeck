@@ -20,6 +20,7 @@ final class UsageStore {
 
     private(set) var sources: [Source] = [
         Source(id: "Claude"), Source(id: "Codex"), Source(id: "Copilot"), Source(id: "Antigravity"),
+        Source(id: "Bonsai"),
     ]
     private(set) var isRefreshing = false
     private(set) var isDemoMode = false
@@ -38,6 +39,11 @@ final class UsageStore {
     @ObservationIgnored private var nextClaudePoll = Date.distantPast
     /// gh und agy fragen Server ab: höchstens alle 5 Minuten.
     private static let slowInterval: TimeInterval = 300
+
+    /// Bonsai erscheint erst, wenn `yerel` auf diesem Mac schon benutzt wurde.
+    var visibleSources: [Source] {
+        sources.filter { $0.id != "Bonsai" || !$0.usages.isEmpty }
+    }
 
     func applyDemo(sources: [Source]) {
         timer?.invalidate()
@@ -61,6 +67,8 @@ final class UsageStore {
 
         async let claude = Self.capture { try await Self.loadClaude() }
         async let codex = Self.capture { try await Self.loadCodex() }
+        // Wartet höchstens rund 2 Sekunden; ein ausgeschalteter Laptop ist kein Fehler.
+        update("Bonsai", with: .success(await LocalModelStatus.load()))
         let slow = force || Date().timeIntervalSince(lastSlowRefresh) >= Self.slowInterval
         if slow {
             lastSlowRefresh = Date()

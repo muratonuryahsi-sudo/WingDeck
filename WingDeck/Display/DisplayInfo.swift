@@ -26,16 +26,31 @@ nonisolated struct DisplayInfo: Equatable, Identifiable, Sendable {
     let visibleFrame: CGRect
     /// Primärer Bildschirm (mit Menüleiste beim Start).
     let isMain: Bool
+    /// Höhe der Kamera-Kerbe (MacBook), sonst 0.
+    var notchHeight: CGFloat = 0
 
     var orientation: Orientation { Orientation(size: frame.size) }
 
-    func dashboardFrame(fillScreen: Bool) -> CGRect {
-        if fillScreen { return frame }
+    /// Fläche des Dashboards. Liegt das Fenster nicht über der Menüleiste, beginnt es im Vollbild
+    /// unter ihr und unter der Kerbe, sonst überlagern Menütitel den Inhalt.
+    func dashboardFrame(fillScreen: Bool, alwaysOnTop: Bool) -> CGRect {
+        if fillScreen {
+            if coversSystemBars(fillScreen: fillScreen, alwaysOnTop: alwaysOnTop) { return frame }
+            let top = min(frame.maxY - notchHeight, visibleFrame.maxY)
+            // Ganze Punkte, damit die Fensterkante scharf bleibt.
+            return CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: (top - frame.minY).rounded(.down))
+        }
         return visibleFrame.insetBy(dx: visibleFrame.width * 0.1, dy: visibleFrame.height * 0.1)
     }
 
+    /// Auf dem MacBook-Bildschirm auch als Hauptbildschirm: Die helle Menüleiste neben der Kerbe stört dort.
     func coversSystemBars(fillScreen: Bool, alwaysOnTop: Bool) -> Bool {
-        fillScreen && alwaysOnTop && !isMain
+        fillScreen && alwaysOnTop && (!isMain || notchHeight > 0)
+    }
+
+    /// Abstand, den der Inhalt oben hält, wenn das Fenster bis neben die Kerbe reicht.
+    func contentTopInset(fillScreen: Bool, alwaysOnTop: Bool) -> CGFloat {
+        coversSystemBars(fillScreen: fillScreen, alwaysOnTop: alwaysOnTop) ? notchHeight.rounded(.up) : 0
     }
 
     var resolutionText: String { "\(Int(frame.width)) × \(Int(frame.height))" }

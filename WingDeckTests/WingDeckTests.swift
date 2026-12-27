@@ -29,12 +29,50 @@ struct DisplaySelectionTests {
     )
 
     @Test func vollbildIgnoriertDockUndMenüleiste() {
-        #expect(ipad.dashboardFrame(fillScreen: true) == ipad.frame)
-        #expect(ipad.visibleFrame.contains(ipad.dashboardFrame(fillScreen: false)))
+        #expect(ipad.dashboardFrame(fillScreen: true, alwaysOnTop: true) == ipad.frame)
+        #expect(ipad.visibleFrame.contains(ipad.dashboardFrame(fillScreen: false, alwaysOnTop: true)))
         #expect(ipad.coversSystemBars(fillScreen: true, alwaysOnTop: true))
         #expect(!ipad.coversSystemBars(fillScreen: false, alwaysOnTop: true))
         #expect(!ipad.coversSystemBars(fillScreen: true, alwaysOnTop: false))
         #expect(!lg.coversSystemBars(fillScreen: true, alwaysOnTop: true))
+    }
+
+    @Test func sichtbareMenüleisteBleibtFrei() {
+        // Unter der Menüleiste liegende Inhalte würden von Menütiteln überlagert.
+        #expect(lg.dashboardFrame(fillScreen: true, alwaysOnTop: true)
+            == CGRect(x: 0, y: 0, width: 2560, height: 1415))
+        #expect(ipad.dashboardFrame(fillScreen: true, alwaysOnTop: false)
+            == CGRect(x: -1366, y: 0, width: 1366, height: 999))
+    }
+
+    @Test func dockVerkleinertDasVollbildNicht() {
+        let withDock = DisplayInfo(
+            id: 4, name: "Mit Dock",
+            frame: CGRect(x: 0, y: 0, width: 1000, height: 800),
+            visibleFrame: CGRect(x: 0, y: 70, width: 1000, height: 700),
+            isMain: true
+        )
+        #expect(withDock.dashboardFrame(fillScreen: true, alwaysOnTop: true)
+            == CGRect(x: 0, y: 0, width: 1000, height: 770))
+    }
+
+    @Test(arguments: [true, false])
+    func macBookÜberdecktMenüleisteUndHältKerbeFrei(isMain: Bool) {
+        // Menüleiste automatisch ausgeblendet: visibleFrame reicht bis nach oben, die Kerbe bleibt.
+        let macBook = DisplayInfo(
+            id: 5, name: "Built-in Retina Display",
+            frame: CGRect(x: 0, y: 0, width: 1710, height: 1112),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1710, height: 1112),
+            isMain: isMain,
+            notchHeight: 37.5
+        )
+        #expect(macBook.coversSystemBars(fillScreen: true, alwaysOnTop: true))
+        #expect(macBook.dashboardFrame(fillScreen: true, alwaysOnTop: true) == macBook.frame)
+        #expect(macBook.contentTopInset(fillScreen: true, alwaysOnTop: true) == 38)
+        // Nicht angeheftet: Menüleiste bleibt sichtbar, das Fenster beginnt darunter.
+        #expect(macBook.dashboardFrame(fillScreen: true, alwaysOnTop: false)
+            == CGRect(x: 0, y: 0, width: 1710, height: 1074))
+        #expect(macBook.contentTopInset(fillScreen: true, alwaysOnTop: false) == 0)
     }
 
     @Test func bevorzugterBildschirmWirdGewaehlt() {

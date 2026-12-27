@@ -23,18 +23,19 @@ nonisolated enum LocalSessionReader {
         default: .finished
         }
         let launcher = launcher(run.starter)
+        let parentID = parentID(launcher: launcher, session: run.starterSession)
         let project = AgentText.projectInfo(from: run.cwd)
         let line = activity(for: run, state: state)
         return AgentSession(
             id: "local:\(run.id)",
             tool: .local,
-            parentID: parentID(launcher: launcher, session: run.starterSession),
+            parentID: parentID,
             title: AgentText.cleanLine(run.task),
             model: run.model.map(LocalModelName.display),
             project: project.name,
             projectPath: project.path,
             // Mit bekannter Sitzung nie zusätzlich raten.
-            isDelegated: launcher != nil && run.starterSession == nil,
+            isDelegated: launcher != nil && parentID == nil,
             launcher: launcher,
             // In der Warteschlange steht das Modell noch nicht fest: Standard ist Bonsai.
             modelEmblem: LocalModelName.emblem(run.model ?? "bonsai"),

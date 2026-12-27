@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Network
 import Testing
 @testable import WingDeck
 
@@ -123,7 +124,7 @@ struct LocalModelParentTests {
     }
 
     @Test func ohneSitzungZaehltOrdnerInnerhalbDesselbenWerkzeugs() throws {
-        let local = try session(["starter": "agy", "sitzung": nil])
+        let local = try session(["starter": "agy", "sitzung": "unbekannt"])
         let roots = AgentTree.build([agent("claude:s-1", .claude), agent("agy:1", .antigravity), local])
         #expect(roots.first { $0.id == "agy:1" }?.children.map(\.id) == ["local:abc"])
         // Ohne passenden Agenten bleibt es eine eigene Karte statt unter einem fremden zu landen.
@@ -189,7 +190,23 @@ struct LocalModelUsageTests {
     @Test func nichtErreichbarerServerAntwortetSchnellMitNil() async {
         let start = Date()
         // Port 9 auf dem eigenen Rechner: nichts lauscht dort.
-        #expect(await LocalModelStatus.probe(URL(string: "http://127.0.0.1:9/health")!) == nil)
+        #expect(await LocalModelStatus.probe(URL(string: "http://localhost:9/health")!) == nil)
         #expect(Date().timeIntervalSince(start) < 4)
+    }
+
+    @Test func liestStatuscodeVomServer() async throws {
+        let listener = try NWListener(using: .tcp)
+        defer { listener.cancel() }
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { _, _, _, _ in
+                let reply = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                connection.send(content: Data(reply.utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        listener.start(queue: .global())
+        for _ in 0..<100 where (listener.port?.rawValue ?? 0) == 0 { try await Task.sleep(for: .milliseconds(20)) }
+        let port = try #require(listener.port?.rawValue)
+        #expect(await LocalModelStatus.probe(URL(string: "http://localhost:\(port)/health")!) == 503)
     }
 }

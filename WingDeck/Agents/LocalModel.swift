@@ -149,15 +149,14 @@ nonisolated struct LocalModelStatus: Equatable, Sendable {
         return [ProviderUsage(name: "Bonsai", meters: [], local: status)]
     }
 
-    /// HTTP-Status oder nil. Kurze Zeitgrenze: Bei ausgeschaltetem Laptop antwortet niemand.
+    /// HTTP-Status oder nil. Kurze Zeitgrenze: Bei ausgeschaltetem Rechner antwortet niemand.
+    /// Über curl, weil App Transport Security unverschlüsseltes HTTP zum eigenen Server sperrt und
+    /// eine Ausnahme für die ganze App gelten oder die Adresse im Repository nennen müsste.
     static func probe(_ url: URL) async -> Int? {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 2
-        configuration.timeoutIntervalForResource = 3
-        // Der Server ist nur direkt erreichbar, nie über einen System-Proxy.
-        configuration.connectionProxyDictionary = [:]
-        let session = URLSession(configuration: configuration)
-        defer { session.finishTasksAndInvalidate() }
-        return ((try? await session.data(from: url))?.1 as? HTTPURLResponse)?.statusCode
+        let output = try? await CommandLine.run("curl", [
+            "--silent", "--max-time", "2", "--noproxy", "*", "--output", "/dev/null",
+            "--write-out", "%{http_code}", "--url", url.absoluteString,
+        ], timeout: 4)
+        return output.flatMap { Int(String(decoding: $0, as: UTF8.self)) }
     }
 }

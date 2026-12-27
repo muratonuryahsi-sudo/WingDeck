@@ -51,6 +51,8 @@ final class StudyStore {
         var plan: [StudyDay] = []
         var entries: [StudyEntry] = []
         var server: String?
+        /// Stände anderer Server, damit beim Wechsel nichts Ungesendetes verloren geht.
+        var parked: [String: [StudyEntry]]?
     }
 
     private(set) var courses: [StudyCourse] = []
@@ -78,6 +80,7 @@ final class StudyStore {
     @ObservationIgnored private var timer: Timer?
     /// Server, zu dem der geladene Stand gehört. Ein anderer Server bekommt ihn nicht.
     @ObservationIgnored private var owner: String?
+    @ObservationIgnored private var parked: [String: [StudyEntry]] = [:]
 
     init(defaults: UserDefaults = .standard,
          cache: URL = URL.applicationSupportDirectory.appending(path: "WingDeck/studium.json"),
@@ -92,6 +95,7 @@ final class StudyStore {
             plan = saved.plan
             entries = saved.entries
             owner = saved.server
+            parked = saved.parked ?? [:]
         }
     }
 
@@ -133,8 +137,7 @@ final class StudyStore {
             let newPlan = try decoder.decode([StudyDay].self, from: await transport.get(base.appending(path: "plan.json")))
             // Wurde die Adresse währenddessen geändert, gehört die Antwort zum falschen Server.
             guard base == baseURL else { return }
-            if let owner, owner != base.absoluteString { entries = [] }
-            owner = base.absoluteString
+            claim(base)
             let merged = StudyMath.merge(entries, server)
             if merged != entries { entries = merged }
             if newCourses != courses { courses = newCourses }
@@ -154,6 +157,7 @@ final class StudyStore {
     }
 
     func setDone(_ tag: String, _ done: Bool) async {
+        if !isDemoMode, let baseURL { claim(baseURL) }
         let entry = StudyEntry(t: Int64(Date().timeIntervalSince1970 * 1000), a: "tag/\(tag)", r: done ? 1 : 0)
         entries = StudyMath.merge(entries, [entry])
         guard !isDemoMode else { return }
@@ -161,8 +165,18 @@ final class StudyStore {
         await refresh()
     }
 
+    /// Ordnet den Stand diesem Server zu. Der Stand eines anderen wird beiseitegelegt.
+    private func claim(_ base: URL) {
+        let name = base.absoluteString
+        if let owner, owner != name {
+            parked[owner] = entries
+            entries = parked.removeValue(forKey: name) ?? []
+        }
+        owner = name
+    }
+
     private func save() {
-        guard let data = try? JSONEncoder().encode(Snapshot(courses: courses, plan: plan, entries: entries, server: owner)) else { return }
+        guard let data = try? JSONEncoder().encode(Snapshot(courses: courses, plan: plan, entries: entries, server: owner, parked: parked)) else { return }
         try? FileManager.default.createDirectory(at: cache.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: cache, options: .atomic)
     }

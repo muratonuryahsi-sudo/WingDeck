@@ -215,6 +215,32 @@ struct StudyTests {
         #expect(store.entries.isEmpty)
     }
 
+    @Test func offlineStandÜberstehtDenServerwechsel() async {
+        let defaults = UserDefaults(suiteName: "Studium-\(UUID().uuidString)")!
+        let server = FakeStudyServer(), other = FakeStudyServer()
+        await server.setOnline(false)
+        let router = RoutedStudyTransport(routes: ["eins.example": server, "zwei.example": other])
+        let store = StudyStore(defaults: defaults, cache: URL(filePath: "/nonexistent/studium.json"), transport: router)
+        store.address = "eins.example"
+        await store.setDone("2027-01-02", true)
+        store.address = "zwei.example"
+        await store.refresh()
+        #expect(await other.posted.isEmpty)
+        store.address = "eins.example"
+        await server.setOnline(true)
+        await store.refresh()
+        #expect(await server.posted.map(\.a) == ["tag/2027-01-02"])
+    }
+
+    @Test func nachDerKlausurIstNichtsMehrFällig() {
+        let course = StudyCourse(id: "k", kurz: "K", titel: "K", klausur: "2027-01-10T09:00", hinweis: nil, themen: [
+            StudyTopic(id: "a", titel: "A", punkte: 1, fertig: true, hinweis: nil, typen: ["a/x"]),
+        ])
+        let entries = [StudyEntry(t: Int64(date("2027-01-05T10:00").timeIntervalSince1970 * 1000), a: "a/x", r: 0)]
+        #expect(StudyMath.dueCount(course, entries: entries, now: date("2027-01-08T10:00"), calendar: calendar) == 1)
+        #expect(StudyMath.dueCount(course, entries: entries, now: date("2027-01-11T10:00"), calendar: calendar) == 0)
+    }
+
     @Test func demoZeigtNieDieEchteAdresse() {
         let defaults = UserDefaults(suiteName: "Studium-\(UUID().uuidString)")!
         defaults.set("geheim.example", forKey: StudyServer.addressKey)

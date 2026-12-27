@@ -178,7 +178,9 @@ nonisolated enum StudyMath {
     }
 
     static func dueCount(_ course: StudyCourse, entries: [StudyEntry], now: Date, calendar: Calendar = .current) -> Int {
-        states(course.themen.flatMap(\.typen), of: course, entries: entries, calendar: calendar)
+        // Nach der Klausur ist nichts mehr zu wiederholen.
+        guard let left = daysUntil(course.klausur, now: now, calendar: calendar), left >= 0 else { return 0 }
+        return states(course.themen.flatMap(\.typen), of: course, entries: entries, calendar: calendar)
             .count { ($0.due ?? .distantFuture) <= now }
     }
 
@@ -277,7 +279,7 @@ nonisolated enum StudyMath {
 
     /// Einträge, die dem Server fehlen oder dort noch keinen Fehlergrund haben.
     static func missing(from server: [StudyEntry], in local: [StudyEntry]) -> [StudyEntry] {
-        let known = Dictionary(server.map { ($0.key, $0) }, uniquingKeysWith: { old, _ in old })
+        let known = Dictionary(merge([], server).map { ($0.key, $0) }, uniquingKeysWith: { old, _ in old })
         return local.filter { entry in
             guard let there = known[entry.key] else { return true }
             return there.g == nil && entry.g != nil

@@ -15,6 +15,7 @@ nonisolated enum AgentTool: String, CaseIterable, Identifiable, Sendable, Hashab
     case codex
     case antigravity
     case copilot
+    case local
 
     var id: Self { self }
 
@@ -25,6 +26,7 @@ nonisolated enum AgentTool: String, CaseIterable, Identifiable, Sendable, Hashab
         case .codex: "Codex"
         case .antigravity: "Antigravity"
         case .copilot: "Copilot"
+        case .local: "Lokal"
         }
     }
 
@@ -35,6 +37,7 @@ nonisolated enum AgentTool: String, CaseIterable, Identifiable, Sendable, Hashab
         case .codex: "Codex"
         case .antigravity: "Antigravity"
         case .copilot: "Copilot"
+        case .local: "Lokal"
         }
     }
 
@@ -46,6 +49,7 @@ nonisolated enum AgentTool: String, CaseIterable, Identifiable, Sendable, Hashab
         case .codex: "codex"
         case .antigravity: "antigravity"
         case .copilot: "copilot"
+        case .local: "bonsai"
         }
     }
 
@@ -55,6 +59,7 @@ nonisolated enum AgentTool: String, CaseIterable, Identifiable, Sendable, Hashab
         case .codex: "terminal.fill"
         case .antigravity: "atom"
         case .copilot: "chevron.left.forwardslash.chevron.right"
+        case .local: "cpu"
         }
     }
 
@@ -65,6 +70,7 @@ nonisolated enum AgentTool: String, CaseIterable, Identifiable, Sendable, Hashab
         case .codex: Color(red: 229 / 255, green: 229 / 255, blue: 234 / 255)
         case .antigravity: Color(red: 10 / 255, green: 132 / 255, blue: 255 / 255)
         case .copilot: Color(red: 191 / 255, green: 90 / 255, blue: 242 / 255)
+        case .local: Color(red: 64 / 255, green: 200 / 255, blue: 200 / 255)
         }
     }
 }
@@ -73,14 +79,17 @@ nonisolated enum AgentTool: String, CaseIterable, Identifiable, Sendable, Hashab
 nonisolated enum AgentState: String, Sendable, Equatable, Hashable, Comparable {
     case waiting
     case working
+    /// Steht hinter einem anderen Auftrag an; anders als `waiting` muss niemand etwas tun.
+    case queued
     case finished
 
-    /// Sortierrang: wartet zuerst, dann arbeitet, dann fertig.
+    /// Sortierrang: wartet zuerst, dann arbeitet, dann Warteschlange, dann fertig.
     var sortOrder: Int {
         switch self {
         case .waiting: 0
         case .working: 1
-        case .finished: 2
+        case .queued: 2
+        case .finished: 3
         }
     }
 
@@ -93,6 +102,7 @@ nonisolated enum AgentState: String, Sendable, Equatable, Hashable, Comparable {
         switch self {
         case .working: "arbeitet"
         case .waiting: "wartet"
+        case .queued: "in Warteschlange"
         case .finished: "fertig"
         }
     }
@@ -102,6 +112,7 @@ nonisolated enum AgentState: String, Sendable, Equatable, Hashable, Comparable {
         switch self {
         case .working: "arbeitet"
         case .waiting: "wartet auf dich"
+        case .queued: "in Warteschlange"
         case .finished: "fertig"
         }
     }
@@ -111,6 +122,7 @@ nonisolated enum AgentState: String, Sendable, Equatable, Hashable, Comparable {
         switch self {
         case .working: Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255)
         case .waiting: Color(red: 255 / 255, green: 159 / 255, blue: 10 / 255)
+        case .queued: Color(red: 100 / 255, green: 210 / 255, blue: 255 / 255)
         case .finished: Color(red: 142 / 255, green: 142 / 255, blue: 147 / 255)
         }
     }
@@ -192,12 +204,19 @@ nonisolated struct AgentSession: Identifiable, Equatable, Sendable {
     /// Vollständiger Projektpfad nur für die lokale Delegationszuordnung (wird nicht angezeigt).
     var projectPath: String? = nil
     var isDelegated: Bool = false
+    /// Werkzeug, das den Auftrag gestartet hat (nur bei lokalen Modellen bekannt).
+    var launcher: AgentTool? = nil
+    /// Logo des lokalen Modells; siehe `emblemName`.
+    var modelEmblem: String? = nil
     var state: AgentState
     var activity: String? = nil
     /// Bis zu 15 letzte Tätigkeiten (neueste zuerst).
     var activities: [AgentActivity] = []
     var startedAt: Date
     var updatedAt: Date
+
+    /// Lokal zählt das Modell, sonst das Werkzeug. nil = kein Logo bekannt.
+    var emblemName: String? { tool == .local ? modelEmblem : tool.emblemName }
 
     /// Hauptzeile der Karte: Titel, sonst Rolle, sonst Werkzeugname.
     var displayTitle: String {
@@ -489,7 +508,8 @@ nonisolated enum AgentTree {
         })
         let uniqueSessions = Array(byID.values)
 
-        // Eltern-Zuordnung: erst direkte parentIDs, dann Delegationen an passende Claude-Wurzeln.
+        // Eltern-Zuordnung: erst direkte parentIDs, dann Delegationen an passende Claude-Wurzeln
+        // bzw. bei lokalen Modellen an Sitzungen des Werkzeugs, das den Auftrag gestartet hat.
         var parentMap: [String: String] = [:]
         for session in uniqueSessions {
             if let parentID = session.parentID, parentID != session.id, byID[parentID] != nil {
@@ -502,7 +522,8 @@ nonisolated enum AgentTree {
         }
 
         for session in uniqueSessions where session.isDelegated && session.tool != .claude && parentMap[session.id] == nil {
-            if let matchedParent = matchDelegatedParent(for: session, among: claudeRoots) {
+            let candidates = session.launcher.map { launcher in uniqueSessions.filter { $0.tool == launcher } } ?? claudeRoots
+            if let matchedParent = matchDelegatedParent(for: session, among: candidates) {
                 parentMap[session.id] = matchedParent.id
             }
         }
@@ -561,6 +582,8 @@ nonisolated enum AgentTree {
             case .waiting:
                 waiting += 1
                 byTool[session.tool, default: 0] += 1
+            case .queued:
+                break
             case .finished:
                 if now.timeIntervalSince(session.updatedAt) <= 3600 {
                     finishedLastHour += 1
@@ -612,9 +635,9 @@ nonisolated enum AgentTree {
 
     private static func matchDelegatedParent(
         for child: AgentSession,
-        among claudeRoots: [AgentSession]
+        among sessions: [AgentSession]
     ) -> AgentSession? {
-        let candidates = claudeRoots.filter { parent in
+        let candidates = sessions.filter { parent in
             projectsMatch(parent, child) && overlapsInTime(parent: parent, child: child)
         }
         // Bevorzugt eine aktive/wartende Elternsitzung, sonst die zeitlich nächstliegende.

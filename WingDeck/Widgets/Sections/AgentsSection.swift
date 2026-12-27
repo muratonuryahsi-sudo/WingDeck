@@ -218,7 +218,7 @@ private struct AgentSessionCard: View {
                 VStack(alignment: .leading, spacing: 5) {
                     // Zeile 1: Tool-Symbol, Titel/Rolle, rechts Zustand-Kapsel & Laufzeit.
                     HStack(alignment: .center, spacing: 8) {
-                        AgentToolIcon(tool: session.tool, size: 24)
+                        AgentToolIcon(session: session, size: 24)
 
                         Text(primaryTitle(for: session))
                             .font(.system(size: 16.5, weight: .semibold))
@@ -326,7 +326,7 @@ private struct SubagentRow: View {
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(WidgetPalette.secondaryText)
 
-                    AgentToolIcon(tool: session.tool, size: 16)
+                    AgentToolIcon(session: session, size: 16)
 
                     Text(compactTitle)
                         .font(.system(size: 13, weight: .medium))
@@ -547,10 +547,26 @@ struct AgentSessionDetailView: View {
 /// Symbol eines KI-Tools: eigenes Emblem aus `agent-icons/<tool>.png` (nur lokal), sonst SF-Symbol.
 struct AgentToolIcon: View {
     let tool: AgentTool
+    let emblem: String?
     let size: CGFloat
 
+    init(tool: AgentTool, size: CGFloat) {
+        self.init(tool: tool, emblem: tool.emblemName, size: size)
+    }
+
+    /// Bei lokalen Modellen das Logo des Modells.
+    init(session: AgentSession, size: CGFloat) {
+        self.init(tool: session.tool, emblem: session.emblemName, size: size)
+    }
+
+    private init(tool: AgentTool, emblem: String?, size: CGFloat) {
+        self.tool = tool
+        self.emblem = emblem
+        self.size = size
+    }
+
     var body: some View {
-        if let image = AgentEmblem.image(named: tool.emblemName) {
+        if let emblem, let image = AgentEmblem.image(named: emblem) {
             Image(nsImage: image)
                 .resizable()
                 .interpolation(.high)

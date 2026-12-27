@@ -245,6 +245,24 @@ nonisolated enum DemoData {
                 updatedAt: now.addingTimeInterval(-12)
             ),
             AgentSession(
+                id: "demo-local-log",
+                tool: .local,
+                parentID: claudeMainID,
+                title: "Fehler im Log nach Ursache gruppieren",
+                model: "Bonsai 27B",
+                project: "Dashboard",
+                projectPath: "/demo/Dashboard",
+                launcher: .claude,
+                modelEmblem: "bonsai",
+                state: .working,
+                activity: "Teil 3/8 · 1.240 Token · 45 Token/s",
+                activities: [
+                    AgentActivity(id: "d7-1", timestamp: now.addingTimeInterval(-2), tool: "", summary: "Teil 3/8 · 1.240 Token · 45 Token/s"),
+                ],
+                startedAt: now.addingTimeInterval(-80),
+                updatedAt: now.addingTimeInterval(-2)
+            ),
+            AgentSession(
                 id: "demo-agy-research",
                 tool: .antigravity,
                 parentID: nil,
@@ -581,6 +599,15 @@ nonisolated enum DemoData {
                         ],
                         updatedAt: now.addingTimeInterval(-180)
                     ),
+                ],
+                error: nil,
+                fetchedAt: now
+            ),
+            UsageStore.Source(
+                id: "Bonsai",
+                usages: [
+                    ProviderUsage(name: "Bonsai", meters: [],
+                                  local: LocalModelStatus(availability: .ready, tokensPerSecond: 45, tokensToday: 12_400)),
                 ],
                 error: nil,
                 fetchedAt: now

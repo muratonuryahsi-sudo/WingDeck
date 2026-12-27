@@ -76,7 +76,7 @@ struct UsageSection: View {
     private func buildEntries(at now: Date) -> [GaugeEntry] {
         var result: [GaugeEntry] = []
 
-        for source in store.sources {
+        for source in store.visibleSources {
             let color = color(for: source.id)
 
             if source.usages.isEmpty {
@@ -110,6 +110,13 @@ struct UsageSection: View {
         now: Date
     ) -> GaugeEntry {
         let entryID = "\(sourceID)-\(index)-\(usage.name)"
+
+        // Lokales Modell: kein Kontingent, also Zustand statt Prozent.
+        if let local = usage.local {
+            return GaugeEntry(id: entryID, fraction: 0, color: local.availability == .off ? WidgetPalette.secondaryText : color,
+                              centerText: local.availability.label, sourceID: sourceID, title: usage.name,
+                              subtitle: "", local: local)
+        }
 
         // Primäres Meter: höchster effektiver Verbrauch, bei Gleichstand das erste.
         if let meter = primaryMeter(in: usage.meters, at: now) {
@@ -177,6 +184,7 @@ struct UsageSection: View {
         case "Codex": .white
         case "Copilot": WidgetPalette.indigo
         case "Antigravity": WidgetPalette.cyan
+        case "Bonsai": AgentTool.local.color
         default: WidgetPalette.blue
         }
     }
@@ -217,6 +225,7 @@ private nonisolated struct GaugeEntry: Identifiable, Sendable {
     let title: String
     let subtitle: String
     var windows: [GaugeWindow] = []
+    var local: LocalModelStatus? = nil
 }
 
 /// Gleiche Reihenfolge für alle Anbieter, unabhängig vom aktuellen Verbrauch.
@@ -263,6 +272,7 @@ private struct UsageGauge: View {
                     .shadow(color: entry.color.opacity(0.35), radius: 6)
                     .animation(DeckMotion.value, value: entry.fraction)
                 UsageLogo(sourceID: entry.sourceID, usageName: entry.title, size: diameter * 0.5)
+                    .opacity(entry.local?.availability == .off ? 0.45 : 1)
             }
             .frame(width: diameter, height: diameter)
             .padding(.bottom, 4)
@@ -272,7 +282,20 @@ private struct UsageGauge: View {
                 .foregroundStyle(.white)
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
-            if entry.windows.isEmpty {
+            if let local = entry.local {
+                Text(entry.centerText)
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .foregroundStyle(local.availability.color)
+                VStack(spacing: 4) {
+                    if let speed = local.speedText { Text(speed) }
+                    Text(local.todayText)
+                }
+                .font(.system(size: 12, weight: .medium, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(WidgetPalette.secondaryText)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            } else if entry.windows.isEmpty {
                 Text(entry.centerText)
                     .font(.system(size: 20, weight: .bold, design: .rounded))
             } else {
@@ -303,6 +326,16 @@ private struct UsageGauge: View {
                     .foregroundStyle(WidgetPalette.secondaryText)
                     .lineLimit(1)
             }
+        }
+    }
+}
+
+extension LocalModelStatus.Availability {
+    var color: Color {
+        switch self {
+        case .ready: WidgetPalette.green
+        case .loading: WidgetPalette.cyan
+        case .off: WidgetPalette.secondaryText
         }
     }
 }
@@ -341,6 +374,7 @@ enum AgentAppIcon {
         case "Codex": "codex"
         case "Copilot": "copilot"
         case "Antigravity": usageName.lowercased().contains("gemini") ? "gemini" : "antigravity"
+        case "Bonsai": "bonsai"
         default: nil
         }
     }

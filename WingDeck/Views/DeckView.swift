@@ -128,7 +128,10 @@ struct DeckView: View {
             .environment(modals)
             .frame(width: proxy.size.width, height: proxy.size.height)
         }
+        // Hintergrund und Abdunklungen reichen bis neben die Kerbe, der Inhalt beginnt darunter.
+        .safeAreaPadding(.top, displays.contentTopInset)
         .foregroundStyle(.white)
+        .onTrackpadSwipe { handleSwipe($0) }
         .onReceive(NotificationCenter.default.publisher(for: .wingDeckSettings)) { _ in
             withAnimation(DeckMotion.snappy) { showsSettings = true }
         }
@@ -168,14 +171,15 @@ struct DeckView: View {
 
     private var pageSwipeGesture: some Gesture {
         DragGesture(minimumDistance: 28, coordinateSpace: .local)
-            .onEnded { value in
-                guard activeDetail == nil, !modals.hasActiveModal else { return }
-                guard let target = PageSwipeDetector.targetPage(
-                    from: navigation.activePage,
-                    translation: value.translation
-                ) else { return }
-                switchPage(to: target)
-            }
+            .onEnded { handleSwipe($0.translation) }
+    }
+
+    /// Gemeinsam für Ziehen (Touch, Maus) und Zwei-Finger-Wischen (Trackpad).
+    private func handleSwipe(_ translation: CGSize) {
+        guard activeDetail == nil, !modals.hasActiveModal, !showsSettings,
+              let target = PageSwipeDetector.targetPage(from: navigation.activePage, translation: translation)
+        else { return }
+        switchPage(to: target)
     }
 
     private func switchPage(to page: DeckPage) {
@@ -689,6 +693,7 @@ private struct PageFeedView<SectionContent: View>: View {
     let subtitle: (DeckSection) -> String
     @ViewBuilder let sectionContent: (DeckSection) -> SectionContent
 
+    @Environment(DisplayManager.self) private var displays
     @State private var sectionOffsets: [DeckSection: CGFloat] = [:]
     @State private var isAtBottom = false
     @State private var suppressScrollSyncUntil = Date.distantPast
@@ -729,6 +734,7 @@ private struct PageFeedView<SectionContent: View>: View {
             // Inhalte lösen sich unter der schwebenden Leiste weich auf.
             .mask {
                 VStack(spacing: 0) {
+                    Color.clear.frame(height: displays.contentTopInset)
                     LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 66)
                     Color.black
                 }

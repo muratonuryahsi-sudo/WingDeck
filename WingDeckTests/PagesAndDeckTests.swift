@@ -75,6 +75,31 @@ struct DeckPageAndSectionTests {
         #expect(PageSwipeDetector.targetPage(from: .mac, translation: CGSize(width: -85, height: 70)) == nil)
     }
 
+    @Test func zweiFingerWischenLöstNurEinmalJeGesteAus() {
+        var tracker = TrackpadSwipeTracker()
+        #expect(tracker.feed(.began, delta: CGSize(width: -30, height: 2)) == nil)
+        #expect(tracker.feed(.changed, delta: CGSize(width: -60, height: 3)) == CGSize(width: -90, height: 5))
+        // Weiterziehen in derselben Geste springt nicht gleich zwei Seiten.
+        #expect(tracker.feed(.changed, delta: CGSize(width: -200, height: 0)) == nil)
+        #expect(tracker.feed(.ended, delta: .zero) == nil)
+        // Neue Geste zählt wieder, auch in die andere Richtung.
+        #expect(tracker.feed(.began, delta: CGSize(width: 100, height: 0)) == CGSize(width: 100, height: 0))
+    }
+
+    @Test func zweiFingerWischenIgnoriertScrollenUndKurzeGesten() {
+        var tracker = TrackpadSwipeTracker()
+        // Erst senkrecht gescrollt, dann seitlich abgedriftet.
+        #expect(tracker.feed(.began, delta: CGSize(width: 0, height: -90)) == nil)
+        #expect(tracker.feed(.changed, delta: CGSize(width: -300, height: 0)) == nil)
+        #expect(tracker.feed(.ended, delta: .zero) == nil)
+        // Zwei zu kurze Gesten addieren sich nicht.
+        for _ in 0..<2 {
+            #expect(tracker.feed(.began, delta: CGSize(width: -60, height: 0)) == nil)
+            #expect(tracker.feed(.ended, delta: .zero) == nil)
+        }
+        #expect(tracker.feed(.changed, delta: CGSize(width: -100, height: 0)) == nil)
+    }
+
     @MainActor
     @Test func deckÜbernimmtFrüherenMacAbschnitt() {
         let defaults = UserDefaults(suiteName: "DeckMigration-\(UUID())")!

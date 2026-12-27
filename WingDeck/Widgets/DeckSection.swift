@@ -160,16 +160,17 @@ nonisolated enum PageSwipeDetector {
     /// Waagerechte Bewegung muss klar dominieren (`|dx| > |dy| * dominanceFactor`).
     static let dominanceFactor: CGFloat = 1.6
 
+    static func isHorizontalSwipe(_ translation: CGSize) -> Bool {
+        abs(translation.width) >= horizontalThreshold
+            && abs(translation.width) > abs(translation.height) * dominanceFactor
+    }
+
     /// Gibt die Zielseite zurück, wenn die Geste klar waagerecht über der Schwelle liegt.
     static func targetPage(from current: DeckPage, translation: CGSize) -> DeckPage? {
-        let dx = translation.width
-        let dy = translation.height
-        guard abs(dx) >= horizontalThreshold, abs(dx) > abs(dy) * dominanceFactor else {
-            return nil
-        }
+        guard isHorizontalSwipe(translation) else { return nil }
         let pages = DeckPage.allCases
         guard let index = pages.firstIndex(of: current) else { return nil }
-        if dx < 0 {
+        if translation.width < 0 {
             let next = index + 1
             return next < pages.count ? pages[next] : nil
         } else {

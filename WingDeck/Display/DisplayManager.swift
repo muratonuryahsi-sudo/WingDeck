@@ -51,6 +51,11 @@ final class DisplayManager {
         }
     }
 
+    /// Freizuhaltende Höhe oben im Fenster (Kerbe), sonst 0.
+    var contentTopInset: CGFloat {
+        current?.contentTopInset(fillScreen: fillScreen, alwaysOnTop: alwaysOnTop) ?? 0
+    }
+
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private weak var window: NSWindow?
     @ObservationIgnored private var screenObserver: NSObjectProtocol?
@@ -103,8 +108,8 @@ final class DisplayManager {
         }
 
         current = target
-        // Nur das fest angeheftete Dashboard auf dem Nebenbildschirm überdeckt
-        // Dock und Menüleiste. Globale macOS-Einstellungen bleiben unverändert.
+        // Nur das fest angeheftete Dashboard auf einem Nebenbildschirm oder dem
+        // MacBook-Bildschirm überdeckt Dock und Menüleiste. Globale macOS-Einstellungen bleiben unverändert.
         let coversBars = target.coversSystemBars(fillScreen: fillScreen, alwaysOnTop: alwaysOnTop)
         window.level = coversBars ? NSWindow.Level(rawValue: NSWindow.Level.mainMenu.rawValue + 1)
                                   : (alwaysOnTop ? .floating : .normal)
@@ -113,7 +118,7 @@ final class DisplayManager {
         let style: NSWindow.StyleMask = fillScreen ? .borderless : [.titled, .closable, .miniaturizable, .resizable]
         let mask = panelMask.union(style)
         if window.styleMask != mask { window.styleMask = mask }
-        let frame = target.dashboardFrame(fillScreen: fillScreen)
+        let frame = target.dashboardFrame(fillScreen: fillScreen, alwaysOnTop: alwaysOnTop)
         if window.frame != frame { window.setFrame(frame, display: true) }
         if !isHidden { window.makeKeyAndOrderFront(nil) }
         log.info("Dashboard auf \(target.name, privacy: .public) \(NSStringFromRect(frame), privacy: .public)")
@@ -133,7 +138,8 @@ final class DisplayManager {
             frame: screen.frame,
             visibleFrame: screen.visibleFrame,
             // Der primäre Bildschirm liegt im Ursprung des globalen Koordinatensystems.
-            isMain: screen.frame.origin == .zero
+            isMain: screen.frame.origin == .zero,
+            notchHeight: screen.safeAreaInsets.top
         )
     }
 }

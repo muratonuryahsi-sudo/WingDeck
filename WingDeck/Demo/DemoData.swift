@@ -14,7 +14,7 @@ nonisolated enum DemoMode {
     }
 }
 
-/// Feste, neutrale Demodaten für alle acht Bereiche (z. B. für README-Screenshots).
+/// Feste, neutrale Demodaten für alle Bereiche (z. B. für README-Screenshots).
 nonisolated enum DemoData {
     static let defaultPricePerKWh = 0.35
     static let demoGitHubViewer = "alex"
@@ -660,6 +660,7 @@ nonisolated enum DemoData {
         robot: RobotStore,
         light: LightController,
         usage: UsageStore,
+        study: StudyStore? = nil,
         deckStore: DeckConfigStore,
         liveState: DeckLiveState? = nil,
         now: Date = Date()
@@ -682,8 +683,60 @@ nonisolated enum DemoData {
             segmentColors: RGBColor.gradient(from: RGBColor(packed: 0xFF9F0A), to: RGBColor(packed: 0x64D2FF), count: 12)
         )
         usage.applyDemo(sources: usageSources(now: now))
+        let plan = studyPlan(now: now)
+        study?.applyDemo(courses: studyCourses(now: now), plan: plan, entries: studyEntries(now: now, plan: plan), now: now)
         deckStore.applyDemo(config: deckConfig())
         liveState?.applyDemo()
+    }
+
+    // MARK: - Studium
+
+    static func studyCourses(now: Date = Date()) -> [StudyCourse] {
+        func exam(_ days: Int) -> String { StudyMath.tag(now.addingTimeInterval(Double(days) * 86_400)) + "T09:00" }
+        func topic(_ id: String, _ title: String, _ points: Double, _ count: Int) -> StudyTopic {
+            StudyTopic(id: id, titel: title, punkte: points, fertig: count > 0, hinweis: count > 0 ? nil : "folgt",
+                       typen: (0..<count).map { "\(id)/\($0)" })
+        }
+        return [
+            StudyCourse(id: "stat", kurz: "Statistik", titel: "Statistik", klausur: exam(24), hinweis: nil, themen: [
+                topic("lage", "Lagemaße", 20, 12), topic("vert", "Verteilungen", 30, 16),
+                topic("test", "Hypothesentests", 30, 14), topic("regr", "Regression", 20, 0),
+            ]),
+            StudyCourse(id: "bwl", kurz: "BWL", titel: "Betriebswirtschaft", klausur: exam(31), hinweis: nil, themen: [
+                topic("kost", "Kostenrechnung", 50, 10), topic("inv", "Investition", 50, 0),
+            ]),
+        ]
+    }
+
+    static func studyPlan(now: Date = Date()) -> [StudyDay] {
+        let tasks: [(StudyDay.Kind, String)] = [
+            (.block, "Lagemaße: Übungen 1–4"), (.block, "Verteilungen: Normalverteilung"), (.work, "Wiederholung, 15 min"),
+            (.block, "Verteilungen: Binomialverteilung"), (.free, ""), (.block, "Hypothesentests: Grundlagen"),
+            (.exam, "Probeklausur, 60 min"),
+        ]
+        return (-9...24).map { offset in
+            let task = offset == 24 ? (.exam, "Statistik, 09:00") : tasks[(offset + 14) % tasks.count]
+            return StudyDay(tag: StudyMath.tag(now.addingTimeInterval(Double(offset) * 86_400)), art: task.0, text: task.1)
+        }
+    }
+
+    static func studyEntries(now: Date = Date(), plan: [StudyDay]) -> [StudyEntry] {
+        func entry(_ days: Double, _ key: String, _ right: Bool, _ cause: String? = nil) -> StudyEntry {
+            StudyEntry(t: Int64((now.timeIntervalSince1970 - days * 86_400) * 1000), a: key, r: right ? 1 : 0, g: cause)
+        }
+        var result: [StudyEntry] = []
+        for index in 0..<9 { for day in [9.0, 7, 1] { result.append(entry(day + Double(index) / 1000, "lage/\(index)", true)) } }
+        for index in 0..<10 {
+            result.append(entry(Double(index % 4) + 0.1 + Double(index) / 1000, "vert/\(index)", index % 4 != 3, index % 4 == 3 ? "f" : nil))
+        }
+        result += [entry(0.05, "test/0", true), entry(0.06, "test/1", false, "h"), entry(2, "kost/0", true)]
+        result.append(StudyEntry(t: Int64((now.timeIntervalSince1970 - 2 * 86_400) * 1000), a: "probe/lage/k1", r: 1, p: 15, m: 20))
+        // Alle vergangenen Lerntage bis auf den letzten sind abgehakt.
+        let today = StudyMath.tag(now)
+        for (index, day) in plan.filter({ $0.tag < today && $0.art != .free }).dropLast().enumerated() {
+            result.append(entry(1 + Double(index) / 1000, "tag/\(day.tag)", true))
+        }
+        return StudyMath.merge([], result)
     }
 
     private static var germanCalendar: Calendar {

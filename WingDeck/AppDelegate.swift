@@ -33,6 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let plugs = PlugStore()
     let robot = RobotStore()
     let usage = UsageStore()
+    let study = StudyStore()
     let sleepTimer = SleepTimer()
     let monitors = MonitorStore()
     private let actionRunner: ActionRunner
@@ -75,6 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 .environment(accessibility)
                 .environment(light)
                 .environment(usage)
+                .environment(study)
                 .environment(plugs)
                 .environment(robot)
                 .environment(sleepTimer)
@@ -107,6 +109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 robot: robot,
                 light: light,
                 usage: usage,
+                study: study,
                 deckStore: deckStore,
                 liveState: liveState
             )
@@ -122,6 +125,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             agents.start()
             pullRequests.start()
             usage.start()
+            study.start()
             plugs.start()
             robot.start()
         } else {
@@ -137,6 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         sleepTimer.stop()
         agents.stop()
         pullRequests.stop()
+        study.stop()
         plugs.stop()
         robot.stop()
         liveState.microphoneMonitor.stop()
@@ -161,7 +166,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ]
         let digits = [
             kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4,
-            kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8,
+            kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9,
         ]
         for (index, section) in DeckSection.allCases.enumerated() where index < digits.count {
             shortcuts.append(.init(keyCode: digits[index], title: section.title) { [weak self] in

@@ -27,6 +27,7 @@ struct DeckView: View {
     @Environment(RobotStore.self) private var robot
     @Environment(LightController.self) private var light
     @Environment(DeckLiveState.self) private var liveState
+    @Environment(StudyStore.self) private var study
     @Environment(SleepTimer.self) private var sleepTimer
     @State private var showsSettings = false
     /// Die Warnung der letzten Minute je Countdown nur einmal zeigen.
@@ -511,6 +512,12 @@ struct DeckView: View {
             UsageSection { openDetail(.usage) }
         case .actions:
             ActionsSection(runner: runner)
+        case .studyToday:
+            StudyTodaySection()
+        case .studyPlan:
+            StudyPlanSection()
+        case .studyProgress:
+            StudyProgressSection()
         }
     }
 
@@ -571,6 +578,8 @@ struct DeckView: View {
                     UsagePageView(orientation: orientation, isActive: true)
                 case .actions:
                     ActionsSection(runner: runner)
+                case .studyToday, .studyPlan, .studyProgress:
+                    EmptyView()
                 }
             }
 
@@ -654,6 +663,7 @@ struct DeckView: View {
         case .light: WidgetPalette.orange
         case .usage: WidgetPalette.indigo
         case .actions: WidgetPalette.purple
+        case .studyToday, .studyPlan, .studyProgress: WidgetPalette.indigo
         }
     }
 
@@ -679,6 +689,12 @@ struct DeckView: View {
             "verbleibend"
         case .actions:
             "Schnellzugriff"
+        case .studyToday:
+            study.isOffline ? "Lernserver aus, letzter Stand" : ""
+        case .studyPlan:
+            "bis zu den Klausuren"
+        case .studyProgress:
+            "Stand je Thema"
         }
     }
 }
@@ -821,7 +837,7 @@ struct SectionHeader: View {
     }
 }
 
-/// Weicher Farbverlauf je Seite: Mac blau/violett, Zuhause grün/warm, Deck indigo/türkis.
+/// Weicher Farbverlauf je Seite: Mac blau/violett, Studium violett/beere, Zuhause grün/warm, Deck indigo/türkis.
 /// Ruht im Betrieb und blendet nur beim Seitenwechsel über, damit das Dauer-Dashboard keine Leistung kostet.
 struct DeckBackground: View {
     var page: DeckPage = .mac
@@ -848,6 +864,7 @@ struct DeckBackground: View {
     private var colors: [Color] {
         let hex: [Int] = switch page {
         case .mac: [0x1E3F7A, 0x1B2350, 0x3A1D5C, 0x101B3C, 0x0B0F1F, 0x2B1444, 0x0B2F3A, 0x0A1220, 0x140E28]
+        case .study: [0x43246F, 0x2A1B55, 0x1D2C66, 0x24143F, 0x0F0C1E, 0x17203F, 0x4A1B47, 0x1A1230, 0x0F1024]
         case .home: [0x17594A, 0x0F3B3C, 0x0F4656, 0x0E2C28, 0x0A1615, 0x0C2F3A, 0x4A3214, 0x15201A, 0x0A1A1E]
         case .deck: [0x2F2A78, 0x1B1F52, 0x0E3F58, 0x171640, 0x0B0D1E, 0x0B2A3E, 0x2A1746, 0x0F1230, 0x08161F]
         }

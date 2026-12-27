@@ -2,7 +2,7 @@
 //  DeckSection.swift
 //  WingDeck
 //
-//  Seiten (Mac · Zuhause · Deck), Abschnitte des scrollenden Widget-Feeds,
+//  Seiten (Mac · Studium · Zuhause · Deck), Abschnitte des scrollenden Widget-Feeds,
 //  Persistenz und Ermittlung aus der Scrollposition.
 //
 
@@ -10,9 +10,10 @@ import CoreGraphics
 import Foundation
 import Observation
 
-/// Die drei Hauptseiten des Dashboards: Computer-Infos („Mac“), Smart Home („Zuhause“) und Schnellzugriff („Deck“).
+/// Die Hauptseiten: Computer-Infos („Mac“), Lernplan („Studium“), Smart Home („Zuhause“) und Schnellzugriff („Deck“).
 nonisolated enum DeckPage: String, CaseIterable, Identifiable, Sendable, Hashable {
     case mac = "Mac"
+    case study = "Studium"
     case home = "Zuhause"
     case deck = "Deck"
 
@@ -28,6 +29,7 @@ nonisolated enum DeckPage: String, CaseIterable, Identifiable, Sendable, Hashabl
     var symbol: String {
         switch self {
         case .mac: "laptopcomputer"
+        case .study: "graduationcap.fill"
         case .home: "house.fill"
         case .deck: "square.grid.2x2.fill"
         }
@@ -37,6 +39,7 @@ nonisolated enum DeckPage: String, CaseIterable, Identifiable, Sendable, Hashabl
     var sections: [DeckSection] {
         switch self {
         case .mac: [.agents, .pulls, .system, .usage]
+        case .study: [.studyToday, .studyPlan, .studyProgress]
         case .deck: [.actions]
         case .home: [.light, .robot, .power]
         }
@@ -50,6 +53,7 @@ nonisolated enum DeckPage: String, CaseIterable, Identifiable, Sendable, Hashabl
         }
         switch storedValue.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "mac": self = .mac
+        case "studium": self = .study
         case "deck": self = .deck
         case "home", "zuhause": self = .home
         default: return nil
@@ -57,7 +61,8 @@ nonisolated enum DeckPage: String, CaseIterable, Identifiable, Sendable, Hashabl
     }
 }
 
-/// Die acht Abschnitte des Dashboards in fester Hotkey-Reihenfolge (Mac 1–4, Deck 5, Zuhause 6–8).
+/// Die Abschnitte des Dashboards in fester Hotkey-Reihenfolge (Mac 1–4, Deck 5, Zuhause 6–8, Studium 9).
+/// Neue Abschnitte kommen ans Ende, damit bestehende Kürzel gleich bleiben.
 nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hashable {
     case agents = "Agenten"
     case pulls = "PRs"
@@ -67,18 +72,22 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
     case light = "Licht"
     case robot = "Roborock"
     case power = "Strom"
+    case studyToday = "Heute"
+    case studyPlan = "Plan"
+    case studyProgress = "Fortschritt"
 
     /// Bisheriger UserDefaults-Schlüssel, damit gemerkte Abschnittswahl erhalten bleibt.
     static let storageKey = "selectedPage"
 
     var id: Self { self }
 
-    /// Zugehörige Hauptseite (Mac, Zuhause oder Deck).
+    /// Zugehörige Hauptseite.
     var page: DeckPage {
         switch self {
         case .agents, .pulls, .system, .usage: .mac
         case .actions: .deck
         case .light, .robot, .power: .home
+        case .studyToday, .studyPlan, .studyProgress: .study
         }
     }
 
@@ -104,10 +113,13 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
         case .light: "lightbulb.fill"
         case .robot: "robotic.vacuum.fill"
         case .power: "bolt.fill"
+        case .studyToday: "checklist"
+        case .studyPlan: "calendar"
+        case .studyProgress: "chart.bar.fill"
         }
     }
 
-    /// Abschnitt 1…8 für die globalen Hotkeys ⌃⌥⌘1–8 (Mac, Deck, Zuhause).
+    /// Abschnitt zur Nummer; ⌃⌥⌘1–9 decken die ersten neun ab (Mac, Deck, Zuhause, Studium).
     init?(number: Int) {
         let sections = Self.allCases
         guard number >= 1, number <= sections.count else { return nil }
@@ -180,7 +192,7 @@ nonisolated enum PageSwipeDetector {
     }
 }
 
-/// Gemeinsamer Navigationszustand für Seitenwechsel, schwebende Leiste und globale Hotkeys ⌃⌥⌘1–8.
+/// Gemeinsamer Navigationszustand für Seitenwechsel, schwebende Leiste und globale Hotkeys ⌃⌥⌘1–9.
 @Observable
 final class DeckNavigation {
     static let shared = DeckNavigation()

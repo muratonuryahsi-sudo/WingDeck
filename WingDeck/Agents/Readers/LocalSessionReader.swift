@@ -36,7 +36,8 @@ nonisolated enum LocalSessionReader {
             // Mit bekannter Sitzung nie zusätzlich raten.
             isDelegated: launcher != nil && run.starterSession == nil,
             launcher: launcher,
-            modelEmblem: LocalModelName.emblem(run.model),
+            // In der Warteschlange steht das Modell noch nicht fest: Standard ist Bonsai.
+            modelEmblem: LocalModelName.emblem(run.model ?? "bonsai"),
             state: state,
             activity: line,
             activities: [AgentActivity(id: run.id, timestamp: run.updatedAt, tool: "", summary: line)],

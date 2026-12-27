@@ -52,6 +52,7 @@ struct LocalSessionReaderTests {
         let session = try session(["status": "wartet", "laeuftSeit": nil, "teil": nil, "teile": nil, "token": 0])
         #expect(session.state == .queued)
         #expect(session.state.label == "in Warteschlange")
+        #expect(try LocalSessionReader.session(for: #require(LocalModelRun.parse(runJSON(["modell": nil]))), isAlive: true).emblemName == "bonsai")
         #expect(session.activity == "Wartet auf anderen lokalen Auftrag")
         #expect(session.startedAt == now.addingTimeInterval(-90))
         let overview = AgentTree.overview(from: [session], now: now)

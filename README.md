@@ -18,7 +18,7 @@ Im Mikrofonmenü aktiviert „iPad-Pegel im Deck“ den lokalen Pegelmesser für
 
 „Internes Mikrofon als Ersatz“ ist standardmäßig aktiv, auch auf anderen Seiten. Verschwindet das ausgewählte USB-iPad, meldet Deck die Trennung rot und versucht, den macOS-Standardeingang auf das interne Mikrofon umzustellen. WingDeck hebt dabei keine Stummschaltung auf. Stille allein löst keinen Wechsel aus. Nach dem Wiederanschließen das gewünschte Gerät prüfen. macOS kann unabhängig davon selbst umschalten.
 
-Mit „Bildschirm füllen“ und „Immer im Vordergrund“ überdeckt WingDeck auf dem Nebenbildschirm auch Menüleiste und Dock. Mit ⌃⌥⌘W lässt sich das Dashboard ausblenden.
+Mit „Bildschirm füllen“ und „Immer im Vordergrund“ überdeckt WingDeck auf dem Nebenbildschirm und auf dem MacBook-Bildschirm auch Menüleiste und Dock; der Inhalt beginnt unter der Kerbe. Mit ⌃⌥⌘W lässt sich das Dashboard ausblenden.
 
 | Seite | Inhalt |
 |---|---|
@@ -29,7 +29,8 @@ Mit „Bildschirm füllen“ und „Immer im Vordergrund“ überdeckt WingDeck 
 | **Strom** | Drei Smart-Life-Steckdosen: Live-Leistung, Kosten heute/gestern/Monat, Hochrechnung, 30-Tage-Verlauf, Schalten mit Sicherheitsabfrage |
 | **Roborock** | Status, Akku, Start/Pause/Station, Räume und Modus (Saugen, Wischen, Stärke, Wasser), Verbrauchsteile, letzte Reinigungen |
 
-Bedienung per Finger wie am iPhone: Seiten folgen dem Wischen und rasten ein. Dazu globale Tastenkürzel
+Bedienung per Finger wie am iPhone: Seiten folgen dem Wischen und rasten ein. Auf dem Trackpad wechselt
+waagerechtes Zwei-Finger-Wischen die Seite. Dazu globale Tastenkürzel
 (⌃⌥⌘W ein-/ausblenden, ⌃⌥⌘→ nächster Bildschirm, ⌃⌥⌘1–4 Mac, ⌃⌥⌘5 Deck, ⌃⌥⌘6–8 Zuhause).
 
 ## Technik

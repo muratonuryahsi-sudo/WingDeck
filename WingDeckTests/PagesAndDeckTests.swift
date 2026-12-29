@@ -23,7 +23,7 @@ struct DeckPageAndSectionTests {
         #expect(DeckPage.home.title == "Zuhause")
         #expect(DeckPage.home.symbol == "house.fill")
 
-        #expect(DeckPage.mac.sections == [.agents, .pulls, .system, .usage])
+        #expect(DeckPage.mac.sections == [.agents, .pulls, .system, .usage, .localSites])
         #expect(DeckPage.deck.sections == [.actions])
         #expect(DeckPage.home.sections == [.light, .robot, .power])
 
@@ -40,14 +40,14 @@ struct DeckPageAndSectionTests {
 
     @Test func hotkeyReihenfolgeMacZuerstDannZuhause() {
         let expected: [DeckSection] = [.agents, .pulls, .system, .usage, .actions, .light, .robot, .power,
-                                       .studyToday, .studyPlan, .studyProgress]
+                                       .studyToday, .studyPlan, .studyProgress, .localSites]
         #expect(DeckSection.allCases == expected)
         for (index, section) in expected.enumerated() {
             #expect(DeckSection(number: index + 1) == section)
         }
         #expect(DeckSection(number: 0) == nil)
         #expect(DeckSection(number: 9) == .studyToday)
-        #expect(DeckSection(number: 12) == nil)
+        #expect(DeckSection(number: 13) == nil)
     }
 
     @Test func liestAlteUndNeueGespeicherteWerte() {

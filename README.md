@@ -22,6 +22,7 @@ Mit „Bildschirm füllen“ und „Immer im Vordergrund“ überdeckt WingDeck 
 
 | Seite | Inhalt |
 |---|---|
+| **Lokale Seiten** | Auf der Mac-Seite lokale Server aus `.claude/launch.json` starten, öffnen und stoppen. Laufende HTML-Server im Suchordner erscheinen auch ohne Konfiguration. Suchordner unter Einstellungen → Allgemein ändern (Standard `~/workspace`). |
 | **System** | CPU, Arbeitsspeicher, Akku, Netzwerk, Laufzeit, Laufwerke und die Prozesse mit der höchsten Last |
 | **Deck** | Mikrofon und Audioausgabe des Mac wählen, einschließlich des iPhone-Mikrofons über die Integrationskamera. Frei belegbare Knöpfe: Apps, Dateien, URLs, Kurzbefehle, Shell-Skripte, Tastenkombinationen, Licht |
 | **Light** | Govee-Leuchte über die lokale LAN-API: Ein/Aus, Helligkeit, Weißton, Farbe, Segmente, Szenen |

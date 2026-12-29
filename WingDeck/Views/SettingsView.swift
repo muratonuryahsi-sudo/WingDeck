@@ -241,6 +241,7 @@ private struct SettingNote: View {
 // MARK: - Bereiche
 
 private struct GeneralSettings: View {
+    @AppStorage("localSitesRoot") private var localSitesRoot = "~/workspace"
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var error: String?
 
@@ -257,6 +258,23 @@ private struct GeneralSettings: View {
                                 tint: WidgetPalette.orange)
                 }
                 if let error { SettingNote(text: error, tint: WidgetPalette.red) }
+            }
+            SettingGroup(title: "Lokale Seiten") {
+                SettingRow(title: "Suchordner", symbol: "folder", tint: WidgetPalette.cyan,
+                           note: "Nur vertrauenswürdige Projekte auswählen. Starten führt den Projektbefehl aus.") {
+                    Button {
+                        let panel = NSOpenPanel()
+                        panel.canChooseDirectories = true
+                        panel.canChooseFiles = false
+                        panel.allowsMultipleSelection = false
+                        panel.begin { result in
+                            if result == .OK, let url = panel.url { localSitesRoot = url.path }
+                        }
+                    } label: {
+                        Text(localSitesRoot).lineLimit(1).truncationMode(.middle).frame(maxWidth: 250)
+                    }
+                    .help("Suchordner ändern")
+                }
             }
             SettingGroup(title: "Tastenkürzel (überall)") {
                 ForEach(GlobalHotKeys.descriptions, id: \.0) { keys, meaning in

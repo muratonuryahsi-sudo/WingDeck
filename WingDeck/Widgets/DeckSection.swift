@@ -38,7 +38,7 @@ nonisolated enum DeckPage: String, CaseIterable, Identifiable, Sendable, Hashabl
     /// Die Abschnitte dieser Seite in fester Reihenfolge von oben nach unten.
     var sections: [DeckSection] {
         switch self {
-        case .mac: [.agents, .pulls, .system, .usage]
+        case .mac: [.agents, .pulls, .system, .usage, .localSites]
         case .study: [.studyToday, .studyPlan, .studyProgress]
         case .deck: [.actions]
         case .home: [.light, .robot, .power]
@@ -75,6 +75,7 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
     case studyToday = "Heute"
     case studyPlan = "Plan"
     case studyProgress = "Fortschritt"
+    case localSites = "Lokal"
 
     /// Bisheriger UserDefaults-Schlüssel, damit gemerkte Abschnittswahl erhalten bleibt.
     static let storageKey = "selectedPage"
@@ -84,7 +85,7 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
     /// Zugehörige Hauptseite.
     var page: DeckPage {
         switch self {
-        case .agents, .pulls, .system, .usage: .mac
+        case .agents, .pulls, .system, .usage, .localSites: .mac
         case .actions: .deck
         case .light, .robot, .power: .home
         case .studyToday, .studyPlan, .studyProgress: .study
@@ -97,6 +98,7 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
     /// Überschrift des Abschnitts im Feed.
     var heading: String {
         switch self {
+        case .localSites: "Lokale Seiten"
         case .pulls: "Pull Requests"
         case .usage: "KI-Limits"
         default: rawValue
@@ -105,6 +107,7 @@ nonisolated enum DeckSection: String, CaseIterable, Identifiable, Sendable, Hash
 
     var symbol: String {
         switch self {
+        case .localSites: "globe"
         case .agents: "person.3.sequence.fill"
         case .pulls: "arrow.triangle.pull"
         case .system: "gauge.with.dots.needle.67percent"

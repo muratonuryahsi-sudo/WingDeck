@@ -749,3 +749,17 @@ nonisolated enum DemoData {
         return cal
     }
 }
+
+extension DemoData {
+    static func localSites() -> ([LocalSite], [SiteListener]) {
+        let live = SiteListener(pid: 42, name: "node", port: 52341, uid: 501, birth: 1,
+                                directory: "/Demo/atelier", allowed: true)
+        let atelier = LocalSite(id: "atelier", name: "Atelier", project: live.directory,
+                                folder: "atelier", port: live.port)
+        let catalog = LocalSite(id: "catalog", name: "Katalog", project: "/Demo/katalog",
+                                folder: "katalog", port: 52342,
+                                command: .init(executable: "npm", arguments: ["start"],
+                                               environment: [:], directory: "/Demo/katalog"))
+        return ([atelier, catalog], [live])
+    }
+}

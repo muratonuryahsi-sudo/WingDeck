@@ -25,6 +25,7 @@ final class ModalPresenter {
         var deleteBranch: Bool
     }
 
+    var siteStop: LocalSiteStore.StopRequest?
     var plugConfirmation: PlugConfirmation?
     var robotStartConfirmation = false
     var showMonitors = false
@@ -34,7 +35,8 @@ final class ModalPresenter {
     var prApproveConfirmation: PullRequest?
 
     var hasActiveModal: Bool {
-        plugConfirmation != nil
+        siteStop != nil
+            || plugConfirmation != nil
             || robotStartConfirmation
             || showMonitors
             || showSleepTimer
@@ -44,6 +46,7 @@ final class ModalPresenter {
     }
 
     func dismissAll() {
+        siteStop = nil
         plugConfirmation = nil
         robotStartConfirmation = false
         showMonitors = false

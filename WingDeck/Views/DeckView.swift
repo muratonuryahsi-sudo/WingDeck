@@ -29,6 +29,7 @@ struct DeckView: View {
     @Environment(DeckLiveState.self) private var liveState
     @Environment(StudyStore.self) private var study
     @Environment(SleepTimer.self) private var sleepTimer
+    @State private var localSites = LocalSiteStore()
     @State private var showsSettings = false
     /// Die Warnung der letzten Minute je Countdown nur einmal zeigen.
     @State private var sleepWarningShown = false
@@ -226,7 +227,8 @@ struct DeckView: View {
             if navigation.activePage != .deck {
                 let sectionChips = HStack(spacing: 2) {
                     ForEach(navigation.activePage.sections) { section in
-                        barChip(section.title, selected: navigation.activeSection == section, fontSize: fontSize, padding: horizontalPadding) {
+                        barChip(section.title, selected: navigation.activeSection == section,
+                                fontSize: fontSize, padding: navigation.activePage == .mac ? horizontalPadding - 4 : horizontalPadding) {
                             navigation.select(section)
                         }
                     }
@@ -344,6 +346,20 @@ struct DeckView: View {
                 withAnimation(DeckMotion.snappy) { modals.showSleepTimer = false }
             }
             .transition(.opacity)
+        }
+        if let request = modals.siteStop {
+            AlertConfirmOverlay(
+                title: request.force ? "Beenden erzwingen?" : "„\(request.site.name)“ stoppen?",
+                message: request.force ? "Ungespeicherte Daten können verloren gehen." : "Der lokale Server wird beendet.",
+                detail: "\(request.site.folder) · \(request.listener.name) · Port \(request.listener.port)",
+                symbol: "stop.circle.fill", symbolColor: WidgetPalette.red,
+                confirmTitle: request.force ? "Beenden erzwingen" : "Stoppen", confirmStyle: .destructive,
+                onCancel: { modals.siteStop = nil },
+                onConfirm: {
+                    modals.siteStop = nil
+                    localSites.stop(request)
+                }
+            )
         }
         if let confirmation = modals.plugConfirmation {
             let kind = confirmation.plug.kind
@@ -482,6 +498,8 @@ struct DeckView: View {
     @ViewBuilder
     private func sectionContent(_ section: DeckSection) -> some View {
         switch section {
+        case .localSites:
+            LocalSitesSection(store: localSites, active: navigation.activePage == .mac && activeDetail == nil && !showsSettings)
         case .agents:
             AgentsSection { session in
                 openAgentDetail(session)
@@ -560,7 +578,7 @@ struct DeckView: View {
                 onClose: closeDetail
             ) {
                 switch section {
-                case .agents:
+                case .agents, .localSites:
                     EmptyView()
                 case .pulls:
                     PullRequestsPageView(orientation: orientation) { pr in
@@ -655,6 +673,7 @@ struct DeckView: View {
 
     private func accentColor(for section: DeckSection) -> Color {
         switch section {
+        case .localSites: WidgetPalette.cyan
         case .agents: WidgetPalette.orange
         case .pulls: WidgetPalette.green
         case .system: WidgetPalette.blue
@@ -669,6 +688,8 @@ struct DeckView: View {
 
     private func subtitle(for section: DeckSection) -> String {
         switch section {
+        case .localSites:
+            "localhost"
         case .agents:
             agents.overview().subtitle
         case .pulls:

@@ -26,7 +26,10 @@ final class LocalSiteStore {
     private var checked = Date.distantPast
     private var busy = Set<Int>()
     private var currentPath = ""
-    private(set) var message: String?
+    private var pollError: String?
+    /// Bleibt einige Sekunden stehen, damit die nächste Abfrage die Meldung nicht sofort löscht.
+    private var stopError: (text: String, until: Date)?
+    var message: String? { stopError?.text ?? pollError }
     private(set) var revision = 0
 
     func state(_ site: LocalSite) -> LocalSite.State {
@@ -74,11 +77,12 @@ final class LocalSiteStore {
                         starts[port] = nil
                     }
                 }
-                message = nil
+                pollError = nil
+                if let until = stopError?.until, time >= until { stopError = nil }
             } catch {
                 try Task.checkCancellation()
                 sites = []
-                message = "Abfrage fehlgeschlagen. \(error.localizedDescription)"
+                pollError = "Abfrage fehlgeschlagen. \(error.localizedDescription)"
             }
             let deadlines = starts.values.map(\.deadline) + Array(stops.values)
             let next = deadlines.filter { $0 > time }.min() ?? .distantFuture
@@ -105,6 +109,7 @@ final class LocalSiteStore {
         let item = request.listener
         guard !demo, !busy.contains(item.port), !request.force || canForce(item) else { return }
         busy.insert(item.port)
+        stopError = nil
         Task {
             defer { busy.remove(item.port) }
             do {
@@ -112,7 +117,7 @@ final class LocalSiteStore {
                 stops[item] = .now.addingTimeInterval(5)
                 revision += 1
             } catch {
-                message = "Stoppen fehlgeschlagen. \(error.localizedDescription)"
+                stopError = ("Stoppen fehlgeschlagen. \(error.localizedDescription)", .now.addingTimeInterval(10))
             }
         }
     }

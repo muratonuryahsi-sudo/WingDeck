@@ -65,9 +65,10 @@ struct LocalSitesSection: View {
                                   isDisabled: store.locked(site) || (store.stopping(item) && !force)) {
                         modals.siteStop = .init(site: site, listener: item, force: force)
                     }
-                } else if site.command != nil {
+                } else if let command = site.command {
                     CapsuleButton(title: "Starten", symbol: "play.fill", background: WidgetPalette.green.opacity(0.3),
                                   isDisabled: store.locked(site) || !canStart(state)) { store.start(site) }
+                        .help(([command.executable] + command.arguments).joined(separator: " "))
                 }
             }
         }

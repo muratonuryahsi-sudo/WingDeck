@@ -53,8 +53,13 @@ actor LocalSiteSystem {
 
     private func listeners(pid: Int32? = nil) async throws -> [SiteListener] {
         let filter = pid.map { ["-a", "-p", String($0)] } ?? []
-        let output = try await HelperProcess.run(URL(filePath: "/usr/sbin/lsof"),
-                                                arguments: filter + ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcun"], timeout: 4)
+        let output: String
+        do {
+            output = try await HelperProcess.run(URL(filePath: "/usr/sbin/lsof"),
+                                                 arguments: filter + ["-nP", "-iTCP", "-sTCP:LISTEN", "-Fpcun"], timeout: 4)
+        } catch let error as HelperProcess.CommandError where error.message == "Fehler 1" {
+            output = "" // lsof endet ohne Treffer mit 1 und ohne Meldung
+        }
         return SiteListener.sockets(output).map(listener).sorted { $0.pid < $1.pid }
     }
 

@@ -45,7 +45,7 @@ nonisolated struct LocalSite: Identifiable, Sendable {
             }
             if let raw = config.url, let url = URL(string: raw, relativeTo: site.url)?.absoluteURL,
                ["http", "https"].contains(url.scheme?.lowercased()),
-               ["localhost", "127.0.0.1", "[::1]"].contains(url.host?.lowercased()) {
+               ["localhost", "127.0.0.1", "::1", "[::1]"].contains(url.host?.lowercased()) {
                 site.address = url
             }
             return site

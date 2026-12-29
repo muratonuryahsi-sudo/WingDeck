@@ -24,6 +24,8 @@ struct LocalSiteTests {
         #expect(site.command?.environment["MODE"] == "test")
         #expect(site.url?.absoluteString == "http://localhost:52341/start")
         #expect(site.state([]) == .stopped)
+        let ipv6 = parse(#"{"configurations":[{"runtimeExecutable":"npm","port":52341,"url":"http://[::1]:52341/a"}]}"#)
+        #expect(ipv6.first?.url?.path == "/a")
     }
 
     @Test func defekteUndUnvollständigeEinträge() {
@@ -115,6 +117,7 @@ struct LocalSiteTests {
         try await system.stop(item, force: false)
         for _ in 0..<50 where process.isRunning { try await Task.sleep(for: .milliseconds(100)) }
         #expect(!process.isRunning)
-        await #expect(throws: (any Error).self) { try await system.stop(item, force: false) }
+        let error = await #expect(throws: HelperProcess.CommandError.self) { try await system.stop(item, force: false) }
+        #expect(error?.message.hasPrefix("Prozess hat sich geändert") == true)
     }
 }

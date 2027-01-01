@@ -97,6 +97,10 @@ nonisolated enum PlugNames {
     }
 
     static func save(_ names: [String: String], to url: URL) throws {
+        // Eine unlesbare Datei nicht überschreiben, sondern beiseitelegen: Die alten Namen bleiben so auffindbar.
+        if let old = try? Data(contentsOf: url), (try? JSONDecoder().decode([String: String].self, from: old)) == nil {
+            try old.write(to: url.appendingPathExtension("bak"), options: .atomic)
+        }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try encoder.encode(names).write(to: url, options: .atomic)

@@ -100,6 +100,12 @@ struct PlugTests {
         #expect(PlugNames.load(from: url).isEmpty)
         try PlugNames.save(["a": "Kühlschrank", "b": "  "], to: url)
         #expect(PlugNames.load(from: url) == ["a": "Kühlschrank"])
+        let backup = url.appendingPathExtension("bak")
+        defer { try? FileManager.default.removeItem(at: backup) }
+        try Data("kaputt".utf8).write(to: url)
+        try PlugNames.save(["a": "Neu"], to: url)
+        #expect(try String(contentsOf: backup, encoding: .utf8) == "kaputt")
+        #expect(PlugNames.load(from: url) == ["a": "Neu"])
         #expect(PlugNames.cleaned("  TV & PS5 ") == "TV & PS5")
     }
 

@@ -116,6 +116,7 @@ final class PlugStore {
         if !isDemoMode {
             do {
                 try PlugNames.save(updated, to: Self.namesFile)
+                self.error = nil
             } catch {
                 self.error = "Name nicht gespeichert: \(error.localizedDescription)"
                 return

@@ -435,8 +435,24 @@ nonisolated enum DemoData {
                     days: tvDays,
                     error: nil
                 ),
-            ]
+            ],
+            months: demoMonths(now: now, calendar: calendar)
         )
+    }
+
+    /// Vormonat und laufender Monat; die Summen passen zu `monthKwh` und `totalKwh` der Demo-Steckdosen.
+    private static func demoMonths(now: Date, calendar: Calendar) -> [PlugMonth] {
+        let keys = PlugMath.monthCosts([], now: now, calendar: calendar)
+        func month(_ key: String, hours: Int, _ shares: [(String, Double)]) -> PlugMonth {
+            PlugMonth(month: key, kwh: shares.reduce(0) { $0 + $1.1 }, since: "\(key)-01T00", days: 1 + hours / 24,
+                      hours: hours, possibleHours: hours,
+                      plugs: shares.map { PlugMonth.Share(id: $0.0, kwh: $0.1) })
+        }
+        let elapsed = (calendar.component(.day, from: now) - 1) * 24 + calendar.component(.hour, from: now) + 1
+        return [
+            month(keys.previousKey, hours: 672, [("demo-desk", 73.5), ("demo-fridge", 55.2), ("demo-tv", 21.8)]),
+            month(keys.currentKey, hours: elapsed, [("demo-desk", 68.5), ("demo-fridge", 36.2), ("demo-tv", 12.8)]),
+        ]
     }
 
     static func robotSnapshot(now: Date = Date()) -> RobotSnapshot {

@@ -128,6 +128,33 @@ def summary(conn, plug, now):
     }
 
 
+def months(conn, now):
+    """Alle gezählten Monate, ältester zuerst: Verbrauch gesamt und je Steckdose, dazu die Messabdeckung."""
+    shares = {}
+    for month, plug, wh in conn.execute(
+            "SELECT substr(hour, 1, 7), plug, SUM(wh) FROM energy GROUP BY 1, 2 ORDER BY 1, 3 DESC"):
+        shares.setdefault(month, []).append((plug, wh))
+    result = []
+    for month, since, day_count, hour_count in conn.execute(
+            "SELECT substr(hour, 1, 7), MIN(hour), COUNT(DISTINCT substr(hour, 1, 10)), COUNT(DISTINCT hour) "
+            "FROM energy GROUP BY 1 ORDER BY 1").fetchall():
+        # Im ersten Monat zählt die Zeit ab der ersten Messung, danach ab Monatsbeginn.
+        begin = datetime.strptime(since, "%Y-%m-%dT%H") if not result else datetime.strptime(month, "%Y-%m")
+        next_month = (datetime.strptime(month, "%Y-%m") + timedelta(days=32)).replace(day=1)
+        end = min(next_month, now.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1))
+        possible = int((end - begin).total_seconds() // 3600)
+        result.append({
+            "month": month,
+            "kwh": round(sum(wh for _, wh in shares[month]) / 1000.0, 4),
+            "since": since,
+            "days": day_count,
+            "hours": hour_count,
+            "possible_hours": max(possible, hour_count),
+            "plugs": [{"id": plug, "kwh": round(wh / 1000.0, 4)} for plug, wh in shares[month]],
+        })
+    return result
+
+
 # --- Befehle -------------------------------------------------------------------
 
 def daemon():
@@ -186,7 +213,8 @@ def daemon():
                 pass
             failures = {}
 
-        write_json_atomic(LIVE, {"updated_at": time.time(), "interval": INTERVAL, "plugs": plugs})
+        write_json_atomic(LIVE, {"updated_at": time.time(), "interval": INTERVAL, "plugs": plugs,
+                                 "months": months(conn, now)})
         time.sleep(max(1.0, INTERVAL - (time.time() - started)))
 
 

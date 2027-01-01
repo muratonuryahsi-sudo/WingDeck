@@ -53,6 +53,9 @@ struct PowerSection: View {
     private func cards(now: Date) -> some View {
         VStack(alignment: .leading, spacing: grid.spacing) {
             mainCards(now: now)
+            if let months = store.snapshot?.months, !months.isEmpty {
+                MonthCostsCard(costs: PlugMath.monthCosts(months, now: now), price: store.pricePerKWh, onTap: onOpenDetail)
+            }
             if let snapshot = store.snapshot, !snapshot.plugs.isEmpty {
                 PlugUsageCard(plugs: snapshot.plugs, pricePerKWh: store.pricePerKWh, profiles: store.profiles, onTap: onOpenDetail)
             }
@@ -210,6 +213,58 @@ struct PowerSection: View {
     }
 }
 
+
+// MARK: - Kosten nach Monat
+
+/// Breite Karte: was der Strom diesen Monat, letzten Monat und insgesamt gekostet hat.
+private struct MonthCostsCard: View {
+    @Environment(\.widgetGrid) private var grid
+    let costs: PlugMath.MonthCosts
+    let price: Double
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 12) {
+                WidgetLabel(title: "Stromkosten", symbol: "eurosign.circle.fill", color: WidgetPalette.green)
+                HStack(alignment: .top, spacing: 16) {
+                    column("Dieser Monat", kwh: costs.current?.kwh,
+                           detail: PlugMath.monthLabel(costs.currentKey))
+                    column("Letzter Monat", kwh: costs.previous?.kwh,
+                           detail: costs.previous.map(PlugMath.measuredLabel) ?? PlugMath.monthLabel(costs.previousKey))
+                    column("Gesamt", kwh: costs.totalKwh,
+                           detail: costs.since.map { "seit \(PlugMath.sinceDateLabel($0))" } ?? "")
+                }
+            }
+            .padding(16)
+            .frame(width: grid.contentWidth, alignment: .leading)
+            .cardSurface(radius: grid.cornerRadius)
+        }
+        .buttonStyle(.pressable)
+    }
+
+    private func column(_ title: String, kwh: Double?, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(WidgetPalette.secondaryText)
+            Text(kwh.map { PlugMath.euro(PlugMath.cost(kwh: $0, price: price)) } ?? "–")
+                .font(.system(size: 28, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white)
+                .minimumScaleFactor(0.6)
+            Text(kwh.map(PlugMath.energy) ?? "Keine Messwerte")
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.85))
+            Text(detail)
+                .font(.system(size: 12))
+                .foregroundStyle(WidgetPalette.secondaryText)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+        }
+        .monospacedDigit()
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
 
 // MARK: - Verbrauch je Steckdose
 

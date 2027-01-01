@@ -22,6 +22,9 @@ struct PlugsPageView: View {
                     if let snapshot = store.snapshot {
                         summary(snapshot)
                         notices(snapshot, now: context.date)
+                        if let months = snapshot.months, !months.isEmpty {
+                            MonthHistoryCard(months: months, plugs: snapshot.plugs, price: store.pricePerKWh)
+                        }
                         LazyVGrid(
                             columns: [GridItem(.adaptive(minimum: orientation == .portrait ? 280 : 340),
                                                spacing: 16, alignment: .top)],
@@ -143,6 +146,110 @@ private struct SummaryTile: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(14)
         .cardSurface(radius: 18)
+    }
+}
+
+/// Alle gezählten Monate mit Gesamtsumme; Antippen zeigt die Aufteilung je Steckdose.
+private struct MonthHistoryCard: View {
+    let months: [PlugMonth]
+    let plugs: [PlugReading]
+    let price: Double
+    @State private var expanded: Set<String> = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text("Kosten nach Monat")
+                .font(.system(size: 17, weight: .semibold))
+                .padding(.bottom, 8)
+            ForEach(months.reversed()) { month in
+                monthRow(month)
+                if expanded.contains(month.month) {
+                    shares(month)
+                }
+                Rectangle().fill(WidgetPalette.separator).frame(height: 0.5)
+            }
+            total
+            Text("Gezählt wird nur, solange WingDeck läuft; der echte Verbrauch ist höher, wenn Zeit fehlt. " +
+                 "Alle Monate mit \(price.formatted(.number.locale(Locale(identifier: "de_DE")).precision(.fractionLength(2...4)))) €/kWh gerechnet.")
+                .font(.caption)
+                .foregroundStyle(WidgetPalette.secondaryText)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .monospacedDigit()
+        .padding(18)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface(radius: 22)
+    }
+
+    private func monthRow(_ month: PlugMonth) -> some View {
+        let isExpanded = expanded.contains(month.month)
+        return Button {
+            withAnimation(DeckMotion.snappy) {
+                if isExpanded { expanded.remove(month.month) } else { expanded.insert(month.month) }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(WidgetPalette.secondaryText)
+                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(PlugMath.monthLabel(month.month)).font(.system(size: 16, weight: .semibold))
+                    Text(PlugMath.measuredLabel(month))
+                        .font(.caption)
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                }
+                Spacer(minLength: 8)
+                amounts(month.kwh, size: 18)
+            }
+            .padding(.vertical, 10)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.pressable)
+        .accessibilityHint("Zeigt die Aufteilung je Steckdose")
+    }
+
+    private func shares(_ month: PlugMonth) -> some View {
+        VStack(spacing: 6) {
+            ForEach(month.plugs) { share in
+                HStack {
+                    Text(plugs.first { $0.id == share.id }?.title ?? "Entfernte Steckdose")
+                        .lineLimit(1)
+                        .foregroundStyle(WidgetPalette.secondaryText)
+                    Spacer(minLength: 8)
+                    amounts(share.kwh, size: 14)
+                }
+            }
+        }
+        .font(.callout)
+        .padding(.leading, 22)
+        .padding(.bottom, 12)
+    }
+
+    private var total: some View {
+        HStack {
+            Text("Gesamt").font(.system(size: 16, weight: .semibold))
+            if let since = months.first?.since {
+                Text("seit \(PlugMath.sinceDateLabel(since))")
+                    .font(.caption)
+                    .foregroundStyle(WidgetPalette.secondaryText)
+            }
+            Spacer(minLength: 8)
+            amounts(months.reduce(0) { $0 + max(0, $1.kwh) }, size: 18)
+        }
+        .padding(.vertical, 12)
+    }
+
+    private func amounts(_ kwh: Double, size: CGFloat) -> some View {
+        HStack(spacing: 12) {
+            Text(PlugMath.energy(kwh))
+                .font(.system(size: 14))
+                .foregroundStyle(WidgetPalette.secondaryText)
+            Text(PlugMath.euro(PlugMath.cost(kwh: kwh, price: price)))
+                .font(.system(size: size, weight: .semibold, design: .rounded))
+                .frame(minWidth: 76, alignment: .trailing)
+        }
+        .lineLimit(1)
     }
 }
 

@@ -42,7 +42,7 @@ struct MonitorStrip: View {
             .font(.system(size: 14, weight: .semibold))
             if store.screens.isEmpty {
                 HStack {
-                    Text(store.loading ? store.notice : (store.error ?? "Kein Monitor erkannt"))
+                    Text(store.loading ? store.notice : (store.error ?? (store.notice.isEmpty ? "Kein Monitor erkannt" : store.notice)))
                     if !store.loading { Button("Erneut suchen") { Task { await store.refresh() } }.foregroundStyle(WidgetPalette.cyan) }
                 }.frame(maxWidth: .infinity, minHeight: 46)
             } else {

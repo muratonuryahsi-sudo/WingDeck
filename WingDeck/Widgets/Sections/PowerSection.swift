@@ -9,7 +9,7 @@ import CoreGraphics
 import Foundation
 import SwiftUI
 
-/// Strom-Abschnitt mit drei Widgets („Jetzt“, „Letzte 7 Tage“, „Geräte“).
+/// Strom-Abschnitt mit drei Widgets („Jetzt“, „Stromkosten pro Tag“, „Geräte“).
 struct PowerSection: View {
     var onOpenDetail: (PlugTab) -> Void
 
@@ -138,15 +138,16 @@ struct PowerSection: View {
 
                 VStack(alignment: .leading, spacing: 8) {
                     WidgetLabel(
-                        title: "Letzte 7 Tage",
-                        trailing: avg > 0 ? "Ø \(PlugMath.euro(avg))" : nil
+                        title: "Stromkosten pro Tag",
+                        trailing: avg > 0 ? "7 Tage · Ø \(PlugMath.euro(avg))" : "7 Tage"
                     )
                     WidgetBarChart(
                         items: days.map {
                             WidgetBarItem(
                                 id: $0.id,
-                                label: $0.weekday,
+                                label: $0.isToday ? "Heute" : $0.weekday,
                                 value: $0.cost,
+                                valueLabel: $0.cost > 0 ? PlugMath.euro($0.cost) : "–",
                                 isDimmed: $0.isToday
                             )
                         },
@@ -154,7 +155,7 @@ struct PowerSection: View {
                     )
                 }
             } else {
-                WidgetPlaceholder(title: "Letzte 7 Tage", reason: missingReason)
+                WidgetPlaceholder(title: "Stromkosten pro Tag", reason: missingReason)
             }
         }
     }

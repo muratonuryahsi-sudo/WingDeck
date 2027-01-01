@@ -360,6 +360,8 @@ nonisolated struct WidgetBarItem: Identifiable, Equatable, Sendable {
     let id: String
     let label: String
     let value: Double
+    /// Ausgeschriebener Wert über dem Balken, ersetzt die y-Achse.
+    let valueLabel: String
     /// Gedimmt für laufende bzw. unvollständige Zeiträume (z. B. heute).
     var isDimmed: Bool = false
 }
@@ -374,26 +376,39 @@ struct WidgetBarChart: View {
 
         GeometryReader { proxy in
             let labelHeight: CGFloat = 18
-            let barAreaHeight = max(16, proxy.size.height - labelHeight - 6)
+            let valueHeight: CGFloat = 18
+            let barAreaHeight = max(16, proxy.size.height - labelHeight - valueHeight - 10)
 
             HStack(alignment: .bottom, spacing: 10) {
                 ForEach(items) { item in
-                    let ratio = item.value > 0 ? max(0.08, min(1, item.value / maxValue)) : 0.04
-                    VStack(spacing: 6) {
+                    let ratio = max(0, min(1, item.value / maxValue))
+                    // Höhe maßstäblich ab null; leere Tage behalten einen dünnen Strich als Grundlinie.
+                    let barHeight = max(3, barAreaHeight * CGFloat(ratio))
+                    VStack(spacing: 0) {
                         Spacer(minLength: 0)
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        Text(item.valueLabel)
+                            .font(.system(size: 13, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(item.value > 0 ? .white : WidgetPalette.secondaryText)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .frame(height: valueHeight)
+                            .padding(.bottom, 4)
+                        RoundedRectangle(cornerRadius: min(7, barHeight / 2), style: .continuous)
                             .fill(LinearGradient(colors: [color.mix(with: .white, by: 0.18), color.opacity(0.55)],
                                                  startPoint: .top, endPoint: .bottom))
                             .opacity(item.isDimmed ? 0.5 : 1)
                             .frame(maxWidth: 46)
-                            .frame(height: barAreaHeight * CGFloat(ratio))
+                            .frame(height: barHeight)
                             .animation(DeckMotion.value, value: ratio)
                         Text(item.label)
                             .font(.system(size: 12))
                             .foregroundStyle(WidgetPalette.secondaryText)
                             .lineLimit(1)
                             .frame(height: labelHeight)
+                            .padding(.top, 6)
                     }
+                    .accessibilityElement(children: .combine)
                     .frame(maxWidth: .infinity)
                 }
             }

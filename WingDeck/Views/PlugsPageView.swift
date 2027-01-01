@@ -432,7 +432,7 @@ private struct PlugDetailCard: View {
     private var history: some View {
         let days = Array(plug.days.suffix(30))
         VStack(alignment: .leading, spacing: 6) {
-            Text("Letzte 30 Tage")
+            Text("kWh pro Tag, letzte 30 Tage")
                 .font(.caption)
                 .foregroundStyle(WidgetPalette.secondaryText)
             Chart(days) { day in

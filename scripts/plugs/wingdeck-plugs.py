@@ -202,7 +202,7 @@ def store_cloud(conn, plug, hours):
 
 def fetch_logs(cloud, plug, start, now):
     """Alle Meldungen im Zeitraum. Wirft bei Fehlern, damit keine halben Ergebnisse gespeichert werden."""
-    logs, last = [], None
+    logs, last, seen = [], None, set()
     for _ in range(CLOUD_PAGES):
         query = {"codes": "add_ele", "start_time": int(start * 1000), "end_time": int(now * 1000), "size": 100}
         if last:
@@ -215,8 +215,9 @@ def fetch_logs(cloud, plug, start, now):
         following = result.get("last_row_key")
         if not result.get("has_more"):
             return logs
-        if not following:
+        if not following or following in seen:  # wiederholte Seiten würden doppelt zählen
             break
+        seen.add(following)
         last = following
     raise RuntimeError("Tuya-Cloud: unvollständige Antwort")
 

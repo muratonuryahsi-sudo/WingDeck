@@ -93,7 +93,7 @@ class MonthsTest(unittest.TestCase):
         cloud = Cloud()
         with self.assertRaises(RuntimeError):
             plugs.fetch_logs(cloud, "a", 0, 1)
-        self.assertEqual(cloud.calls, plugs.CLOUD_PAGES)
+        self.assertEqual(cloud.calls, 3)
 
 
 if __name__ == "__main__":

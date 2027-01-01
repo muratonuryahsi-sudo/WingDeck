@@ -14,6 +14,33 @@ struct MonitorTests {
         #expect(devices.map(\.name) == ["LG ULTRAGEAR", "ZOWIE XL LCD"])
     }
 
+    @Test func internerBildschirmBleibtDraussenUndReihenfolgeWieAufDemTisch() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let inner = "00000000-0000-0000-0000-000000000003"
+        var list = "[1] Unknown Display (\(inner))\n[2] ZOWIE (\(second))\n[3] LG (\(first))"
+        var asked: Set<String> = []
+        let store = MonitorStore(folder: folder, command: { args in
+            if args.count == 2 { return list }
+            asked.insert(args[1])
+            return "50"
+        }, cover: { _ in }, places: {
+            [inner: DisplayPlace(isBuiltin: true, x: 0),
+             second: DisplayPlace(isBuiltin: false, x: 2118),
+             first: DisplayPlace(isBuiltin: false, x: -442)]
+        })
+        await store.refresh()
+        #expect(store.screens.map(\.name) == ["LG", "ZOWIE"])
+        #expect(!asked.contains("uuid=" + inner))
+
+        // Nur das MacBook ohne externen Monitor ist kein Fehler.
+        list = "[1] Unknown Display (\(inner))"
+        await store.refresh()
+        #expect(store.screens.isEmpty)
+        #expect(store.error == nil)
+        #expect(store.notice == "Kein Monitor erkannt")
+    }
+
     @Test func grenzen() {
         let screen = DisplayLevels(id: first, name: "LG", values: ["blue": 25], limits: ["blue": 50])
         #expect(screen.target(300, for: "blue") == 50)

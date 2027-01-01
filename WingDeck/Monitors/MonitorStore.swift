@@ -137,7 +137,7 @@ final class MonitorStore {
             } else if devices.contains(where: { $0.values.count < DisplaySetting.allCases.count }) {
                 error = "Einzelne Werte nicht verfügbar. DDC/CI und Bildmodus prüfen."
             }
-            notice = "Werte vom Monitor gelesen"
+            notice = devices.isEmpty ? "Kein Monitor erkannt" : "Werte vom Monitor gelesen"
         } catch is CancellationError {
             notice = ""
         } catch {

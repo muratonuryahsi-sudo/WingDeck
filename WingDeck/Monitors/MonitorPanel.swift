@@ -65,7 +65,7 @@ struct MonitorPanel: View {
                     .disabled(store.loading || store.saving || store.screens.isEmpty)
                     HStack(spacing: 8) {
                         if store.loading || store.saving { ProgressView().controlSize(.small) }
-                        else { Image(systemName: store.error == nil ? "checkmark.circle" : "exclamationmark.triangle") }
+                        else { Image(systemName: store.error != nil ? "exclamationmark.triangle" : (store.screens.isEmpty ? "display" : "checkmark.circle")) }
                         Text(store.error ?? (store.saving ? "Werte werden geprüft …" : store.notice)).lineLimit(2)
                         Spacer()
                     }

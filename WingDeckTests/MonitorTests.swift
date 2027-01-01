@@ -38,6 +38,7 @@ struct MonitorTests {
         await store.refresh()
         #expect(store.screens.isEmpty)
         #expect(store.error == nil)
+        #expect(store.notice == "Kein Monitor erkannt")
     }
 
     @Test func grenzen() {

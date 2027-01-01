@@ -193,14 +193,9 @@ nonisolated enum PlugMath {
         return dayLabel(day) + day.prefix(4)
     }
 
-    /// Anteil der Zeit mit Messwerten in Prozent. Gezählt wird nur, solange WingDeck läuft.
-    static func coverage(_ month: PlugMonth) -> Int {
-        guard month.possibleHours > 0 else { return 0 }
-        return min(100, Int((Double(month.hours) / Double(month.possibleHours) * 100).rounded()))
-    }
-
+    /// Nennt Stunden mit Messwerten statt eines Zeitanteils: eine Stunde zählt schon ab der ersten Messung.
     static func measuredLabel(_ month: PlugMonth) -> String {
-        "ab \(dayLabel(String(month.since.prefix(10)))) · \(coverage(month)) % der Zeit erfasst"
+        "ab \(dayLabel(String(month.since.prefix(10)))) · Messwerte in \(month.hours) von \(month.possibleHours) Std."
     }
 
     /// Dieser Monat, letzter Monat und Summe seit Zählbeginn.

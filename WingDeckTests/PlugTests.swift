@@ -44,8 +44,7 @@ struct PlugTests {
         """
         let month = try #require(try PlugSnapshot.decode(Data(json.utf8)).months?.first)
         #expect(month.plugs.map(\.kwh) == [1, 0.5])
-        #expect(PlugMath.coverage(month) == 53)
-        #expect(PlugMath.measuredLabel(month) == "ab 13.12. · 53 % der Zeit erfasst")
+        #expect(PlugMath.measuredLabel(month) == "ab 13.12. · Messwerte in 234 von 441 Std.")
     }
 
     private static func month(_ key: String, _ kwh: Double) -> PlugMonth {

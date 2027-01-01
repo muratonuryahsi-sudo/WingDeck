@@ -10,10 +10,11 @@ denen WingDeck nicht lief. Die Cloud hält die Werte nur 7 Tage.
 Befehle:
   daemon              alle 10 s abfragen, Verbrauch in SQLite aufsummieren, plugs-live.json schreiben.
                       Wird von WingDeck als Kindprozess gestartet und beendet sich mit der App.
+  sync-cloud          fehlende Stunden der letzten 7 Tage einmal nachholen (macht der daemon selbst alle 6 h)
   set <id> on|off     Steckdose schalten, neuen Zustand als JSON ausgeben
   refresh-devices     Namen und Schlüssel aus der Smart-Life-Freigabe neu laden
 """
-import fcntl, json, os, sqlite3, sys, threading, time
+import fcntl, json, os, signal, sqlite3, subprocess, sys, threading, time
 from datetime import datetime, timedelta
 
 HOME = os.path.expanduser("~")
@@ -33,6 +34,8 @@ RESCAN_COOLDOWN = 300
 VERSION = 3.4
 CLOUD_DAYS = 7         # so lange hält die Tuya-Cloud die Verbrauchsmeldungen
 CLOUD_EVERY = 6 * 3600
+CLOUD_TIMEOUT = 180    # tinytuya fragt die Cloud ohne eigenes Zeitlimit ab
+CLOUD_PAGES = 100      # je 100 Meldungen, üblich sind 4 Seiten je Steckdose
 CLOUD_RETRY = 1800     # nach einem Fehler, z. B. ohne Netz direkt nach dem Aufwachen
 REPORT_SPAN = 1800     # eine Meldung deckt etwa die letzten 30 Minuten ab
 
@@ -146,14 +149,16 @@ def summary(conn, plug, now):
 
 def months(conn, now):
     """Alle gezählten Monate, ältester zuerst: Verbrauch gesamt und je Steckdose, dazu die Messabdeckung."""
-    shares = {}
-    for month, plug, wh in conn.execute(
-            "SELECT substr(hour, 1, 7), plug, SUM(wh) FROM usage GROUP BY 1, 2 ORDER BY 1, 3 DESC"):
-        shares.setdefault(month, []).append((plug, wh))
+    # Eine einzige Abfrage: Zwischen zweien könnte der Cloud-Abgleich einen neuen Monat eintragen.
+    grouped = {}
+    for plug, hour, wh in conn.execute("SELECT plug, hour, wh FROM usage").fetchall():
+        shares, measured = grouped.setdefault(hour[:7], ({}, set()))
+        shares[plug] = shares.get(plug, 0) + wh
+        measured.add(hour)
     result = []
-    for month, since, day_count, hour_count in conn.execute(
-            "SELECT substr(hour, 1, 7), MIN(hour), COUNT(DISTINCT substr(hour, 1, 10)), COUNT(DISTINCT hour) "
-            "FROM usage GROUP BY 1 ORDER BY 1").fetchall():
+    for month in sorted(grouped):
+        shares, measured = grouped[month]
+        since, hour_count = min(measured), len(measured)
         # Im ersten Monat zählt die Zeit ab der ersten Messung, danach ab Monatsbeginn.
         begin = datetime.strptime(since, "%Y-%m-%dT%H") if not result else datetime.strptime(month, "%Y-%m")
         next_month = (datetime.strptime(month, "%Y-%m") + timedelta(days=32)).replace(day=1)
@@ -161,12 +166,13 @@ def months(conn, now):
         possible = int((end - begin).total_seconds() // 3600)
         result.append({
             "month": month,
-            "kwh": round(sum(wh for _, wh in shares[month]) / 1000.0, 4),
+            "kwh": round(sum(shares.values()) / 1000.0, 4),
             "since": since,
-            "days": day_count,
+            "days": len({hour[:10] for hour in measured}),
             "hours": hour_count,
             "possible_hours": max(possible, hour_count),
-            "plugs": [{"id": plug, "kwh": round(wh / 1000.0, 4)} for plug, wh in shares[month]],
+            "plugs": [{"id": plug, "kwh": round(wh / 1000.0, 4)} 
+                      for plug, wh in sorted(shares.items(), key=lambda item: -item[1])],
         })
     return result
 
@@ -197,7 +203,7 @@ def store_cloud(conn, plug, hours):
 def fetch_logs(cloud, plug, start, now):
     """Alle Meldungen im Zeitraum. Wirft bei Fehlern, damit keine halben Ergebnisse gespeichert werden."""
     logs, last = [], None
-    while True:
+    for _ in range(CLOUD_PAGES):
         query = {"codes": "add_ele", "start_time": int(start * 1000), "end_time": int(now * 1000), "size": 100}
         if last:
             query["last_row_key"] = last
@@ -209,9 +215,10 @@ def fetch_logs(cloud, plug, start, now):
         following = result.get("last_row_key")
         if not result.get("has_more"):
             return logs
-        if not following or following == last:
-            raise RuntimeError("Tuya-Cloud: unvollständige Antwort")
+        if not following:
+            break
         last = following
+    raise RuntimeError("Tuya-Cloud: unvollständige Antwort")
 
 
 def sync_cloud(conn):
@@ -236,20 +243,22 @@ def sync_cloud(conn):
         raise failed
 
 
+def sync_cloud_once():
+    signal.alarm(CLOUD_TIMEOUT)  # beendet den Prozess, falls eine Verbindung hängt
+    conn = db()
+    try:
+        sync_cloud(conn)
+    except Exception as error:
+        raise SystemExit(f"{datetime.now():%Y-%m-%d %H:%M} Nachholen fehlgeschlagen: {error}")
+    finally:
+        conn.close()
+
+
 def cloud_loop():
-    """Läuft neben der Messung, damit langsame Netzantworten sie nicht aufhalten."""
+    """Startet den Abgleich als eigenen Prozess, damit er die Messung weder aufhält noch hängen bleibt."""
     while True:
-        wait = CLOUD_EVERY
-        try:
-            conn = db()
-            try:
-                sync_cloud(conn)
-            finally:
-                conn.close()
-        except Exception as error:
-            print(f"{datetime.now():%Y-%m-%d %H:%M} Nachholen fehlgeschlagen: {error}", file=sys.stderr, flush=True)
-            wait = CLOUD_RETRY
-        time.sleep(wait)
+        done = subprocess.run([sys.executable, os.path.abspath(__file__), "sync-cloud"])
+        time.sleep(CLOUD_EVERY if done.returncode == 0 else CLOUD_RETRY)
 
 
 # --- Befehle -------------------------------------------------------------------
@@ -352,6 +361,8 @@ if __name__ == "__main__":
         daemon()
     elif len(args) == 3 and args[0] == "set" and args[2] in ("on", "off"):
         set_power(args[1], args[2])
+    elif args[:1] == ["sync-cloud"]:
+        sync_cloud_once()
     elif args[:1] == ["refresh-devices"]:
         refresh_devices()
     else:

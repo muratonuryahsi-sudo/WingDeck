@@ -82,6 +82,19 @@ class MonthsTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             plugs.fetch_logs(Cloud(), "a", 0, 1)
 
+    def test_blaettern_endet_bei_wiederholten_schluesseln(self):
+        class Cloud:
+            calls = 0
+
+            def cloudrequest(self, url, query):
+                self.calls += 1
+                return {"success": True, "result": {"logs": [], "has_more": True, "last_row_key": str(self.calls % 2)}}
+
+        cloud = Cloud()
+        with self.assertRaises(RuntimeError):
+            plugs.fetch_logs(cloud, "a", 0, 1)
+        self.assertEqual(cloud.calls, plugs.CLOUD_PAGES)
+
 
 if __name__ == "__main__":
     unittest.main()

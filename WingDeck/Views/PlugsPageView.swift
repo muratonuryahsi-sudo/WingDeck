@@ -169,7 +169,7 @@ private struct MonthHistoryCard: View {
                 Rectangle().fill(WidgetPalette.separator).frame(height: 0.5)
             }
             total
-            Text("Gezählt wird nur, solange WingDeck läuft; der echte Verbrauch ist höher, wenn Zeit fehlt. " +
+            Text("Läuft WingDeck nicht, werden fehlende Stunden aus der Tuya-Cloud nachgeholt (falls eingerichtet, höchstens 7 Tage zurück). " +
                  "Alle Monate mit \(price.formatted(.number.locale(Locale(identifier: "de_DE")).precision(.fractionLength(2...4)))) €/kWh gerechnet.")
                 .font(.caption)
                 .foregroundStyle(WidgetPalette.secondaryText)
@@ -380,7 +380,7 @@ private struct PlugDetailCard: View {
             .foregroundStyle(WidgetPalette.secondaryText)
             .padding(.trailing, 26)
             if let since = plug.since {
-                Text("Gezählt seit \(PlugMath.sinceLabel(since)), nur solange WingDeck läuft")
+                Text("Gezählt seit \(PlugMath.sinceLabel(since))")
                     .font(.caption2)
                     .foregroundStyle(WidgetPalette.secondaryText)
             }

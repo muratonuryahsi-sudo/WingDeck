@@ -4,19 +4,23 @@
 Läuft mit dem venv aus ~/.tuya-local/venv (tinytuya, tuya-device-sharing-sdk).
 Schlüssel liegen nur in ~/.tuya-local/devices.json (chmod 600), nie im Repository.
 
+Liegt in ~/.tuya-local/cloud.json ein Tuya-IoT-Zugang (region, key, secret), werden Stunden nachgeholt, in
+denen WingDeck nicht lief. Die Cloud hält die Werte nur 7 Tage.
+
 Befehle:
   daemon              alle 10 s abfragen, Verbrauch in SQLite aufsummieren, plugs-live.json schreiben.
                       Wird von WingDeck als Kindprozess gestartet und beendet sich mit der App.
   set <id> on|off     Steckdose schalten, neuen Zustand als JSON ausgeben
   refresh-devices     Namen und Schlüssel aus der Smart-Life-Freigabe neu laden
 """
-import fcntl, json, os, sqlite3, sys, time
+import fcntl, json, os, sqlite3, sys, threading, time
 from datetime import datetime, timedelta
 
 HOME = os.path.expanduser("~")
 TUYA_DIR = os.path.join(HOME, ".tuya-local")
 DEVICES = os.path.join(TUYA_DIR, "devices.json")
 IPS = os.path.join(TUYA_DIR, "ips.json")
+CLOUD = os.path.join(TUYA_DIR, "cloud.json")
 APP_DIR = os.path.join(HOME, "Library/Application Support/WingDeck")
 LIVE = os.path.join(APP_DIR, "plugs-live.json")
 DB = os.path.join(APP_DIR, "plugs.sqlite")
@@ -27,6 +31,10 @@ MAX_GAP = 1800         # längere Lücken (Mac schlief) werden nicht hochgerechn
 RESCAN_AFTER = 3       # Fehlversuche, bevor die IP neu gesucht wird
 RESCAN_COOLDOWN = 300
 VERSION = 3.4
+CLOUD_DAYS = 7         # so lange hält die Tuya-Cloud die Verbrauchsmeldungen
+CLOUD_EVERY = 6 * 3600
+CLOUD_RETRY = 1800     # nach einem Fehler, z. B. ohne Netz direkt nach dem Aufwachen
+REPORT_SPAN = 1800     # eine Meldung deckt etwa die letzten 30 Minuten ab
 
 import tinytuya  # noqa: E402  (erst nach den Konstanten, damit --help ohne venv lesbar bleibt)
 
@@ -85,9 +93,16 @@ def read(dev, ip):
 
 # --- Verbrauch ---------------------------------------------------------------
 
-def db():
-    conn = sqlite3.connect(DB)
+def db(path=None):
+    conn = sqlite3.connect(path or DB, timeout=60)
     conn.execute("CREATE TABLE IF NOT EXISTS energy (plug TEXT, hour TEXT, wh REAL, PRIMARY KEY (plug, hour))")
+    conn.execute("CREATE TABLE IF NOT EXISTS cloud_energy (plug TEXT, hour TEXT, wh REAL, PRIMARY KEY (plug, hour))")
+    # Die Cloud zählt auch ohne WingDeck, deshalb hat ihr Stundenwert Vorrang. Eigene Messwerte bleiben erhalten.
+    conn.execute(
+        "CREATE VIEW IF NOT EXISTS usage AS SELECT plug, hour, wh FROM cloud_energy UNION ALL "
+        "SELECT plug, hour, wh FROM energy AS e WHERE NOT EXISTS "
+        "(SELECT 1 FROM cloud_energy AS c WHERE c.plug = e.plug AND c.hour = e.hour)")
+    conn.commit()
     return conn
 
 
@@ -101,28 +116,29 @@ def add_energy(conn, plug, when, wh):
 
 
 def summary(conn, plug, now):
-    def kwh(prefix):
-        row = conn.execute("SELECT COALESCE(SUM(wh), 0) FROM energy WHERE plug = ? AND hour LIKE ?",
-                           (plug, prefix + "%")).fetchone()
-        return round(row[0] / 1000.0, 4)
+    by_hour = dict(conn.execute("SELECT hour, wh FROM usage WHERE plug = ?", (plug,)))
+    by_day, by_month = {}, {}
+    for hour, wh in by_hour.items():
+        by_day[hour[:10]] = by_day.get(hour[:10], 0) + wh
+        by_month[hour[:7]] = by_month.get(hour[:7], 0) + wh
 
-    today = now.strftime("%Y-%m-%d")
-    yesterday = (now - timedelta(days=1)).strftime("%Y-%m-%d")
+    def kwh(values, key):
+        return round(values.get(key, 0) / 1000.0, 4)
+
     days = []
     for back in range(29, -1, -1):
         day = (now - timedelta(days=back)).strftime("%Y-%m-%d")
-        days.append({"day": day, "kwh": kwh(day)})
+        days.append({"day": day, "kwh": kwh(by_day, day)})
     hours = []
     for back in range(23, -1, -1):
         hour = (now - timedelta(hours=back)).strftime("%Y-%m-%dT%H")
-        hours.append({"hour": hour, "kwh": kwh(hour)})
-    total = conn.execute("SELECT COALESCE(SUM(wh), 0), MIN(hour) FROM energy WHERE plug = ?", (plug,)).fetchone()
+        hours.append({"hour": hour, "kwh": kwh(by_hour, hour)})
     return {
-        "today_kwh": kwh(today),
-        "yesterday_kwh": kwh(yesterday),
-        "month_kwh": kwh(now.strftime("%Y-%m")),
-        "total_kwh": round(total[0] / 1000.0, 4),
-        "since": total[1],
+        "today_kwh": kwh(by_day, now.strftime("%Y-%m-%d")),
+        "yesterday_kwh": kwh(by_day, (now - timedelta(days=1)).strftime("%Y-%m-%d")),
+        "month_kwh": kwh(by_month, now.strftime("%Y-%m")),
+        "total_kwh": round(sum(by_hour.values()) / 1000.0, 4),
+        "since": min(by_hour, default=None),
         "days": days,
         "hours": hours,
     }
@@ -132,12 +148,12 @@ def months(conn, now):
     """Alle gezählten Monate, ältester zuerst: Verbrauch gesamt und je Steckdose, dazu die Messabdeckung."""
     shares = {}
     for month, plug, wh in conn.execute(
-            "SELECT substr(hour, 1, 7), plug, SUM(wh) FROM energy GROUP BY 1, 2 ORDER BY 1, 3 DESC"):
+            "SELECT substr(hour, 1, 7), plug, SUM(wh) FROM usage GROUP BY 1, 2 ORDER BY 1, 3 DESC"):
         shares.setdefault(month, []).append((plug, wh))
     result = []
     for month, since, day_count, hour_count in conn.execute(
             "SELECT substr(hour, 1, 7), MIN(hour), COUNT(DISTINCT substr(hour, 1, 10)), COUNT(DISTINCT hour) "
-            "FROM energy GROUP BY 1 ORDER BY 1").fetchall():
+            "FROM usage GROUP BY 1 ORDER BY 1").fetchall():
         # Im ersten Monat zählt die Zeit ab der ersten Messung, danach ab Monatsbeginn.
         begin = datetime.strptime(since, "%Y-%m-%dT%H") if not result else datetime.strptime(month, "%Y-%m")
         next_month = (datetime.strptime(month, "%Y-%m") + timedelta(days=32)).replace(day=1)
@@ -155,6 +171,87 @@ def months(conn, now):
     return result
 
 
+# --- Nachholen aus der Tuya-Cloud ----------------------------------------------
+
+def cloud_hours(logs, start, now):
+    """Verbrauchsmeldungen (Wh) zu Stundenwerten; nur Stunden, die vollständig im Zeitraum liegen."""
+    hours = {}
+    for log in logs:
+        # Mitte des gemeldeten Zeitraums, sonst landet die letzte halbe Stunde des Tages im nächsten Tag.
+        middle = log["event_time"] / 1000.0 - REPORT_SPAN / 2
+        begin = middle - middle % 3600
+        if begin >= start and begin + 3600 + REPORT_SPAN <= now:
+            hour = datetime.fromtimestamp(begin).strftime("%Y-%m-%dT%H")
+            hours[hour] = hours.get(hour, 0) + float(log["value"])
+    return hours
+
+
+def store_cloud(conn, plug, hours):
+    # Ältere Meldungen verfallen, verspätete kommen dazu: Der größere Wert ist der vollständigere.
+    conn.executemany(
+        "INSERT INTO cloud_energy (plug, hour, wh) VALUES (?, ?, ?) "
+        "ON CONFLICT(plug, hour) DO UPDATE SET wh = MAX(wh, excluded.wh)",
+        [(plug, hour, wh) for hour, wh in hours.items()])
+
+
+def fetch_logs(cloud, plug, start, now):
+    """Alle Meldungen im Zeitraum. Wirft bei Fehlern, damit keine halben Ergebnisse gespeichert werden."""
+    logs, last = [], None
+    while True:
+        query = {"codes": "add_ele", "start_time": int(start * 1000), "end_time": int(now * 1000), "size": 100}
+        if last:
+            query["last_row_key"] = last
+        reply = cloud.cloudrequest(f"/v2.0/cloud/thing/{plug}/report-logs", query=query)
+        if not isinstance(reply, dict) or not reply.get("success"):
+            raise RuntimeError(f"Tuya-Cloud: {(reply or {}).get('msg', 'keine Antwort')}")
+        result = reply.get("result") or {}
+        logs += result.get("logs") or []
+        following = result.get("last_row_key")
+        if not result.get("has_more"):
+            return logs
+        if not following or following == last:
+            raise RuntimeError("Tuya-Cloud: unvollständige Antwort")
+        last = following
+
+
+def sync_cloud(conn):
+    access = load_json(CLOUD, None)
+    if not access:
+        return
+    cloud = tinytuya.Cloud(apiRegion=access["region"], apiKey=access["key"], apiSecret=access["secret"])
+    if cloud.error:
+        raise RuntimeError("Tuya-Cloud: Anmeldung fehlgeschlagen")
+    now = time.time()
+    start = now - CLOUD_DAYS * 86400
+    failed = None
+    for dev in devices():
+        try:
+            hours = cloud_hours(fetch_logs(cloud, dev["id"], start, now), start, now)
+        except Exception as error:  # eine Steckdose ohne Freigabe hält die anderen nicht auf
+            failed = error
+            continue
+        store_cloud(conn, dev["id"], hours)
+        conn.commit()
+    if failed:
+        raise failed
+
+
+def cloud_loop():
+    """Läuft neben der Messung, damit langsame Netzantworten sie nicht aufhalten."""
+    while True:
+        wait = CLOUD_EVERY
+        try:
+            conn = db()
+            try:
+                sync_cloud(conn)
+            finally:
+                conn.close()
+        except Exception as error:
+            print(f"{datetime.now():%Y-%m-%d %H:%M} Nachholen fehlgeschlagen: {error}", file=sys.stderr, flush=True)
+            wait = CLOUD_RETRY
+        time.sleep(wait)
+
+
 # --- Befehle -------------------------------------------------------------------
 
 def daemon():
@@ -167,6 +264,7 @@ def daemon():
         return
     parent = os.getppid()
     conn = db()
+    threading.Thread(target=cloud_loop, daemon=True).start()
     ips = load_json(IPS, {})
     last = {}          # plug -> (zeit, leistung)
     failures = {}

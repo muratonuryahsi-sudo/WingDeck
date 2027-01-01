@@ -171,10 +171,30 @@ struct MonitorTests {
         }, retryDelays: [.milliseconds(40), .milliseconds(40)])
         await store.refresh()
         #expect(store.error == nil)
+        #expect(store.unreachable.isEmpty)
         for _ in 0..<100 where store.error == nil { try await Task.sleep(for: .milliseconds(20)) }
         #expect(store.error?.contains("LG") == true)
+        #expect(store.unreachable == [first])
         try await Task.sleep(for: .milliseconds(200))
         #expect(rounds == 3)
+    }
+
+    @Test func fehlgeschlageneErkennungWirdWiederholt() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var rounds = 0
+        let store = MonitorStore(folder: folder, command: { args in
+            if args.count == 2 {
+                rounds += 1
+                if rounds == 1 { throw DDCError.timeout }
+                return "[1] LG (\(first))"
+            }
+            return args[2] == "max" ? "100" : "50"
+        }, retryDelays: [.milliseconds(40)])
+        await store.refresh()
+        #expect(store.error == nil)
+        for _ in 0..<100 where store.screens.isEmpty { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(store.screens.first?.values["luminance"] == 50)
     }
 
     /// Zwei Monitore mit nachgebildeter Helligkeit, ohne echte Hardware.

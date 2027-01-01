@@ -93,6 +93,10 @@ final class MonitorStore {
         attempt += 1
         retry = Task { [weak self] in
             try? await Task.sleep(for: delay)
+            // Laufendes Schreiben abwarten, damit dieser Versuch zählt und nicht als neues Einlesen gilt.
+            while !Task.isCancelled, let self, saving || loading {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
             guard !Task.isCancelled else { return }
             await self?.readAll()
         }
@@ -100,7 +104,6 @@ final class MonitorStore {
     }
 
     private func readAll() async {
-        if saving || loading { reloadRequested = true; return }
         loading = true
         defer {
             loading = false
@@ -160,12 +163,14 @@ final class MonitorStore {
             saved["Original"] = originals
             profiles = saved
             screens = devices
-            unreachable = silent
             confirmed = Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0.values) })
             if failed, scheduleRetry() {
+                // Erst nach dem letzten Versuch als stumm melden.
+                unreachable.formIntersection(silent)
                 notice = "Monitore werden gleich erneut gelesen …"
                 return
             }
+            unreachable = silent
             let names = devices.filter { silent.contains($0.id) }.map(\.name)
             if !names.isEmpty {
                 error = names.joined(separator: ", ") + " antwortet nicht. Kabel neu stecken oder Monitor kurz vom Strom trennen."
@@ -178,9 +183,11 @@ final class MonitorStore {
         } catch {
             screens = []
             unreachable = []
+            if case DDCError.unavailable = error {} else if scheduleRetry() {
+                notice = "Monitore werden gleich erneut gelesen …"
+                return
+            }
             self.error = error.localizedDescription
-            if case DDCError.unavailable = error { return }
-            _ = scheduleRetry()
         }
     }
 

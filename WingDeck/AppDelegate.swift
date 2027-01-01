@@ -35,7 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     let usage = UsageStore()
     let study = StudyStore()
     let sleepTimer = SleepTimer()
-    let monitors = MonitorStore()
+    let monitors = MonitorStore(retryDelays: [.seconds(2), .seconds(5), .seconds(10)])
     private let actionRunner: ActionRunner
     private var window: DeckWindow?
     private let hotKeys = GlobalHotKeys()

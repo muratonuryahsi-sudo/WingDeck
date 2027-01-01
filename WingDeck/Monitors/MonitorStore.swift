@@ -27,6 +27,10 @@ final class MonitorStore {
     private let folder: URL
     private let command: ([String]) async throws -> String
     private let places: () -> [String: DisplayPlace]
+    /// Pausen vor den weiteren Leseversuchen. Direkt nach dem Anstecken antwortet die Leitung oft noch nicht.
+    private let retryDelays: [Duration]
+    @ObservationIgnored private var attempt = 0
+    @ObservationIgnored private var retry: Task<Void, Never>?
     /// Helligkeit, die ein Monitor beim Anschalten zurückbekommt. Liegt auch auf der Platte,
     /// damit nach einem Absturz kein Monitor dunkel bleibt.
     @ObservationIgnored private var levels: [String: Int] = [:]
@@ -38,10 +42,12 @@ final class MonitorStore {
     init(folder: URL = URL.applicationSupportDirectory.appendingPathComponent("WingDeck"),
          command: @escaping ([String]) async throws -> String = MonitorDDC.run,
          cover: ((Set<String>) -> Void)? = nil,
-         places: @escaping () -> [String: DisplayPlace] = DisplayPlace.online) {
+         places: @escaping () -> [String: DisplayPlace] = DisplayPlace.online,
+         retryDelays: [Duration] = []) {
         self.folder = folder
         self.command = command
         self.places = places
+        self.retryDelays = retryDelays
         levels = (try? load([String: Int].self, at: darkLevels, fallback: [:])) ?? [:]
         if let cover {
             self.cover = cover
@@ -75,6 +81,26 @@ final class MonitorStore {
 
     func refresh() async {
         if saving || loading { reloadRequested = true; return }
+        retry?.cancel()
+        attempt = 0
+        await readAll()
+    }
+
+    /// Plant den nächsten Leseversuch. `false`, wenn alle verbraucht sind.
+    private func scheduleRetry() -> Bool {
+        guard attempt < retryDelays.count else { return false }
+        let delay = retryDelays[attempt]
+        attempt += 1
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled else { return }
+            await self?.readAll()
+        }
+        return true
+    }
+
+    private func readAll() async {
+        if saving || loading { reloadRequested = true; return }
         loading = true
         defer {
             loading = false
@@ -93,6 +119,7 @@ final class MonitorStore {
             var originals = try load(Snapshot.self, at: archive, fallback: [:])
             var saved = try load([String: Snapshot].self, at: presets, fallback: [:])
             var silent: Set<String> = []
+            var failed = false
             for i in devices.indices {
                 let id = devices[i].id
                 notice = devices[i].name + " wird gelesen …"
@@ -115,8 +142,12 @@ final class MonitorStore {
                         limit = try await read(id, key, maximum: true)
                     } catch DDCError.timeout {
                         silent.insert(id)
+                        failed = true
                         continue
-                    } catch { continue }
+                    } catch {
+                        failed = true
+                        continue
+                    }
                     guard limit > 0, current <= limit else { continue }
                     devices[i].values[key] = current
                     devices[i].limits[key] = limit
@@ -131,6 +162,10 @@ final class MonitorStore {
             screens = devices
             unreachable = silent
             confirmed = Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0.values) })
+            if failed, scheduleRetry() {
+                notice = "Monitore werden gleich erneut gelesen …"
+                return
+            }
             let names = devices.filter { silent.contains($0.id) }.map(\.name)
             if !names.isEmpty {
                 error = names.joined(separator: ", ") + " antwortet nicht. Kabel neu stecken oder Monitor kurz vom Strom trennen."
@@ -144,6 +179,8 @@ final class MonitorStore {
             screens = []
             unreachable = []
             self.error = error.localizedDescription
+            if case DDCError.unavailable = error { return }
+            _ = scheduleRetry()
         }
     }
 

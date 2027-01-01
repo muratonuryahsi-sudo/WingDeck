@@ -1,3 +1,5 @@
+import ColorSync
+import CoreGraphics
 import Foundation
 
 nonisolated enum DisplaySetting: String, CaseIterable, Sendable {
@@ -32,9 +34,34 @@ nonisolated struct DisplayLevels: Identifiable, Sendable, Equatable {
         }
     }
 
+    /// Lässt den MacBook-Bildschirm weg (kein DDC, bei m1ddc „Unknown Display“) und ordnet
+    /// die Monitore von links nach rechts wie auf dem Tisch. Unbekannte bleiben am Ende.
+    static func arrange(_ devices: [Self], places: [String: DisplayPlace]) -> [Self] {
+        devices.filter { places[$0.id]?.isBuiltin != true }
+            .sorted { (places[$0.id]?.x ?? .infinity) < (places[$1.id]?.x ?? .infinity) }
+    }
+
     func target(_ value: Int, for key: String) -> Int? {
         guard let limit = limits[key], limit > 0, values[key] != nil else { return nil }
         return max(0, min(limit, value))
+    }
+}
+
+/// Was macOS über einen angeschlossenen Bildschirm weiß und m1ddc nicht verrät.
+nonisolated struct DisplayPlace: Sendable, Equatable {
+    let isBuiltin: Bool
+    /// Linke Kante in der Bildschirmanordnung von macOS.
+    let x: Double
+
+    static func online() -> [String: Self] {
+        var ids = [CGDirectDisplayID](repeating: 0, count: 16)
+        var count: UInt32 = 0
+        guard CGGetOnlineDisplayList(UInt32(ids.count), &ids, &count) == .success else { return [:] }
+        return ids.prefix(Int(count)).reduce(into: [:]) { result, id in
+            guard let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return }
+            result[CFUUIDCreateString(nil, uuid) as String] = Self(isBuiltin: CGDisplayIsBuiltin(id) != 0,
+                                                                   x: CGDisplayBounds(id).minX)
+        }
     }
 }
 

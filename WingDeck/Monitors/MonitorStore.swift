@@ -26,6 +26,7 @@ final class MonitorStore {
     @ObservationIgnored private var reloadRequested = false
     private let folder: URL
     private let command: ([String]) async throws -> String
+    private let places: () -> [String: DisplayPlace]
     /// Helligkeit, die ein Monitor beim Anschalten zurückbekommt. Liegt auch auf der Platte,
     /// damit nach einem Absturz kein Monitor dunkel bleibt.
     @ObservationIgnored private var levels: [String: Int] = [:]
@@ -36,9 +37,11 @@ final class MonitorStore {
 
     init(folder: URL = URL.applicationSupportDirectory.appendingPathComponent("WingDeck"),
          command: @escaping ([String]) async throws -> String = MonitorDDC.run,
-         cover: ((Set<String>) -> Void)? = nil) {
+         cover: ((Set<String>) -> Void)? = nil,
+         places: @escaping () -> [String: DisplayPlace] = DisplayPlace.online) {
         self.folder = folder
         self.command = command
+        self.places = places
         levels = (try? load([String: Int].self, at: darkLevels, fallback: [:])) ?? [:]
         if let cover {
             self.cover = cover
@@ -86,6 +89,7 @@ final class MonitorStore {
             guard !devices.isEmpty, Set(devices.map(\.id)).count == devices.count else {
                 throw DDCError.invalid
             }
+            devices = DisplayLevels.arrange(devices, places: places())
             var originals = try load(Snapshot.self, at: archive, fallback: [:])
             var saved = try load([String: Snapshot].self, at: presets, fallback: [:])
             var silent: Set<String> = []

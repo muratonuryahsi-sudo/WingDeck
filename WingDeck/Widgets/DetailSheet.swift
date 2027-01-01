@@ -31,6 +31,7 @@ final class ModalPresenter {
     var showMonitors = false
     var showSleepTimer = false
     var saveLightPreset = false
+    var plugRename: PlugReading?
     var prMergeConfirmation: PRMergeConfirmation?
     var prApproveConfirmation: PullRequest?
 
@@ -41,6 +42,7 @@ final class ModalPresenter {
             || showMonitors
             || showSleepTimer
             || saveLightPreset
+            || plugRename != nil
             || prMergeConfirmation != nil
             || prApproveConfirmation != nil
     }
@@ -52,6 +54,7 @@ final class ModalPresenter {
         showMonitors = false
         showSleepTimer = false
         saveLightPreset = false
+        plugRename = nil
         prMergeConfirmation = nil
         prApproveConfirmation = nil
     }
@@ -246,22 +249,25 @@ struct AlertConfirmOverlay: View {
     }
 }
 
-/// iOS-Alert-artiges Eingabe-Overlay zum Speichern einer Licht-Voreinstellung über dem gesamten Fenster.
-struct SavePresetOverlay: View {
+/// iOS-Alert-artiges Eingabe-Overlay für einen Namen (Licht-Voreinstellung, Steckdose) über dem gesamten Fenster.
+struct NameInputOverlay: View {
+    let title: String
+    var accent: Color = WidgetPalette.orange
+    var allowsEmpty = false
     @Binding var name: String
     let summary: String
     let onCancel: () -> Void
     let onSave: () -> Void
 
     var body: some View {
-        let isValid = !name.trimmingCharacters(in: .whitespaces).isEmpty
+        let isValid = allowsEmpty || !name.trimmingCharacters(in: .whitespaces).isEmpty
 
         ZStack {
             DialogScrim(onTap: onCancel)
 
             VStack(spacing: 20) {
                 VStack(spacing: 8) {
-                    Text("Voreinstellung speichern")
+                    Text(title)
                         .font(.system(size: 19, weight: .bold))
                         .foregroundStyle(.white)
                     Text(summary)
@@ -284,7 +290,7 @@ struct SavePresetOverlay: View {
             }
             .padding(22)
             .frame(width: 380)
-            .dialogPanel(accent: WidgetPalette.orange)
+            .dialogPanel(accent: accent)
             .padding(24)
         }
         .onKeyPress(.escape) {

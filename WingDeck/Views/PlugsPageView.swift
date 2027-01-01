@@ -10,37 +10,28 @@ import Charts
 import Foundation
 import SwiftUI
 
+/// Reiter der Strom-Detailansicht.
+enum PlugTab: String, CaseIterable {
+    case costs = "Kosten"
+    case devices = "Geräte"
+}
+
 struct PlugsPageView: View {
     @Environment(PlugStore.self) private var store
     @Environment(ModalPresenter.self) private var modals
     let orientation: Orientation
+    @Binding var tab: PlugTab
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 5)) { context in
             DetailScroll {
                 VStack(alignment: .leading, spacing: 16) {
                     if let snapshot = store.snapshot {
-                        summary(snapshot)
+                        tabBar
                         notices(snapshot, now: context.date)
-                        if let months = snapshot.months, !months.isEmpty {
-                            MonthHistoryCard(months: months, plugs: snapshot.plugs, price: store.pricePerKWh)
-                        }
-                        LazyVGrid(
-                            columns: [GridItem(.adaptive(minimum: orientation == .portrait ? 280 : 340),
-                                               spacing: 16, alignment: .top)],
-                            spacing: 16
-                        ) {
-                            ForEach(snapshot.plugs) { plug in
-                                PlugDetailCard(
-                                    plug: plug,
-                                    price: store.pricePerKWh,
-                                    isPending: store.pending.contains(plug.id)
-                                ) { on in
-                                    withAnimation(DeckMotion.snappy) {
-                                        modals.plugConfirmation = .init(plug: plug, on: on)
-                                    }
-                                }
-                            }
+                        switch tab {
+                        case .costs: costs(snapshot, now: context.date)
+                        case .devices: devices(snapshot)
                         }
                     } else {
                         waiting
@@ -50,7 +41,79 @@ struct PlugsPageView: View {
         }
     }
 
-    // MARK: Kopf
+    // MARK: Reiter
+
+    private var tabBar: some View {
+        HStack(spacing: 4) {
+            ForEach(PlugTab.allCases, id: \.self) { item in
+                Button {
+                    withAnimation(DeckMotion.snappy) { tab = item }
+                } label: {
+                    Text(item.rawValue)
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(tab == item ? .black : .white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background(tab == item ? Color.white : .clear, in: Capsule())
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.pressable)
+                .accessibilityAddTraits(tab == item ? .isSelected : [])
+            }
+        }
+        .padding(4)
+        .background(.white.opacity(0.09), in: Capsule())
+    }
+
+    @ViewBuilder
+    private func costs(_ snapshot: PlugSnapshot, now: Date) -> some View {
+        if let months = snapshot.months, !months.isEmpty {
+            let costs = PlugMath.monthCosts(months, now: now)
+            HStack(spacing: 12) {
+                costTile("Dieser Monat", kwh: costs.current?.kwh, accent: .white)
+                costTile("Letzter Monat", kwh: costs.previous?.kwh, accent: .white)
+                costTile("Gesamt", kwh: costs.totalKwh, accent: WidgetPalette.green)
+            }
+            MonthHistoryCard(months: months, plugs: snapshot.plugs, names: store.names, price: store.pricePerKWh)
+        } else {
+            WidgetSectionNotice(symbol: "hourglass", color: WidgetPalette.orange,
+                                text: "Noch keine Monatswerte. Der Helfer schreibt sie nach den ersten Messungen.")
+        }
+    }
+
+    private func costTile(_ title: String, kwh: Double?, accent: Color) -> some View {
+        SummaryTile(
+            title: title,
+            value: kwh.map { PlugMath.euro(PlugMath.cost(kwh: $0, price: store.pricePerKWh)) } ?? "–",
+            detail: kwh.map(PlugMath.energy) ?? "Keine Messwerte",
+            accent: accent
+        )
+    }
+
+    @ViewBuilder
+    private func devices(_ snapshot: PlugSnapshot) -> some View {
+        summary(snapshot)
+        LazyVGrid(
+            columns: [GridItem(.adaptive(minimum: orientation == .portrait ? 280 : 340), spacing: 16, alignment: .top)],
+            spacing: 16
+        ) {
+            ForEach(snapshot.plugs) { plug in
+                PlugDetailCard(
+                    plug: plug,
+                    price: store.pricePerKWh,
+                    isPending: store.pending.contains(plug.id),
+                    onRename: {
+                        withAnimation(DeckMotion.snappy) { modals.plugRename = plug }
+                    },
+                    onToggle: { on in
+                        withAnimation(DeckMotion.snappy) {
+                            modals.plugConfirmation = .init(plug: plug, on: on)
+                        }
+                    }
+                )
+            }
+        }
+    }
 
     private func summary(_ snapshot: PlugSnapshot) -> some View {
         let price = store.pricePerKWh
@@ -153,6 +216,7 @@ private struct SummaryTile: View {
 private struct MonthHistoryCard: View {
     let months: [PlugMonth]
     let plugs: [PlugReading]
+    let names: [String: String]
     let price: Double
     @State private var expanded: Set<String> = []
 
@@ -213,7 +277,7 @@ private struct MonthHistoryCard: View {
         VStack(spacing: 6) {
             ForEach(month.plugs) { share in
                 HStack {
-                    Text(plugs.first { $0.id == share.id }?.title ?? "Entfernte Steckdose")
+                    Text(plugs.first { $0.id == share.id }?.title ?? names[share.id] ?? "Entfernte Steckdose")
                         .lineLimit(1)
                         .foregroundStyle(WidgetPalette.secondaryText)
                     Spacer(minLength: 8)
@@ -257,6 +321,7 @@ private struct PlugDetailCard: View {
     let plug: PlugReading
     let price: Double
     let isPending: Bool
+    let onRename: () -> Void
     let onToggle: (Bool) -> Void
 
     private var isOn: Bool { plug.on == true }
@@ -281,9 +346,20 @@ private struct PlugDetailCard: View {
                 .frame(width: 36)
                 .foregroundStyle(isOn ? WidgetPalette.green : WidgetPalette.secondaryText)
             VStack(alignment: .leading, spacing: 2) {
-                Text(plug.title)
-                    .font(.system(size: 17, weight: .semibold))
-                    .lineLimit(2)
+                Button(action: onRename) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(plug.title)
+                            .font(.system(size: 17, weight: .semibold))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        Image(systemName: "pencil")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(WidgetPalette.secondaryText)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.pressable)
+                .accessibilityLabel("\(plug.title) umbenennen")
                 Text(plug.online ? (isOn ? "Eingeschaltet" : "Ausgeschaltet") : "Nicht erreichbar")
                     .font(.caption)
                     .foregroundStyle(plug.online ? WidgetPalette.secondaryText : WidgetPalette.orange)

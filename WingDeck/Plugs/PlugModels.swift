@@ -71,6 +71,8 @@ nonisolated struct PlugReading: Decodable, Identifiable, Sendable, Equatable {
     let since: String?
     let days: [Day]
     let error: String?
+    /// Selbst vergebener Name; der Helfer kennt nur den Namen aus der Smart-Life-App.
+    var customName: String? = nil
 
     var kind: PlugKind { PlugKind(name: name) }
 
@@ -78,10 +80,32 @@ nonisolated struct PlugReading: Decodable, Identifiable, Sendable, Equatable {
     /// („tv+ps5+roborock“). Bei einem einzelnen Namen leer.
     var devices: [String] { PlugKind.devices(in: name) }
 
-    /// Anzeigename: bei Mehrfachsteckdosen „tv · ps5 · …“.
+    /// Anzeigename: eigener Name, sonst der aus Smart Life (Mehrfachsteckdosen als „tv · ps5 · …“).
     var title: String {
+        if let customName { return customName }
         let parts = devices
         return parts.isEmpty ? name.trimmingCharacters(in: .whitespaces) : parts.joined(separator: " · ")
+    }
+}
+
+/// Selbst vergebene Steckdosennamen (`plug-names.json`): `{ "<Geräte-ID>": "Kühlschrank" }`.
+nonisolated enum PlugNames {
+    static func load(from url: URL) -> [String: String] {
+        guard let data = try? Data(contentsOf: url),
+              let names = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
+        return names.compactMapValues(cleaned)
+    }
+
+    static func save(_ names: [String: String], to url: URL) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(names).write(to: url, options: .atomic)
+    }
+
+    /// Leere Eingaben bedeuten: wieder den Namen aus Smart Life zeigen.
+    static func cleaned(_ name: String) -> String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }
 

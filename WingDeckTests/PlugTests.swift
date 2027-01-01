@@ -85,6 +85,35 @@ struct PlugTests {
         #expect(PlugMath.sinceDateLabel("2026-12-13T15") == "13.12.2026")
     }
 
+    @Test func eigenerNameHatVorrang() throws {
+        var plug = try PlugSnapshot.decode(Data(Self.sample.utf8)).plugs[0]
+        #expect(plug.title == "Onur Bütün Sistem")
+        plug.customName = "Schreibtisch"
+        #expect(plug.title == "Schreibtisch")
+        // Warnung und Symbol richten sich weiter nach dem Namen aus Smart Life.
+        #expect(plug.kind == .system)
+    }
+
+    @Test func namenSpeichernUndLaden() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "plug-names-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(PlugNames.load(from: url).isEmpty)
+        try PlugNames.save(["a": "Kühlschrank", "b": "  "], to: url)
+        #expect(PlugNames.load(from: url) == ["a": "Kühlschrank"])
+        #expect(PlugNames.cleaned("  TV & PS5 ") == "TV & PS5")
+    }
+
+    @MainActor
+    @Test func umbenennenUndZuruecksetzen() throws {
+        let store = PlugStore()
+        store.applyDemo(snapshot: try PlugSnapshot.decode(Data(Self.sample.utf8)))
+        store.rename("def", to: " Fernseher ")
+        #expect(store.snapshot?.plugs[1].title == "Fernseher")
+        store.rename("def", to: " ")
+        #expect(store.snapshot?.plugs[1].title == "tv")
+        #expect(store.names.isEmpty)
+    }
+
     @Test func artNachName() {
         #expect(PlugKind(name: "buzdolabı") == .fridge)
         #expect(PlugKind(name: "Kühlschrank") == .fridge)

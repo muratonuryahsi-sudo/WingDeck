@@ -28,7 +28,7 @@ Mit „Bildschirm füllen“ und „Immer im Vordergrund“ überdeckt WingDeck 
 | **Light** | Govee-Leuchte über die lokale LAN-API: Ein/Aus, Helligkeit, Weißton, Farbe, Segmente, Szenen |
 | **AI** | Verbleibende Limits und Reset-Zeiten je Zeitfenster für Claude, Codex, Copilot und Antigravity; Zustand, Tempo und Token des lokalen Modells |
 | **Studium** | Lernplan und Fortschritt vom eigenen Lernserver: Aufgabe des Tages, Tage bis zu den Klausuren, Woche zum Blättern, Stand je Thema, Trefferquote und Fehlergründe. Ohne Verbindung bleibt der letzte Stand sichtbar |
-| **Strom** | Drei Smart-Life-Steckdosen: Live-Leistung, Kosten heute/gestern, dieser und letzter Monat, Gesamtsumme, alle Monate je Steckdose, fehlende Stunden aus der Tuya-Cloud, Hochrechnung, 30-Tage-Verlauf, Schalten mit Sicherheitsabfrage |
+| **Strom** | Drei Smart-Life-Steckdosen: Live-Leistung, Kosten heute/gestern, dieser und letzter Monat, Gesamtsumme, alle Monate je Steckdose, fehlende Stunden aus der Tuya-Cloud, Hochrechnung, 30-Tage-Verlauf, eigene Gerätenamen, Schalten mit Sicherheitsabfrage |
 | **Roborock** | Status, Akku, Start/Pause/Station, Räume und Modus (Saugen, Wischen, Stärke, Wasser), Verbrauchsteile, letzte Reinigungen |
 
 Bedienung per Finger wie am iPhone: Seiten folgen dem Wischen und rasten ein. Auf dem Trackpad wechselt

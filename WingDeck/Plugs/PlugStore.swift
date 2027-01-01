@@ -33,6 +33,8 @@ final class PlugStore {
     nonisolated static var liveFile: URL { supportDirectory.appending(path: "plugs-live.json") }
     /// Lokale Lastprofile je Steckdose (z. B. „Desktop“/„Spielen“), nie im Repository.
     nonisolated static var profilesFile: URL { supportDirectory.appending(path: "plug-profiles.json") }
+    /// Eigene Steckdosennamen, ebenfalls nur lokal (enthält Geräte-IDs).
+    nonisolated static var namesFile: URL { supportDirectory.appending(path: "plug-names.json") }
     nonisolated static var logFile: URL { supportDirectory.appending(path: "plugs.log") }
     nonisolated static var helper: URL { supportDirectory.appending(path: "bin/wingdeck-plugs.py") }
     nonisolated static var python: URL {
@@ -51,6 +53,9 @@ final class PlugStore {
     /// Lastprofile je Steckdosenname, aus `plug-profiles.json`.
     private(set) var profiles: [String: PlugLoadProfile] = PlugLoadProfile.load(from: PlugStore.profilesFile)
 
+    /// Eigene Namen je Geräte-ID.
+    private(set) var names: [String: String] = PlugNames.load(from: PlugStore.namesFile)
+
     init() {
         let stored = UserDefaults.standard.double(forKey: Self.priceKey)
         pricePerKWh = stored > 0 ? stored : Self.defaultPrice
@@ -59,6 +64,7 @@ final class PlugStore {
     func applyDemo(snapshot: PlugSnapshot, pricePerKWh: Double = PlugStore.defaultPrice) {
         stop()
         isDemoMode = true
+        names = [:]
         self.pricePerKWh = pricePerKWh
         self.snapshot = snapshot
         self.error = nil
@@ -89,6 +95,9 @@ final class PlugStore {
             let fresh = try PlugSnapshot.decode(data)
             // Während ein Schaltbefehl läuft, den vorweggenommenen Zustand behalten.
             var merged = fresh
+            for index in merged.plugs.indices {
+                merged.plugs[index].customName = names[merged.plugs[index].id]
+            }
             if let old = snapshot {
                 for index in merged.plugs.indices where pending.contains(merged.plugs[index].id) {
                     merged.plugs[index].on = old.plugs.first { $0.id == merged.plugs[index].id }?.on
@@ -97,6 +106,25 @@ final class PlugStore {
             if merged != snapshot { snapshot = merged }
         } catch {
             // Halb geschriebene Datei: beim nächsten Durchlauf erneut lesen.
+        }
+    }
+
+    /// Benennt eine Steckdose um; ein leerer Name stellt den aus Smart Life wieder her.
+    func rename(_ id: String, to name: String) {
+        var updated = names
+        updated[id] = PlugNames.cleaned(name)
+        if !isDemoMode {
+            do {
+                try PlugNames.save(updated, to: Self.namesFile)
+            } catch {
+                self.error = "Name nicht gespeichert: \(error.localizedDescription)"
+                return
+            }
+        }
+        names = updated
+        if var current = snapshot, let index = current.plugs.firstIndex(where: { $0.id == id }) {
+            current.plugs[index].customName = updated[id]
+            snapshot = current
         }
     }
 

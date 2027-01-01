@@ -42,6 +42,8 @@ struct DeckView: View {
     @State private var newPresetName = ""
     /// Geöffnetes Detailblatt.
     @State private var activeDetail: ActiveDetail?
+    @State private var plugTab = PlugTab.costs
+    @State private var newPlugName = ""
     /// Fehlermeldung der letzten PR-Aktion im geöffneten Detailblatt.
     @State private var prActionError: String?
     @Namespace private var barSelection
@@ -408,7 +410,8 @@ struct DeckView: View {
         }
 
         if modals.saveLightPreset {
-            SavePresetOverlay(
+            NameInputOverlay(
+                title: "Voreinstellung speichern",
                 name: $newPresetName,
                 summary: "Speichert \(Int(light.kelvin.rounded())) K und \(Int(light.brightness.rounded())) %.",
                 onCancel: {
@@ -422,6 +425,25 @@ struct DeckView: View {
             )
             .transition(.opacity)
             .onAppear { newPresetName = "" }
+        }
+
+        if let plug = modals.plugRename {
+            NameInputOverlay(
+                title: "Steckdose umbenennen",
+                accent: WidgetPalette.green,
+                allowsEmpty: true,
+                name: $newPlugName,
+                summary: "In Smart Life: „\(plug.name.trimmingCharacters(in: .whitespaces))“. Leer lassen, um diesen Namen zu zeigen.",
+                onCancel: {
+                    withAnimation(DeckMotion.snappy) { modals.plugRename = nil }
+                },
+                onSave: {
+                    plugs.rename(plug.id, to: newPlugName)
+                    withAnimation(DeckMotion.snappy) { modals.plugRename = nil }
+                }
+            )
+            .transition(.opacity)
+            .onAppear { newPlugName = plug.title }
         }
 
         if let mergeRequest = modals.prMergeConfirmation {
@@ -516,7 +538,10 @@ struct DeckView: View {
         case .system:
             SystemSection { openDetail(.system) }
         case .power:
-            PowerSection { openDetail(.power) }
+            PowerSection { tab in
+                plugTab = tab
+                openDetail(.power)
+            }
         case .robot:
             RobotSection(
                 onOpenDetail: { openDetail(.robot) },
@@ -587,7 +612,7 @@ struct DeckView: View {
                 case .system:
                     SystemPageView(orientation: orientation)
                 case .power:
-                    PlugsPageView(orientation: orientation)
+                    PlugsPageView(orientation: orientation, tab: $plugTab)
                 case .robot:
                     RobotPageView(orientation: orientation)
                 case .light:

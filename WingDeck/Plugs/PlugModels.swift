@@ -13,6 +13,8 @@ nonisolated struct PlugSnapshot: Decodable, Sendable, Equatable {
     let updatedAt: Double
     let interval: Double
     var plugs: [PlugReading]
+    /// Alle gezählten Monate, ältester zuerst. Nil, solange noch ein älterer Helfer schreibt.
+    var months: [PlugMonth]? = nil
 
     var updatedDate: Date { Date(timeIntervalSince1970: updatedAt) }
 
@@ -21,6 +23,29 @@ nonisolated struct PlugSnapshot: Decodable, Sendable, Equatable {
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(PlugSnapshot.self, from: data)
     }
+}
+
+/// Verbrauch eines Kalendermonats über alle Steckdosen.
+nonisolated struct PlugMonth: Decodable, Identifiable, Sendable, Equatable {
+    struct Share: Decodable, Identifiable, Sendable, Equatable {
+        let id: String
+        let kwh: Double
+    }
+
+    /// "2026-12"
+    let month: String
+    let kwh: Double
+    /// Erste gezählte Stunde des Monats ("2026-12-13T15").
+    let since: String
+    /// Tage und Stunden mit Messwerten.
+    let days: Int
+    let hours: Int
+    /// Stunden, die seit Zählbeginn bzw. Monatsanfang hätten gezählt werden können.
+    let possibleHours: Int
+    /// Anteil je Steckdose, größter zuerst.
+    let plugs: [Share]
+
+    var id: String { month }
 }
 
 /// Eine Steckdose: aktueller Messwert plus aufsummierter Verbrauch.
@@ -46,6 +71,8 @@ nonisolated struct PlugReading: Decodable, Identifiable, Sendable, Equatable {
     let since: String?
     let days: [Day]
     let error: String?
+    /// Selbst vergebener Name; der Helfer kennt nur den Namen aus der Smart-Life-App.
+    var customName: String? = nil
 
     var kind: PlugKind { PlugKind(name: name) }
 
@@ -53,10 +80,36 @@ nonisolated struct PlugReading: Decodable, Identifiable, Sendable, Equatable {
     /// („tv+ps5+roborock“). Bei einem einzelnen Namen leer.
     var devices: [String] { PlugKind.devices(in: name) }
 
-    /// Anzeigename: bei Mehrfachsteckdosen „tv · ps5 · …“.
+    /// Anzeigename: eigener Name, sonst der aus Smart Life (Mehrfachsteckdosen als „tv · ps5 · …“).
     var title: String {
+        if let customName { return customName }
         let parts = devices
         return parts.isEmpty ? name.trimmingCharacters(in: .whitespaces) : parts.joined(separator: " · ")
+    }
+}
+
+/// Selbst vergebene Steckdosennamen (`plug-names.json`): `{ "<Geräte-ID>": "Kühlschrank" }`.
+nonisolated enum PlugNames {
+    static func load(from url: URL) -> [String: String] {
+        guard let data = try? Data(contentsOf: url),
+              let names = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
+        return names.compactMapValues(cleaned)
+    }
+
+    static func save(_ names: [String: String], to url: URL) throws {
+        // Eine unlesbare Datei nicht überschreiben, sondern beiseitelegen: Die alten Namen bleiben so auffindbar.
+        if let old = try? Data(contentsOf: url), (try? JSONDecoder().decode([String: String].self, from: old)) == nil {
+            try old.write(to: url.appendingPathExtension("bak"), options: .atomic)
+        }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(names).write(to: url, options: .atomic)
+    }
+
+    /// Leere Eingaben bedeuten: wieder den Namen aus Smart Life zeigen.
+    static func cleaned(_ name: String) -> String? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 }
 
@@ -150,6 +203,59 @@ nonisolated enum PlugMath {
         let parts = hour.split(separator: "T")
         guard parts.count == 2 else { return hour }
         return "\(dayLabel(String(parts[0]))), \(parts[1]) Uhr"
+    }
+
+    private static let monthNames = ["Januar", "Februar", "März", "April", "Mai", "Juni", "Juli",
+                                     "August", "September", "Oktober", "November", "Dezember"]
+
+    /// "2026-12" → "Dezember 2026"
+    static func monthLabel(_ month: String) -> String {
+        let parts = month.split(separator: "-")
+        guard parts.count == 2, let number = Int(parts[1]), (1...12).contains(number) else { return month }
+        return "\(monthNames[number - 1]) \(parts[0])"
+    }
+
+    /// "2026-12-13T15" → "13.12.2026"
+    static func sinceDateLabel(_ hour: String) -> String {
+        let day = String(hour.prefix(10))
+        return dayLabel(day) + day.prefix(4)
+    }
+
+    /// Nennt Stunden mit Messwerten statt eines Zeitanteils: eine Stunde zählt schon ab der ersten Messung.
+    static func measuredLabel(_ month: PlugMonth) -> String {
+        "ab \(dayLabel(String(month.since.prefix(10)))) · Messwerte in \(month.hours) von \(month.possibleHours) Std."
+    }
+
+    /// Dieser Monat, letzter Monat und Summe seit Zählbeginn.
+    struct MonthCosts: Equatable, Sendable {
+        let currentKey: String
+        let previousKey: String
+        /// Nil, wenn in dem Monat nichts gemessen wurde.
+        let current: PlugMonth?
+        let previous: PlugMonth?
+        let totalKwh: Double
+        let since: String?
+    }
+
+    static func monthCosts(
+        _ months: [PlugMonth],
+        now: Date = Date(),
+        calendar: Calendar = Self.germanCalendar
+    ) -> MonthCosts {
+        let parts = calendar.dateComponents([.year, .month], from: now)
+        let year = parts.year ?? 0, month = parts.month ?? 1
+        let currentKey = String(format: "%04d-%02d", year, month)
+        let previousKey = month == 1
+            ? String(format: "%04d-12", year - 1)
+            : String(format: "%04d-%02d", year, month - 1)
+        return MonthCosts(
+            currentKey: currentKey,
+            previousKey: previousKey,
+            current: months.first { $0.month == currentKey },
+            previous: months.first { $0.month == previousKey },
+            totalKwh: months.reduce(0) { $0 + max(0, $1.kwh) },
+            since: months.map(\.since).min()
+        )
     }
 
     /// Gerundeter Euro-Betrag ohne Nachkommastellen für kompakte Prognosen („41 €“).

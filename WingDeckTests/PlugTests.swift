@@ -32,6 +32,94 @@ struct PlugTests {
         #expect(snapshot.plugs[1].error == "timeout")
     }
 
+    @Test func monateFehlenBeiAltemHelfer() throws {
+        #expect(try PlugSnapshot.decode(Data(Self.sample.utf8)).months == nil)
+    }
+
+    @Test func dekodiertMonate() throws {
+        let json = """
+        {"updated_at": 1, "interval": 10, "plugs": [], "months": [
+          {"month": "2026-12", "kwh": 1.5, "since": "2026-12-13T15", "days": 17, "hours": 234,
+           "possible_hours": 441, "plugs": [{"id": "a", "kwh": 1.0}, {"id": "b", "kwh": 0.5}]}]}
+        """
+        let month = try #require(try PlugSnapshot.decode(Data(json.utf8)).months?.first)
+        #expect(month.plugs.map(\.kwh) == [1, 0.5])
+        #expect(PlugMath.measuredLabel(month) == "ab 13.12. · Messwerte in 234 von 441 Std.")
+    }
+
+    private static func month(_ key: String, _ kwh: Double) -> PlugMonth {
+        PlugMonth(month: key, kwh: kwh, since: key + "-01T00", days: 1, hours: 1, possibleHours: 1, plugs: [])
+    }
+
+    @Test func kostenUeberJahreswechsel() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        let now = calendar.date(from: DateComponents(year: 2027, month: 1, day: 31, hour: 12))!
+        let costs = PlugMath.monthCosts(
+            [Self.month("2026-11", 3), Self.month("2026-12", 32), Self.month("2027-01", 2)],
+            now: now, calendar: calendar)
+        #expect(costs.currentKey == "2027-01")
+        #expect(costs.previousKey == "2026-12")
+        #expect(costs.current?.kwh == 2)
+        #expect(costs.previous?.kwh == 32)
+        #expect(costs.totalKwh == 37)
+        #expect(costs.since == "2026-11-01T00")
+    }
+
+    @Test func fehlenderVormonatWirdNichtDurchAelterenErsetzt() {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        // 31. März: der Vormonat ist Februar, nicht der 3. März.
+        let now = calendar.date(from: DateComponents(year: 2027, month: 3, day: 31, hour: 12))!
+        let costs = PlugMath.monthCosts([Self.month("2027-01", 5)], now: now, calendar: calendar)
+        #expect(costs.previousKey == "2027-02")
+        #expect(costs.current == nil)
+        #expect(costs.previous == nil)
+        #expect(costs.totalKwh == 5)
+    }
+
+    @Test func monatsnamen() {
+        #expect(PlugMath.monthLabel("2026-12") == "Dezember 2026")
+        #expect(PlugMath.monthLabel("2027-03") == "März 2027")
+        #expect(PlugMath.monthLabel("kaputt") == "kaputt")
+        #expect(PlugMath.sinceDateLabel("2026-12-13T15") == "13.12.2026")
+    }
+
+    @Test func eigenerNameHatVorrang() throws {
+        var plug = try PlugSnapshot.decode(Data(Self.sample.utf8)).plugs[0]
+        #expect(plug.title == "Onur Bütün Sistem")
+        plug.customName = "Schreibtisch"
+        #expect(plug.title == "Schreibtisch")
+        // Warnung und Symbol richten sich weiter nach dem Namen aus Smart Life.
+        #expect(plug.kind == .system)
+    }
+
+    @Test func namenSpeichernUndLaden() throws {
+        let url = FileManager.default.temporaryDirectory.appending(path: "plug-names-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        #expect(PlugNames.load(from: url).isEmpty)
+        try PlugNames.save(["a": "Kühlschrank", "b": "  "], to: url)
+        #expect(PlugNames.load(from: url) == ["a": "Kühlschrank"])
+        let backup = url.appendingPathExtension("bak")
+        defer { try? FileManager.default.removeItem(at: backup) }
+        try Data("kaputt".utf8).write(to: url)
+        try PlugNames.save(["a": "Neu"], to: url)
+        #expect(try String(contentsOf: backup, encoding: .utf8) == "kaputt")
+        #expect(PlugNames.load(from: url) == ["a": "Neu"])
+        #expect(PlugNames.cleaned("  TV & PS5 ") == "TV & PS5")
+    }
+
+    @MainActor
+    @Test func umbenennenUndZuruecksetzen() throws {
+        let store = PlugStore()
+        store.applyDemo(snapshot: try PlugSnapshot.decode(Data(Self.sample.utf8)))
+        store.rename("def", to: " Fernseher ")
+        #expect(store.snapshot?.plugs[1].title == "Fernseher")
+        store.rename("def", to: " ")
+        #expect(store.snapshot?.plugs[1].title == "tv")
+        #expect(store.names.isEmpty)
+    }
+
     @Test func artNachName() {
         #expect(PlugKind(name: "buzdolabı") == .fridge)
         #expect(PlugKind(name: "Kühlschrank") == .fridge)

@@ -11,7 +11,7 @@ import SwiftUI
 
 /// Strom-Abschnitt mit drei Widgets („Jetzt“, „Letzte 7 Tage“, „Geräte“).
 struct PowerSection: View {
-    var onOpenDetail: () -> Void
+    var onOpenDetail: (PlugTab) -> Void
 
     @Environment(PlugStore.self) private var store
     @Environment(\.widgetGrid) private var grid
@@ -53,8 +53,11 @@ struct PowerSection: View {
     private func cards(now: Date) -> some View {
         VStack(alignment: .leading, spacing: grid.spacing) {
             mainCards(now: now)
+            if let months = store.snapshot?.months, !months.isEmpty {
+                MonthCostsCard(costs: PlugMath.monthCosts(months, now: now), price: store.pricePerKWh) { onOpenDetail(.costs) }
+            }
             if let snapshot = store.snapshot, !snapshot.plugs.isEmpty {
-                PlugUsageCard(plugs: snapshot.plugs, pricePerKWh: store.pricePerKWh, profiles: store.profiles, onTap: onOpenDetail)
+                PlugUsageCard(plugs: snapshot.plugs, pricePerKWh: store.pricePerKWh, profiles: store.profiles) { onOpenDetail(.devices) }
             }
         }
     }
@@ -84,7 +87,7 @@ struct PowerSection: View {
         WidgetCard(
             size: .small,
             style: store.snapshot != nil ? .tinted(WidgetPalette.green) : .plain,
-            onTap: onOpenDetail
+            onTap: { onOpenDetail(.devices) }
         ) {
             if let snapshot = store.snapshot {
                 let watts = snapshot.plugs.reduce(0.0) { $0 + (($1.on == true ? $1.powerW : 0) ?? 0) }
@@ -124,7 +127,7 @@ struct PowerSection: View {
     }
 
     private func weekCard(now: Date) -> some View {
-        WidgetCard(size: .medium, style: .plain, onTap: onOpenDetail) {
+        WidgetCard(size: .medium, style: .plain, onTap: { onOpenDetail(.costs) }) {
             if let snapshot = store.snapshot {
                 let days = PlugMath.lastSevenDaysCosts(
                     plugs: snapshot.plugs,
@@ -157,35 +160,25 @@ struct PowerSection: View {
     }
 
     private var devicesCard: some View {
-        WidgetCard(size: .small, style: .plain, onTap: onOpenDetail) {
+        WidgetCard(size: .small, style: .plain, padding: 12, onTap: { onOpenDetail(.devices) }) {
             if let snapshot = store.snapshot, !snapshot.plugs.isEmpty {
                 let hasOverflow = snapshot.plugs.count > 4
-                let visiblePlugs = Array(snapshot.plugs.prefix(hasOverflow ? 3 : 4))
-                let overflowCount = snapshot.plugs.count - 3
+                let visible = Array(snapshot.plugs.prefix(hasOverflow ? 3 : 4))
+                // Bis zwei Geräte untereinander, sonst 2 × 2.
+                let perRow = visible.count > 2 ? 2 : 1
 
-                VStack(alignment: .leading, spacing: 8) {
-                    WidgetLabel(title: "Geräte")
-                    VStack(alignment: .leading, spacing: 0) {
-                        ForEach(Array(visiblePlugs.enumerated()), id: \.element.id) { index, plug in
-                            let reading = deviceValue(for: plug)
-                            let isLastRow = !hasOverflow && index == visiblePlugs.count - 1
-                            WidgetListRow(
-                                title: plug.title,
-                                value: reading.text,
-                                valueColor: reading.color,
-                                showDivider: !isLastRow
-                            )
-                        }
-                        if hasOverflow {
-                            Text("+ \(overflowCount) weitere")
-                                .font(.system(size: 13))
-                                .foregroundStyle(WidgetPalette.secondaryText)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.8)
-                                .padding(.vertical, 6)
+                VStack(spacing: 8) {
+                    ForEach(Array(stride(from: 0, to: visible.count, by: perRow)), id: \.self) { start in
+                        HStack(spacing: 8) {
+                            ForEach(visible[start..<min(start + perRow, visible.count)]) { PlugTile(plug: $0) }
+                            if hasOverflow, start + perRow > visible.count {
+                                Text("+ \(snapshot.plugs.count - visible.count) weitere")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(WidgetPalette.secondaryText)
+                                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                            }
                         }
                     }
-                    Spacer(minLength: 0)
                 }
             } else {
                 WidgetPlaceholder(title: "Geräte", reason: missingReason)
@@ -198,18 +191,102 @@ struct PowerSection: View {
     private var missingReason: String {
         !store.isConfigured ? "Helfer nicht eingerichtet" : (store.error ?? "Warte auf Messwerte …")
     }
+}
 
-    private func deviceValue(for plug: PlugReading) -> (text: String, color: Color) {
-        if !plug.online {
-            return ("Offline", WidgetPalette.orange)
+/// Kachel eines Geräts wie in Apple Home: Symbol, aktuelle Leistung und Name, leuchtet bei Verbrauch.
+private struct PlugTile: View {
+    let plug: PlugReading
+
+    private var watts: Int { Int((plug.powerW ?? 0).rounded()) }
+    private var isDrawing: Bool { plug.online && plug.on != false && watts > 0 }
+
+    private var status: String {
+        if !plug.online { return "Offline" }
+        return plug.on == false ? "Aus" : "\(watts) W"
+    }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Image(systemName: plug.kind.symbol)
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(isDrawing ? WidgetPalette.green : WidgetPalette.secondaryText)
+                Spacer(minLength: 2)
+                Text(status)
+                    .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(plug.online ? (isDrawing ? .white : WidgetPalette.secondaryText) : WidgetPalette.orange)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            Spacer(minLength: 4)
+            Text(plug.title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(isDrawing ? .white : .white.opacity(0.7))
+                .lineLimit(2)
+                .minimumScaleFactor(0.85)
         }
-        if plug.on == false {
-            return ("Aus", WidgetPalette.secondaryText)
-        }
-        return ("\(Int((plug.powerW ?? 0).rounded())) W", WidgetPalette.secondaryText)
+        .padding(11)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(isDrawing ? WidgetPalette.green.opacity(0.16) : .white.opacity(0.06), in: shape)
+        .overlay(shape.strokeBorder(isDrawing ? WidgetPalette.green.opacity(0.35) : .white.opacity(0.06), lineWidth: 0.75))
+        .accessibilityElement(children: .combine)
     }
 }
 
+
+// MARK: - Kosten nach Monat
+
+/// Breite Karte: was der Strom diesen Monat, letzten Monat und insgesamt gekostet hat.
+private struct MonthCostsCard: View {
+    @Environment(\.widgetGrid) private var grid
+    let costs: PlugMath.MonthCosts
+    let price: Double
+    let onTap: () -> Void
+
+    var body: some View {
+        Button(action: onTap) {
+            VStack(alignment: .leading, spacing: 12) {
+                WidgetLabel(title: "Stromkosten", symbol: "eurosign.circle.fill", color: WidgetPalette.green)
+                HStack(alignment: .top, spacing: 16) {
+                    column("Dieser Monat", kwh: costs.current?.kwh,
+                           detail: PlugMath.monthLabel(costs.currentKey))
+                    column("Letzter Monat", kwh: costs.previous?.kwh,
+                           detail: costs.previous.map(PlugMath.measuredLabel) ?? PlugMath.monthLabel(costs.previousKey))
+                    column("Gesamt", kwh: costs.totalKwh,
+                           detail: costs.since.map { "seit \(PlugMath.sinceDateLabel($0))" } ?? "")
+                }
+            }
+            .padding(16)
+            .frame(width: grid.contentWidth, alignment: .leading)
+            .cardSurface(radius: grid.cornerRadius)
+        }
+        .buttonStyle(.pressable)
+    }
+
+    private func column(_ title: String, kwh: Double?, detail: String) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(WidgetPalette.secondaryText)
+            Text(kwh.map { PlugMath.euro(PlugMath.cost(kwh: $0, price: price)) } ?? "–")
+                .font(.system(size: 28, weight: .semibold, design: .rounded))
+                .foregroundStyle(.white)
+                .minimumScaleFactor(0.6)
+            Text(kwh.map(PlugMath.energy) ?? "Keine Messwerte")
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.85))
+            Text(detail)
+                .font(.system(size: 12))
+                .foregroundStyle(WidgetPalette.secondaryText)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
+        }
+        .monospacedDigit()
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
 
 // MARK: - Verbrauch je Steckdose
 

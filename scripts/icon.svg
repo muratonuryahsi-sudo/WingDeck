@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <!-- WD: Der letzte Strich des W ist der Stamm des D, drei Federn bilden dessen Bogen. -->
+  <defs>
+    <linearGradient id="grund" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="1024" y2="1024">
+      <stop offset="0" stop-color="#2B2870"/>
+      <stop offset="0.55" stop-color="#14163A"/>
+      <stop offset="1" stop-color="#10303F"/>
+    </linearGradient>
+    <linearGradient id="feder" gradientUnits="userSpaceOnUse" x1="600" y1="290" x2="760" y2="740">
+      <stop offset="0" stop-color="#B866F2"/>
+      <stop offset="0.5" stop-color="#5B6CF5"/>
+      <stop offset="1" stop-color="#4FC9F0"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#grund)"/>
+  <!-- Die Kontur in Füllfarbe rundet nur die Ecken. -->
+  <g transform="translate(28.72 30.72) scale(0.94)" stroke-width="14" stroke-linejoin="round">
+    <path fill="#FFFFFF" stroke="#FFFFFF"
+          d="M112 299H204L282 590L362 343H432L490 530V299H578V725H482L398 482L318 725H226Z"/>
+    <g fill="url(#feder)" stroke="url(#feder)">
+      <path d="M618 299H694C784 299 854 322 902 344C844 384 758 436 618 436Z"/>
+      <path d="M618 474C768 474 862 428 924 392C934 462 854 584 618 584Z"/>
+      <path d="M618 622C748 622 840 578 904 528C874 646 784 725 684 725H618Z"/>
+    </g>
+  </g>
+</svg>

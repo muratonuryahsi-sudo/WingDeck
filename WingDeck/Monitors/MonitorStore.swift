@@ -151,7 +151,10 @@ final class MonitorStore {
                         failed = true
                         continue
                     }
-                    guard limit > 0, current <= limit else { continue }
+                    guard limit > 0, current <= limit else {
+                        failed = true
+                        continue
+                    }
                     devices[i].values[key] = current
                     devices[i].limits[key] = limit
                     if originals[id]?[key] == nil { originals[id, default: [:]][key] = current }
